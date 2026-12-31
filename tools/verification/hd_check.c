@@ -1,0 +1,602 @@
+/* Exécute le code original dans la console minimale et le compare au code reconstruit. Piloté par verification/decomp.py.
+ *
+ *   hd_check replay ROM ÉTAT TRAMES SORTIE       rejoue l'original et écrit les mémoires après chaque trame
+ *   hd_check calls  ROM ÉTAT TRAMES EXÉCUTÉ N    compare chaque appel, puis N variantes au hasard par état retenu
+ *   hd_check swap   ROM ÉTAT TRAMES              remplace l'original par le code reconstruit, et compare chaque trame
+ *
+ * ÉTAT : WRAM, I-RAM et BW-RAM à la fin d'une image en mode combat (début d'un vidage de hd_trace).
+ * TRAMES : par trame, trois mots de 16 bits : graine du hasard ($62), manette 1, manette 2.
+ * EXÉCUTÉ : fichier écrit, deux tables (S-CPU, SA-1) d'un bit par octet de ROM, pour les instructions exécutées pendant les comparaisons.
+ */
+#include "console.h"
+#include "game.h"
+#include "routines.h"
+
+#include <signal.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+enum { LOW_WRAM = 0x2000, MAX_DEPTH = 24, KEPT = 24, FULL_COMPARE = 64 };
+
+typedef struct {
+    uint64_t calls, mismatches, variants, discarded, seen;
+    char first[400];
+    hd_console *kept[KEPT];      /* états d'entrée retenus pour les variantes */
+    int kept_count;
+} result;
+
+typedef struct {
+    int routine;
+    uint16_t stack[2];           /* S des deux processeurs à l'entrée */
+    uint16_t saved_lowest[2];
+    bool saved_high;
+    hd_console *entry;
+} pending;
+
+static result *results;
+static pending stack[2][MAX_DEPTH];
+static int depth[2];
+static uint16_t *routine_at[2];  /* numéro + 1 de la routine à chaque place de la ROM */
+static uint8_t *executed[2];
+static size_t executed_size;
+static const char *current = "";
+
+static uint64_t random_state = 0x9E3779B97F4A7C15u;
+static uint32_t next_random(void)
+{
+    random_state ^= random_state << 13;
+    random_state ^= random_state >> 7;
+    random_state ^= random_state << 17;
+    return (uint32_t)(random_state >> 16);
+}
+
+static void *allocate(size_t count, size_t size)
+{
+    void *p = calloc(count, size);
+    if (!p) {
+        fprintf(stderr, "mémoire insuffisante\n");
+        exit(2);
+    }
+    return p;
+}
+
+static uint8_t *read_file(const char *path, size_t *size)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f || fseek(f, 0, SEEK_END)) {
+        fprintf(stderr, "lecture impossible : %s\n", path);
+        exit(2);
+    }
+    *size = (size_t)ftell(f);
+    rewind(f);
+    uint8_t *data = allocate(*size + 1, 1);
+    if (fread(data, 1, *size, f) != *size)
+        exit(2);
+    fclose(f);
+    return data;
+}
+
+static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+
+/* --- Comparaison */
+
+static bool in_scratch(const hd_routine *r, uint32_t address)
+{
+    for (int i = 0; i < 6 && r->scratch[i].last; i++) {
+        if (address >= r->scratch[i].first && address <= r->scratch[i].last)
+            return true;
+    }
+    return false;
+}
+
+static int differences(const uint8_t *expected, const uint8_t *got, uint32_t base, uint32_t size, const hd_routine *r,
+                       uint16_t stack_low, uint16_t stack_high, char *text, size_t room)
+{
+    int count = 0;
+    if (!memcmp(expected, got, size))
+        return 0;
+    for (uint32_t i = 0; i < size; i++) {
+        uint32_t address = base + i;
+        if (expected[i] == got[i] || (r && in_scratch(r, address)) || (address > stack_low && address <= stack_high))
+            continue;
+        size_t used = strlen(text);
+        if (count++ < 8 && used + 20 < room)
+            snprintf(text + used, room - used, " %04X:%02X/%02X", (unsigned)address, expected[i], got[i]);
+    }
+    return count;
+}
+
+/* Écarts entre les mémoires de l'original et celles du code reconstruit, hors pile et temporaires déclarés. */
+static int compare_memories(const hd_console *o, const hd_console *c, const hd_routine *r, const uint16_t low[2],
+                            const uint16_t high[2], bool all, char *text, size_t room)
+{
+    int n = differences(o->m.wram, c->m.wram, 0, LOW_WRAM, r, low[0], high[0], text, room);
+    n += differences(o->m.iram, c->m.iram, 0x3000, HD_IRAM_SIZE, r, (uint16_t)(0x3000 + low[1]), (uint16_t)(0x3000 + high[1]),
+                     text, room);
+    n += differences(o->m.bwram, c->m.bwram, 0x6000, HD_BWRAM_SIZE, r, 0, 0, text, room);
+    if (all)
+        n += differences(o->m.wram + LOW_WRAM, c->m.wram + LOW_WRAM, 0x7E2000, HD_WRAM_SIZE - LOW_WRAM, NULL, 0, 0, text, room);
+    return n;
+}
+
+static int compare_registers(const hd_regs *o, const hd_regs *c, const char *outputs, char *text, size_t room)
+{
+    int count = 0;
+    uint8_t flags = F_M | F_X;
+    uint16_t a_mask = 0;
+    bool x = true, y = true;
+    for (const char *p = outputs; *p; p++) {
+        switch (*p) {
+        case 'a': a_mask = 0xFF; break;
+        case 'A': a_mask = 0xFFFF; break;
+        case 'X': x = false; break;
+        case 'Y': y = false; break;
+        case 'c': flags |= F_C; break;
+        case 'z': flags |= F_Z; break;
+        case 'n': flags |= F_N; break;
+        default: break;
+        }
+    }
+    count += ((o->a ^ c->a) & a_mask) != 0;
+    count += x && o->x != c->x;
+    count += y && o->y != c->y;
+    count += ((o->p ^ c->p) & flags) != 0;
+    count += o->db != c->db || o->d != c->d;
+    if (count) {
+        size_t used = strlen(text);
+        snprintf(text + used, room - used, " registres A=%04X/%04X X=%04X/%04X Y=%04X/%04X P=%02X/%02X", o->a, c->a, o->x, c->x, o->y,
+                 c->y, o->p, c->p);
+    }
+    return count;
+}
+
+/* Exécute la fonction C sur l'état d'entrée et la confronte à l'état laissé par l'original. */
+static bool judge(const hd_console *original, hd_console *entry, int number, int id, const uint16_t low[2], bool all, char *text,
+                  size_t room)
+{
+    const hd_routine *r = &HD_ROUTINES[number];
+    uint16_t high[2] = { entry->cpu[0].s, entry->cpu[1].s };
+    entry->hook = NULL;
+    entry->on_read = NULL;
+    entry->executed[0] = entry->executed[1] = NULL;
+    entry->video = NULL;
+    entry->steps = 0;
+    entry->limit = 2000000;
+    entry->lowest[0] = high[0];
+    entry->lowest[1] = high[1];
+    current = r->name;
+    r->run(&entry->m, &entry->cpu[id]);
+    uint16_t lowest[2];
+    for (int i = 0; i < 2; i++)
+        lowest[i] = low[i] < entry->lowest[i] ? low[i] : entry->lowest[i];
+    text[0] = 0;
+    int n = compare_memories(original, entry, r, lowest, high, all, text, room);
+    n += compare_registers(&original->cpu[id], &entry->cpu[id], r->outputs, text, room);
+    if (original->written != entry->written) {
+        size_t used = strlen(text);
+        snprintf(text + used, room - used, " écritures matérielles différentes");
+        n++;
+    }
+    if (entry->error) {
+        size_t used = strlen(text);
+        snprintf(text + used, room - used, " %s", entry->error);
+        n++;
+    }
+    return n == 0;
+}
+
+static void copy_console(hd_console *to, const hd_console *from, bool wide)
+{
+    if (wide) {
+        *to = *from;
+        return;
+    }
+    to->m.rom = from->m.rom;
+    to->m.rom_size = from->m.rom_size;
+    to->m.hardware = from->m.hardware;
+    memcpy(to->m.wram, from->m.wram, LOW_WRAM);
+    memcpy(to->m.iram, from->m.iram, sizeof *to - offsetof(hd_console, m.iram));
+}
+
+static bool finished(const hd_console *c, int id, uint16_t entry_stack, const hd_routine *r, int return_op)
+{
+    if (r->exit > EXIT_RTS)
+        return !return_op && c->cpu[id].pc == r->exit && c->cpu[id].s == entry_stack;
+    return return_op && c->cpu[id].s > entry_stack;
+}
+
+static void check_hook(hd_console *c, int id, int return_op)
+{
+    while (depth[id]) {
+        pending *p = &stack[id][depth[id] - 1];
+        const hd_routine *r = &HD_ROUTINES[p->routine];
+        if (!finished(c, id, p->stack[id], r, return_op))
+            break;
+        depth[id]--;
+        result *out = &results[p->routine];
+        char text[400];
+        out->calls++;
+        bool all = r->wide || out->calls % FULL_COMPARE == 1;
+        if (c->high_wram && !r->wide) {
+            snprintf(text, sizeof text, "écrit au-delà de $2000 : à déclarer « wide »");
+            if (!out->mismatches++)
+                memcpy(out->first, text, sizeof text);
+        } else if (!judge(c, p->entry, p->routine, id, c->lowest, all, text, sizeof text)) {
+            if (!out->mismatches++)
+                memcpy(out->first, text, sizeof text);
+        }
+        for (int i = 0; i < 2; i++) {
+            if (p->saved_lowest[i] < c->lowest[i])
+                c->lowest[i] = p->saved_lowest[i];
+        }
+        c->high_wram |= p->saved_high;
+    }
+    if (return_op)
+        return;
+    int number = routine_at[id][console_rom_offset(c, id)] - 1;
+    if (number < 0 || depth[id] == MAX_DEPTH)
+        return;
+    const hd_routine *r = &HD_ROUTINES[number];
+    result *out = &results[number];
+    pending *p = &stack[id][depth[id]++];
+    p->routine = number;
+    p->saved_high = c->high_wram;
+    for (int i = 0; i < 2; i++) {
+        p->stack[i] = c->cpu[i].s;
+        p->saved_lowest[i] = c->lowest[i];
+        c->lowest[i] = c->cpu[i].s;
+    }
+    c->high_wram = false;
+    if (!p->entry)
+        p->entry = allocate(1, sizeof *p->entry);
+    copy_console(p->entry, c, r->wide || out->calls % FULL_COMPARE == 0);
+    /* Échantillon uniforme des états d'entrée. */
+    uint64_t rank = out->seen++;
+    int slot = rank < KEPT ? out->kept_count++ : (int)(next_random() % (uint32_t)(rank + 1 > UINT32_MAX ? UINT32_MAX : rank + 1));
+    if (slot < KEPT) {
+        if (!out->kept[slot])
+            out->kept[slot] = allocate(1, sizeof *c);
+        *out->kept[slot] = *c;
+    }
+}
+
+/* --- Variantes : mêmes appels, avec quelques octets modifiés parmi ceux que l'original a lus */
+
+enum { MAX_READS = 4096 };
+static struct { uint8_t kind; uint32_t offset; } reads[MAX_READS];
+static int read_count;
+
+static void record_read(hd_console *c, hd_mem_kind kind, uint32_t offset)
+{
+    (void)c;
+    if (kind != HD_MEM_WRAM && kind != HD_MEM_IRAM && kind != HD_MEM_BWRAM)
+        return;
+    if (kind == HD_MEM_WRAM && offset > 0x1E00 && offset < 0x2000)
+        return;                                    /* pile */
+    for (int i = read_count - 1; i >= 0 && i > read_count - 256; i--) {
+        if (reads[i].offset == offset && reads[i].kind == kind)
+            return;
+    }
+    if (read_count < MAX_READS) {
+        reads[read_count].kind = (uint8_t)kind;
+        reads[read_count++].offset = offset;
+    }
+}
+
+static bool run_original(hd_console *c, int id, const hd_routine *r, uint64_t limit)
+{
+    uint16_t entry = c->cpu[id].s;
+    c->steps = 0;
+    c->limit = limit;
+    for (;;) {
+        uint32_t at = console_rom_offset(c, id);
+        if (at >= c->m.rom_size)
+            return false;
+        int op = c->m.rom[at];
+        if (!console_step(c, id))
+            return false;
+        bool ret = op == 0x60 || op == 0x6B;
+        bool jump = op == 0x4C || op == 0x5C || op == 0x6C || op == 0xDC || op == 0x7C;
+        if ((ret || jump) && finished(c, id, entry, r, ret ? op : 0))
+            return true;
+    }
+}
+
+static uint8_t *memory_of(hd_console *c, int kind)
+{
+    return kind == HD_MEM_WRAM ? c->m.wram : kind == HD_MEM_IRAM ? c->m.iram : c->m.bwram;
+}
+
+static void change_bytes(hd_console *c)
+{
+    for (uint32_t change = 1 + next_random() % 6; read_count && change; change--) {
+        uint32_t which = next_random() % (uint32_t)read_count, value = next_random();
+        uint8_t *byte = &memory_of(c, reads[which].kind)[reads[which].offset];
+        switch (next_random() % 6) {
+        case 0: *byte = (uint8_t)value; break;
+        case 1: *byte = (uint8_t)(value & 15); break;
+        case 2: *byte = (uint8_t)(*byte ^ 1 << (value & 7)); break;
+        case 3: *byte = (uint8_t)(*byte + (value & 2) - 1); break;
+        case 4: *byte = 0; break;
+        default: *byte = value & 1 ? 0x80 : 0xFF; break;
+        }
+    }
+}
+
+/* Une variante doit rester dans les tables du jeu : personnage, décor, puis conditions propres à la routine. */
+static bool possible(const hd_console *c, const hd_routine *r)
+{
+    return hd_r8(&c->m, PLAYER_1) < 10 && hd_r8(&c->m, PLAYER_2) < 10 && hd_r8(&c->m, G_STAGE) < 18 &&
+           (!r->domain || r->domain(&c->m, &c->cpu[r->cpu]));
+}
+
+static void vary(int number, int count, const hd_console *start)
+{
+    static hd_console original, copy;
+    const hd_routine *r = &HD_ROUTINES[number];
+    result *out = &results[number];
+    bool forged = !out->kept_count && r->arguments;
+    if (forged) {
+        hd_console *state = out->kept[out->kept_count++] = allocate(1, sizeof *state);
+        *state = *start;
+        hd_regs *regs = &state->cpu[r->cpu];
+        regs->pc = (uint16_t)r->address;
+        regs->pb = (uint8_t)(r->address >> 16);
+        hd_w16(&state->m, regs->s - 2u + (r->cpu ? 0x3000 : 0), 0x7FFF);
+        regs->s = (uint16_t)(regs->s - 3);
+        r->arguments(&state->m, regs, next_random());
+        count *= 4;
+    }
+    for (int k = 0; k < out->kept_count; k++) {
+        hd_console *state = out->kept[k];
+        uint64_t limit = 1000000;
+        state->hook = NULL;
+        state->video = NULL;
+        state->executed[0] = state->executed[1] = NULL;
+        original = *state;
+        copy = *state;
+        for (int n = 0; n < count; n++) {
+            bool full = r->wide || n % FULL_COMPARE == 0;
+            if (n % 16 == 0) {                     /* octets lus depuis l'état d'origine, puis depuis une variante */
+                copy_console(&original, state, full);
+                read_count = 0;
+                original.on_read = record_read;
+                run_original(&original, r->cpu, r, limit);
+                if (!n)
+                    limit = original.steps * 4 + 2000;
+            }
+            copy_console(&original, state, full);
+            change_bytes(&original);
+            if (r->arguments && (forged || next_random() & 1))
+                r->arguments(&original.m, &original.cpu[r->cpu], next_random());
+            if (!possible(&original, r))
+                continue;
+            original.on_read = n % 16 == 7 ? record_read : NULL;
+            original.written = 0;
+            original.high_wram = false;
+            original.lowest[0] = original.cpu[0].s;
+            original.lowest[1] = original.cpu[1].s;
+            copy_console(&copy, &original, full);
+            original.executed[0] = executed[0];
+            original.executed[1] = executed[1];
+            bool ended = run_original(&original, r->cpu, r, limit);
+            if (!ended || (original.high_wram && !r->wide)) {
+                out->discarded++;                  /* l'original lui-même se perd : état impossible */
+                original = *state;
+                copy = *state;
+                continue;
+            }
+            out->variants++;
+            char text[400];
+            if (!judge(&original, &copy, number, r->cpu, original.lowest, full, text, sizeof text) && !out->mismatches++)
+                snprintf(out->first, sizeof out->first, "(variante)%.380s", text);
+        }
+    }
+}
+
+/* --- Remplacement */
+
+static void swap_hook(hd_console *c, int id, int return_op)
+{
+    if (return_op)
+        return;
+    int number;
+    while ((number = routine_at[id][console_rom_offset(c, id)] - 1) >= 0) {
+        const hd_routine *r = &HD_ROUTINES[number];
+        hd_regs *regs = &c->cpu[id], before = *regs;
+        current = r->name;
+        r->run(&c->m, regs);
+        results[number].calls++;
+        /* Tout ce que la fonction ne déclare pas comme résultat est brouillé : un appelant qui s'en sert se trahit. */
+        if (!strpbrk(r->outputs, "aA"))
+            regs->a = (uint16_t)(before.a ^ 0xA5A5);
+        else if (!strchr(r->outputs, 'A'))
+            regs->a = (uint16_t)((regs->a & 0xFF) | 0xA500);
+        if (strchr(r->outputs, 'X'))
+            regs->x ^= 0x5A5A;
+        if (strchr(r->outputs, 'Y'))
+            regs->y ^= 0x5A5A;
+        for (int i = 0; i < 3; i++) {
+            if (!strchr(r->outputs, "czn"[i]))
+                regs->p ^= (uint8_t[]){ F_C, F_Z, F_N }[i];
+        }
+        if (r->exit > EXIT_RTS) {
+            regs->pc = r->exit;
+        } else {
+            uint8_t bytes[3];
+            uint32_t at = id == CPU_SA1 ? 0x3000 : 0;
+            for (int i = 0; i < 3; i++)
+                bytes[i] = hd_r8(&c->m, at + regs->s + 1u + (uint32_t)i);
+            bool far = r->exit == EXIT_RTL;
+            regs->pc = (uint16_t)(le16(bytes) + 1);
+            if (far)
+                regs->pb = bytes[2];
+            regs->s = (uint16_t)(regs->s + (far ? 3 : 2));
+            return;
+        }
+    }
+}
+
+static int swap(hd_console *c, const uint8_t *frames, size_t count)
+{
+    hd_console *other = allocate(1, sizeof *other);
+    *other = *c;
+    other->hook = swap_hook;
+    other->video = NULL;
+    c->video = NULL;
+    hd_routine all = { 0 };                        /* réunion des temporaires de toutes les routines */
+    static uint8_t ignored[0x8000];
+    for (int i = 0; i < HD_ROUTINE_COUNT; i++) {
+        for (int k = 0; k < 6 && HD_ROUTINES[i].scratch[k].last; k++) {
+            for (uint32_t a = HD_ROUTINES[i].scratch[k].first; a <= HD_ROUTINES[i].scratch[k].last; a++)
+                ignored[a] = 1;
+        }
+    }
+    for (size_t i = 0; i < count; i++) {
+        hd_console *both[2] = { c, other };
+        for (int k = 0; k < 2; k++) {
+            hd_w16(&both[k]->m, 0x62, le16(frames + 6 * i));
+            both[k]->pads[0] = le16(frames + 6 * i + 2);
+            both[k]->pads[1] = le16(frames + 6 * i + 4);
+            both[k]->lowest[0] = both[k]->cpu[0].s;
+            both[k]->lowest[1] = both[k]->cpu[1].s;
+            both[k]->written = 0;
+            if (!console_frame(both[k], 0)) {
+                printf("trame %zu : %s, %s en $%06X\n", i, k ? "reconstruit" : "original", both[k]->error, (unsigned)both[k]->error_pc);
+                return 1;
+            }
+        }
+        static uint8_t masked[2][LOW_WRAM];
+        static uint8_t masked_iram[2][HD_IRAM_SIZE];
+        for (int k = 0; k < 2; k++) {
+            for (uint32_t a = 0; a < LOW_WRAM; a++)
+                masked[k][a] = ignored[a] || a >= 0x1F00 ? 0 : both[k]->m.wram[a];
+            for (uint32_t a = 0; a < HD_IRAM_SIZE; a++)
+                masked_iram[k][a] = ignored[0x3000 + a] || a >= 0x7A0 ? 0 : both[k]->m.iram[a];
+        }
+        char text[400] = "";
+        int n = differences(masked[0], masked[1], 0, LOW_WRAM, NULL, 0, 0, text, sizeof text);
+        n += differences(masked_iram[0], masked_iram[1], 0x3000, HD_IRAM_SIZE, NULL, 0, 0, text, sizeof text);
+        n += differences(c->m.bwram, other->m.bwram, 0x6000, HD_BWRAM_SIZE, &all, 0, 0, text, sizeof text);
+        n += differences(c->m.wram + LOW_WRAM, other->m.wram + LOW_WRAM, 0x7E2000, HD_WRAM_SIZE - LOW_WRAM, NULL, 0, 0, text, sizeof text);
+        n += c->written != other->written;
+        if (n) {
+            printf("trame %zu : %d écart(s)%s%s\n", i, n, text, c->written != other->written ? " écritures matérielles" : "");
+            return 1;
+        }
+    }
+    printf("trames %zu\n", count);
+    return 0;
+}
+
+/* --- Commandes */
+
+static void load_state(hd_console *c, const char *path)
+{
+    size_t size;
+    uint8_t *state = read_file(path, &size);
+    if (size < HD_WRAM_SIZE + HD_IRAM_SIZE + HD_BWRAM_SIZE)
+        exit(2);
+    memcpy(c->m.wram, state, HD_WRAM_SIZE);
+    memcpy(c->m.iram, state + HD_WRAM_SIZE, HD_IRAM_SIZE);
+    memcpy(c->m.bwram, state + HD_WRAM_SIZE + HD_IRAM_SIZE, HD_BWRAM_SIZE);
+    free(state);
+    console_enter_fight(c);
+}
+
+static int run_frames(hd_console *c, const uint8_t *frames, size_t count, FILE *out)
+{
+    for (size_t i = 0; i < count; i++) {
+        hd_w16(&c->m, 0x62, le16(frames + 6 * i));
+        c->pads[0] = le16(frames + 6 * i + 2);
+        c->pads[1] = le16(frames + 6 * i + 4);
+        depth[0] = depth[1] = 0;
+        if (!console_frame(c, 0)) {
+            fprintf(stderr, "trame %zu : %s en $%06X\n", i, c->error, (unsigned)c->error_pc);
+            return 1;
+        }
+        if (out) {
+            fwrite(c->m.wram, 1, LOW_WRAM, out);
+            fwrite(c->m.iram, 1, HD_IRAM_SIZE, out);
+            fwrite(c->m.bwram, 1, HD_BWRAM_SIZE, out);
+        }
+    }
+    return 0;
+}
+
+static void print_results(void)
+{
+    for (int i = 0; i < HD_ROUTINE_COUNT; i++) {
+        const hd_routine *r = &HD_ROUTINES[i];
+        printf("%d\t%06X\t%s\t%llu\t%llu\t%llu\t%llu\t%s\n", r->cpu, (unsigned)r->address, r->name, (unsigned long long)results[i].calls,
+               (unsigned long long)results[i].variants, (unsigned long long)results[i].discarded,
+               (unsigned long long)results[i].mismatches, results[i].first);
+    }
+}
+
+static void on_alarm(int number)
+{
+    (void)number;
+    fprintf(stderr, "délai dépassé dans %s\n", current);
+    _exit(3);
+}
+
+int main(int argc, char **argv)
+{
+    static hd_console console;
+    static hd_video video;
+    if (argc < 5) {
+        fprintf(stderr, "usage : voir l'en-tête de tools/verification/hd_check.c\n");
+        return 2;
+    }
+    size_t rom_size, size;
+    uint8_t *rom = read_file(argv[2], &rom_size);
+    console_init(&console, rom, (uint32_t)rom_size, &video);
+    load_state(&console, argv[3]);
+    uint8_t *frames = read_file(argv[4], &size);
+    size_t count = size / 6;
+    results = allocate((size_t)HD_ROUTINE_COUNT + 1, sizeof *results);
+    for (int id = 0; id < 2; id++)
+        routine_at[id] = allocate(rom_size, sizeof **routine_at);
+    for (int i = 0; i < HD_ROUTINE_COUNT; i++) {
+        console.cpu[HD_ROUTINES[i].cpu].pc = (uint16_t)HD_ROUTINES[i].address;
+        console.cpu[HD_ROUTINES[i].cpu].pb = (uint8_t)(HD_ROUTINES[i].address >> 16);
+        routine_at[HD_ROUTINES[i].cpu][console_rom_offset(&console, HD_ROUTINES[i].cpu)] = (uint16_t)(i + 1);
+    }
+    console_enter_fight(&console);
+    signal(SIGALRM, on_alarm);
+    alarm(50);
+
+    int status = 2;
+    if (!strcmp(argv[1], "replay") && argc == 6) {
+        FILE *out = fopen(argv[5], "wb");
+        if (!out)
+            return 2;
+        status = run_frames(&console, frames, count, out);
+        fclose(out);
+    } else if (!strcmp(argv[1], "calls") && argc == 7) {
+        hd_console *start = allocate(1, sizeof *start);
+        *start = console;
+        executed_size = rom_size / 8;
+        for (int id = 0; id < 2; id++)
+            console.executed[id] = executed[id] = allocate(executed_size, 1);
+        console.hook = check_hook;
+        status = run_frames(&console, frames, count, NULL);
+        for (int i = 0; i < HD_ROUTINE_COUNT; i++)
+            vary(i, atoi(argv[6]), start);
+        print_results();
+        FILE *out = fopen(argv[5], "wb");
+        if (!out)
+            return 2;
+        fwrite(executed[0], 1, executed_size, out);
+        fwrite(executed[1], 1, executed_size, out);
+        fclose(out);
+    } else if (!strcmp(argv[1], "swap")) {
+        status = swap(&console, frames, count);
+        print_results();
+    }
+    return status;
+}

@@ -1,0 +1,93 @@
+/* Adresses des variables du jeu employées par le code reconstruit.
+ *
+ * Les noms sont des noms de travail, déduits du code et des observations (docs/gameplay.md) : ce ne sont pas des symboles
+ * d'origine. Une variable au rôle encore inconnu garde son adresse dans le code.
+ */
+#ifndef HD_GAME_H
+#define HD_GAME_H
+
+/* Structure d'un combattant : 256 octets en $3100 et $3200. */
+enum { PLAYER_1 = 0x3100, PLAYER_2 = 0x3200 };
+
+enum {
+    FT_CHARACTER = 0x00,
+    FT_SCREEN_X = 0x02,        /* 8.8 : la position entière est en +$03 */
+    FT_SCREEN_Y = 0x06,
+    FT_IMAGE = 0x0A,
+    FT_IMAGE_SHOWN = 0x0C,
+    FT_DRAW_X = 0x0E,
+    FT_DRAW_Y = 0x10,
+    FT_FACING = 0x12,          /* bit 6 : regarde à gauche */
+    FT_DRAW_FLIP = 0x14,
+    FT_HOVER_TIME = 0x16,
+    FT_PALETTE = 0x17,
+    FT_ANIMATIONS = 0x19,      /* adresse sur 24 bits de la table des animations */
+    FT_X = 0x1F,               /* 24 bits : fraction sur 8 bits, position sur 16 */
+    FT_X_INT = 0x20,
+    FT_Y = 0x22,
+    FT_Y_INT = 0x23,
+    FT_FLAGS_25 = 0x25,        /* bit 7 : attaque active ; 3 : coup reçu ; 2 : ce coup vient d'un projectile */
+    FT_FLAGS_26 = 0x26,        /* bit 0 : coup bloqué ; 2 : état nouveau ; 4 : ordinateur ; 5 : enchaînable */
+    FT_FLAGS_27 = 0x27,
+    FT_FLAGS_28 = 0x28,
+    FT_COMMAND = 0x30,         /* numéro de la dernière manipulation examinée */
+    FT_LANDING_SPEED = 0x33,
+    FT_STATE = 0x40,
+    FT_ANIMATION_SET = 0x41,
+    FT_STATE_TIME = 0x44,
+    FT_PHASE = 0x46,
+    FT_FRAME_TIME = 0x4A,
+    FT_SITUATION = 0x4C,
+    FT_COMMAND_LIST = 0x4F,    /* 24 bits */
+    FT_STATE_COUNT = 0x5A,
+    FT_KI = 0x60,
+    FT_KI_MAX = 0x62,
+    FT_KI_SHOWN = 0x64,
+    FT_STUN = 0x68,
+    FT_ATTACK_BONUS = 0x6A,
+    FT_DEFENSE_BONUS = 0x6B,
+    FT_DAMAGE = 0x78,
+    FT_SPEED_X = 0x7C,         /* 8.8 signé */
+    FT_SPEED_Y = 0x7E,
+    FT_GRAVITY = 0x86,
+    FT_RECOIL_X = 0x88,
+    FT_RECOIL_Y = 0x8A,
+    FT_RECOIL_X_TIME = 0x8C,
+    FT_RECOIL_Y_TIME = 0x8E,
+    FT_GRAPHICS = 0x90,
+    FT_HIT_STATE = 0x92,
+    FT_HIT_PHASE = 0x93,
+    FT_CONTACTS = 0x96,        /* mot : le bit 7 de +$97 indique que les corps se touchent */
+    FT_BOXES = 0xA0,
+    FT_NEW_RAW = 0xE8,         /* boutons nouveaux, puis les mêmes orientés selon le côté regardé */
+    FT_NEW = 0xEA,
+    FT_HELD_RAW = 0xEC,
+    FT_HELD = 0xEE
+};
+
+/* Variables communes. */
+enum {
+    G_NEW_PADS = 0x70,         /* deux mots, comme G_HELD_PADS */
+    G_HELD_PADS = 0x6C,
+    G_MODE = 0x32,
+    G_FIGHT_STEP = 0x37,
+    G_FRAME = 0x74,
+    G_SCROLL_Y = 0x7C,
+    G_SCROLL_Y_2 = 0x80,
+    G_TRANSFERS = 0x8A,        /* un bit par transfert à faire à la prochaine interruption d'affichage */
+    G_DECODED_SIZE = 0xBB,
+    G_SHAKE = 0xE3,
+    G_PALETTES = 0x0100,
+    G_STAGE = 0x054E,
+    G_FLIGHT = 0x0552,         /* non nul : combat en vol */
+    G_CAMERA_X_REST = 0x056E,
+    G_CAMERA_X = 0x0570,       /* 24 bits, comme FT_X */
+    G_CAMERA_X_INT = 0x0571,
+    G_CAMERA_Y = 0x0573,
+    G_CAMERA_Y_INT = 0x0574,
+    G_GAME_TYPE = 0x1A02,
+    G_DEMO = 0x1B15,
+    G_DECODED = 0x7E8000
+};
+
+#endif

@@ -1,0 +1,36 @@
+/* Registre des routines reconstruites : comment appeler chaque fonction C à la place du code d'origine. */
+#ifndef HD_ROUTINES_H
+#define HD_ROUTINES_H
+
+#include "cpu65816.h"
+#include "machine.h"
+
+typedef struct {
+    uint16_t first, last;
+} hd_range;
+
+enum { EXIT_RTL, EXIT_RTS };
+
+typedef struct {
+    int cpu;                    /* CPU_MAIN ou CPU_SA1 */
+    uint32_t address;
+    const char *name;
+    /* Lit les arguments dans les registres, appelle la fonction et range ses résultats. */
+    void (*run)(hd_machine *m, hd_regs *r);
+    /* Registres rendus à l'appelant : « a » ou « A » (8 ou 16 bits), « c », « z », « n ». X et Y sont conservés, sauf « X » ou
+     * « Y » qui les déclare détruits. Ce qui n'est pas garanti est brouillé quand la fonction C remplace l'original. */
+    const char *outputs;
+    /* Temporaires que la fonction C ne reproduit pas, jusqu'à une plage nulle. */
+    hd_range scratch[6];
+    uint16_t exit;              /* adresse où la routine saute pour finir, ou bien RTS ou RTL */
+    int wide;                   /* 1 : utilise la WRAM au-delà de $2000 */
+    /* Pour les variantes : tire des arguments au hasard (les registres et la page directe viennent d'un appel observé, ou de
+     * nulle part si la routine n'a jamais été atteinte), et dit si le jeu peut produire ces entrées. NULL si inutile. */
+    void (*arguments)(hd_machine *m, hd_regs *r, uint32_t random);
+    bool (*domain)(const hd_machine *m, const hd_regs *r);
+} hd_routine;
+
+extern const hd_routine HD_ROUTINES[];
+extern const int HD_ROUTINE_COUNT;
+
+#endif
