@@ -5,8 +5,8 @@ check  joue des combats dans la console minimale (hd_check) et compare, sur la R
          - chaque appel d'une routine à sa version C, sur le même état d'entrée, puis des variantes de ces états ;
          - des combats entiers où le code C remplace l'original.
        Résultats dans reports/decompilation.md. Les combats sont préparés une fois, dans reports/decomp.
-tour   joue 150 combats de plus avec les techniques des dix personnages, où le code C remplace l'original, et relève les états
-       par lesquels les combattants sont passés. Résultats dans reports/decompilation_tour.md.
+tour   joue 175 combats de plus avec les techniques des dix personnages, où le code C remplace l'original, et relève les états
+       par lesquels les combattants sont passés, les étapes et les décors. Résultats dans reports/decompilation_tour.md.
 table  met à jour docs/decompilation.md, qui n'a besoin que du registre et des commentaires du code C.
 """
 from __future__ import annotations
@@ -48,6 +48,13 @@ STARTS |= {f"vol_{a}_{b}": (flight, a, b, s, (3300, 3301, 3600, 3601)) for a, b,
 # Suffixe : (joueurs confiés à l'ordinateur, ki de départ imposé, trames, genre de manettes).
 PLAYS = {"techniques": ((), None, 2500, "techniques"), "ordinateur": ((0x3100, 0x3200), None, 2500, "hasard"),
          "ko": ((0x3200,), 25, 900, "hasard")}
+# Combats pris dès leur préparation ($0E:8004), sur l'état de sol_0_1 modifié :
+# (personnages, suite de décors, type de partie, démonstration, trames, graine).
+PREPARED = {f"suite_{circuit}": (pair, circuit, *rest) for pair, circuit, *rest in (
+    ((0, 1), 0, 1, 0, 900, 3), ((2, 5), 6, 1, 0, 2000, 2), ((3, 6), 10, 0, 0, 2000, 3), ((8, 8), 16, 0, 0, 1500, 5),
+    ((9, 4), 19, 1, 0, 1500, 6), ((7, 3), 22, 2, 0, 1500, 7), ((5, 0), 24, 1, 0, 1500, 8), ((0, 0), 5, 3, 1, 1500, 9))}
+# Routines qui tiennent dans une table de cas : assez de variantes pour les voir tous.
+DEEP = {"stage_next": 8000}
 
 
 class CheckError(Exception):
@@ -141,6 +148,14 @@ def _played(rom: Path, start: str, suffix: str, seed: int) -> str:
     return _play(rom, f"{start}_{suffix}", _begin(start, computer, dict.fromkeys((0x3100, 0x3200) if ki else (), ki)), count, seed, pads)
 
 
+def _prepared(rom: Path, name: str, pair: tuple[int, int], circuit: int, kind: int, demo: int, count: int, seed: int) -> str:
+    """Le bit 7 de $32 dit à hd_check de commencer par la préparation du combat."""
+    s = _begin("sol_0_1", (), {})
+    s[0x32], s[0x37], s[0xDD], s[0x1A02], s[0x1B15], s[0x1B88] = s[0x32] | 0x80, 0, circuit, kind, demo, 0
+    s[WRAM + 0x100], s[WRAM + 0x200] = pair
+    return _play(rom, name, s, count, seed, "techniques")
+
+
 def prepare_starts(rom: Path) -> None:
     if not HD_TRACE.exists():
         raise CheckError("hd_trace absent (scripts/bootstrap_tracer.sh)")
@@ -156,7 +171,9 @@ def prepare(rom: Path) -> list[str]:
         traced = [pool.submit(_traced, rom, n) for n in TRACED]
         names = [f.result() for f in traced]
         jobs = [(s, p) for s in STARTS for p in PLAYS]
-        return names + [f.result() for f in [pool.submit(_played, rom, s, p, 7 * i + 1) for i, (s, p) in enumerate(jobs)]]
+        made = [pool.submit(_played, rom, s, p, 7 * i + 1) for i, (s, p) in enumerate(jobs)]
+        made += [pool.submit(_prepared, rom, n, *fight) for n, fight in PREPARED.items()]
+        return names + [f.result() for f in made]
 
 
 # --- Comparaisons
@@ -207,10 +224,11 @@ def registry() -> list[Result]:
     return [Result("SA-1" if r[0] == "1" else "S-CPU", int(r[1], 16), r[2]) for r in rows]
 
 
-def calls(rom: Path, name: str, variants: int) -> tuple[list[list[str]], bytes]:
+def calls(rom: Path, name: str, variants: int, only: str = "") -> tuple[list[list[str]], bytes]:
     folder = FIGHTS / name
-    text = run("calls", rom, folder / "state.bin", folder / "frames.bin", folder / "executed.bin", variants)
-    return [line.split("\t") for line in text.splitlines()], (folder / "executed.bin").read_bytes()
+    out = folder / f"executed{only and '_' + only}.bin"
+    text = run("calls", rom, folder / "state.bin", folder / "frames.bin", out, variants, *([only] if only else []))
+    return [line.split("\t") for line in text.splitlines()], out.read_bytes()
 
 
 def swap(rom: Path, name: str, only: str | None = None) -> tuple[int, str, int, int]:
@@ -229,9 +247,10 @@ def check(rom_path: Path, variants: int) -> dict:
     with ThreadPoolExecutor(JOBS) as pool:
         replays = {n: pool.submit(replay, rom_path, n) for n in TRACED}
         compared = [pool.submit(calls, rom_path, n, variants) for n in names]
+        compared += [pool.submit(calls, rom_path, names[-1], n, only) for only, n in DEEP.items()]
         swaps = {n: pool.submit(swap, rom_path, n) for n in names}
         executed = None
-        for name, job in zip(names, compared):
+        for name, job in zip([*names, *DEEP], compared):
             rows, bits = job.result()
             executed = int.from_bytes(bits, "little") | (executed or 0)
             size = len(bits) // 2
@@ -249,6 +268,8 @@ def check(rom_path: Path, variants: int) -> dict:
 
 OBJECT_TABLES = ((0xB79F, 10), (0xB97E, 16), (0xBEEE, 7), (0xC03E, 15), (0xC4D4, 6), (0xC9F3, 13), (0xCFDA, 22), (0xC5E1, 11),
                  (0xD52A, 24), (0xDA10, 27), (0xE0ED, 39))      # par famille : table des routines, nombre de numéros
+FIGHT_STEPS, STAGES = 37, 18
+TOUR_CIRCUITS = 25          # un combat par suite de décors, dès sa préparation
 TOUR_SEEDS = range(15)     # voir play dans hd_check.c : cinq graines par façon de jouer
 LOW_KI = 80                # certaines techniques exigent moins de 81 de ki ($0D:F652)
 
@@ -257,12 +278,22 @@ def _toured(rom: Path, start: str, seed: int) -> tuple[str, int, str, Counter]:
     """Joue un combat puis le compare ; rend (nom, trames, premier écart, trames passées par (personnage, état) et par
     ("objet", personnage, famille, numéro))."""
     alone = {1: 0x3100, 2: 0x3200}.get(seed // 5)
-    name = _play(rom, f"tour/{start}_{seed}", _begin(start, (), {alone: LOW_KI} if alone else {}), 2500, seed, "techniques")
+    return _compare(rom, _play(rom, f"tour/{start}_{seed}", _begin(start, (), {alone: LOW_KI} if alone else {}), 2500, seed, "techniques"))
+
+
+def _toured_circuit(rom: Path, circuit: int) -> tuple[str, int, str, Counter]:
+    pair = (circuit % 10, (circuit + 1 + circuit // 10) % 10)
+    return _compare(rom, _prepared(rom, f"tour/suite_{circuit}", pair, circuit, 1, 0, 2500, circuit % 5))
+
+
+def _compare(rom: Path, name: str) -> tuple[str, int, str, Counter]:
     folder = FIGHTS / name
     text = run("swap", rom, folder / "state.bin", folder / "frames.bin")
     seen = Counter({(int(c), int(s, 16)): int(n) for c, s, n in re.findall(r"^état\t(\d+)\t(\w+)\t(\d+)$", text, re.M)})
     for c, family, number, n in re.findall(r"^objet\t(\d+)\t(\w)\t(\w+)\t(\d+)$", text, re.M):
         seen["objet", int(c), int(family, 16), int(number, 16)] = int(n)
+    for what, number, n in re.findall(r"^(étape|décor)\t(\d+)\t(\d+)$", text, re.M):
+        seen[what, int(number)] = int(n)
     if found := re.search(r"^trames (\d+) ", text, re.M):
         for path in folder.iterdir():              # un combat identique se rejoue en une seconde : rien à garder
             path.unlink()
@@ -298,7 +329,9 @@ def tour(rom_path: Path) -> dict:
     prepare_starts(rom_path)
     seen: Counter = Counter()
     with ThreadPoolExecutor(JOBS) as pool:
-        fights = [f.result() for f in [pool.submit(_toured, rom_path, s, n) for n in TOUR_SEEDS for s in STARTS]]
+        jobs = [pool.submit(_toured, rom_path, s, n) for n in TOUR_SEEDS for s in STARTS]
+        jobs += [pool.submit(_toured_circuit, rom_path, n) for n in range(TOUR_CIRCUITS)]
+        fights = [f.result() for f in jobs]
     for *_, states in fights:
         seen += states
     names = {r.address: r.name for r in registry() if r.cpu == "S-CPU"}
@@ -311,7 +344,8 @@ def tour(rom_path: Path) -> dict:
     for k in seen:
         if k[0] == "objet":
             owners.setdefault(k[2], set()).add(k[1])
-    return {"fights": [f[:3] for f in fights], "states": states, "objects": objects, "owners": owners}
+    return {"fights": [f[:3] for f in fights], "states": states, "objects": objects, "owners": owners,
+            "steps": [seen["étape", n] for n in range(FIGHT_STEPS)], "stages": [seen["décor", n] for n in range(STAGES)]}
 
 
 def write_tour(doc: dict) -> None:
@@ -326,10 +360,10 @@ def write_tour(doc: dict) -> None:
     lines += ["", "## Routines d'objet jamais jouées ici", "", *(f"- `{n}`" for n in missing["objects"])]
     lines += ["", "## Personnages dont les objets sont de chaque famille", ""]
     lines += [f"- famille {family:X} : {', '.join(map(str, sorted(who)))}" for family, who in sorted(doc["owners"].items())]
+    for what, frames in (("étape du combat", doc["steps"]), ("décor", doc["stages"])):
+        lines += ["", f"## Trames par {what}", "", ", ".join(f"{n} : {count}" for n, count in enumerate(frames))]
     TOUR_REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-
-FIGHT_STEPS = 0x0E836B     # sa table mène aux étapes du combat, encore jouées par l'original
 
 
 def _coverage(rom_path: Path, results: dict, bits: bytes, size: int) -> None:
@@ -349,7 +383,7 @@ def _coverage(rom_path: Path, results: dict, bits: bytes, size: int) -> None:
         while grown:
             grown = False
             for (pc, *_), switch in a.tracers[cpu].dispatches.items():
-                if (home := inside.get(owner.get(pc))) is None or home == FIGHT_STEPS:
+                if (home := inside.get(owner.get(pc))) is None:
                     continue
                 for target in switch.targets:
                     if target not in inside:
@@ -413,13 +447,6 @@ def described(files: dict[str, str]) -> dict[str, str]:
                         if first <= address <= last:
                             out.setdefault(address, path)
     return out
-
-
-def missing_originals(files: dict[str, str]) -> list[tuple[str, str]]:
-    """Appels à des routines d'origine pas encore reconstruites, quand l'adresse est fixe : (adresse, fichier)."""
-    found = {(_address(int(a, 16)), p) for p, text in files.items()
-             for a in re.findall(r"original\(m, 0x([0-9A-F]{6}),? ?[&)]", text)}
-    return sorted(found)
 
 
 def table() -> str:

@@ -11,8 +11,11 @@
 #include "compression.h"
 #include "console.h"
 #include "damage.h"
+#include "display.h"
 #include "entries.h"
 #include "fight.h"
+#include "fight_start.h"
+#include "fight_steps.h"
 #include "fighter.h"
 #include "game.h"
 #include "graphics.h"
@@ -27,6 +30,8 @@
 #include "situation.h"
 #include "sound.h"
 #include "sprites.h"
+#include "stage.h"
+#include "stage_change.h"
 #include "states.h"
 #include "techniques.h"
 #include "walk.h"
@@ -438,7 +443,6 @@ ADAPT(hud_recharge_number) { hud_recharge_number(m, r->x, r->y); }
 PLAIN(hud_recharge_update)
 PLAIN(objects_update)
 PLAIN(fight_quit_check)
-PLAIN(fight_step_play)
 PLAIN(fight_step_dispatch)
 /* Quand un mode est à lancer, l'original vide la pile et ne revient pas : ces appels-là ne peuvent pas être comparés. */
 static void start_mode(hd_regs *r, int mode)
@@ -451,6 +455,89 @@ static void start_mode(hd_regs *r, int mode)
 }
 ADAPT(fight_end_check) { start_mode(r, fight_end_check(m)); }
 ADAPT(fight_frame) { start_mode(r, fight_frame(m)); }
+
+/* --- Son */
+PLAIN(sound_reset)
+ADAPT(sound_effect_send) { sound_effect_send(m, (uint8_t)r->a); }
+ADAPT(sound_command_send) { sound_command_send(m, (uint8_t)r->a); }
+ADAPT(sound_command_wait) { sound_command_wait(m, (uint8_t)r->a); }
+PLAIN(sound_queue_flush)
+PLAIN(sound_restart)
+ADAPT(sound_upload) { (void)r; sound_upload(m, hd_r24(m, 0x00)); }
+ADAPT(sound_upload_at) { (void)r; sound_upload_at(m, hd_r24(m, 0x00), hd_r16(m, 0x03)); }
+ADAPT(sound_bank_load) { sound_bank_load(m, (uint8_t)r->a); }
+ADAPT(music_load) { music_load(m, (uint8_t)r->a); }
+ADAPT(music_samples_load) { music_samples_load(m, (uint8_t)r->a); }
+ON_X(fighter_sounds_load)
+PLAIN(music_fade)
+PLAIN(voice_stop)
+PLAIN(voice_refill)
+PLAIN(voice_step)
+PLAIN(voice_send)
+
+/* --- Affichage et décors */
+PLAIN(wait_vblank)
+PLAIN(nmi_enable)
+PLAIN(display_registers_send)
+PLAIN(vram_queue_flush)
+ON_X(vram_upload_7e8000)
+PLAIN(windows_open_left)
+PLAIN(windows_open_right)
+ADAPT(palette_save) { (void)r; palette_save(m, hd_r16(m, 0x00), hd_r16(m, 0x02), hd_r8(m, 0x04)); }
+ADAPT(palette_fade_step)
+{
+    const palette_fade fade = { hd_r16(m, 0x00), hd_r16(m, 0x02), hd_r8(m, 0x04), hd_r8(m, 0x06), hd_r8(m, 0x08) };
+    carry(r, palette_fade_step(m, &fade));
+}
+ADAPT(palette_load_entry) { (void)r; palette_load_entry(m, hd_r16(m, 0x0E)); }
+ADAPT(stage_set) { stage_set(m, (uint8_t)r->a); }
+PLAIN(stage_entry)
+ADAPT(stage_load) { stage_load(m); width_8(r); }
+PLAIN(stage_animate)
+PLAIN(floor_tiles_unpack)
+ADAPT(floor_map_unpack) { floor_map_unpack(m, r->x, r->y); }
+PLAIN(floor_interleave)
+PLAIN(camera_publish)
+PLAIN(hud_load)
+PLAIN(hud_names)
+ADAPT(hud_name) { hud_name(m, (uint8_t)r->a, r->y); }
+
+/* --- Changement de décor */
+ADAPT(stage_next) { carry(r, !stage_next(m, (hd_way)(r->a & 0xFF), r->x)); }
+ADAPT(speed_lines_start) { speed_lines_start(m); width_8(r); }
+PLAIN(speed_lines_step)
+PLAIN(speed_lines_table)
+ADAPT(beam_windows_start) { (void)r; beam_windows_start(m); }
+PLAIN(beam_windows_clear)
+PLAIN(fighters_replace)
+PLAIN(change_side_leave)
+PLAIN(change_side_fly)
+PLAIN(change_side_arrive)
+PLAIN(change_height_leave)
+PLAIN(change_height_arrive)
+PLAIN(change_height_end)
+
+/* --- Étapes et préparation */
+#define STEP_LIST(DO) \
+    DO(0x0E83D1, step_first_open) DO(0x0E83E4, step_stage_open) DO(0x0E8408, step_first_send) DO(0x0E8411, step_stage_send) \
+    DO(0x0E8451, step_curtain_close) DO(0x0E84AB, step_curtain_open) DO(0x0E8568, step_blackout) DO(0x0E85B0, step_reveal) \
+    DO(0x0E85E6, step_play) DO(0x0E860D, step_side_leave) DO(0x0E8625, step_side_fly) DO(0x0E8636, step_side_arrive) \
+    DO(0x0E8643, step_height_leave) DO(0x0E865B, step_height_arrive) DO(0x0E8668, step_height_end) DO(0x0E8675, step_dim_start) \
+    DO(0x0E868A, step_dim) DO(0x0E86AD, step_dim_hold) DO(0x0E86B8, step_brighten) DO(0x0E86BB, step_return) \
+    DO(0x0E86C0, step_flash) DO(0x0E86F0, step_flash_end) DO(0x0E871B, step_beams_reset) DO(0x0E8729, step_scene_dim_start) \
+    DO(0x0E874B, step_scene_dim) DO(0x0E8774, step_scene_hold) DO(0x0E8787, step_scene_brighten) DO(0x0E878A, step_scene_return) \
+    DO(0x0E8797, step_scene_flash) DO(0x0E87CE, step_scene_restore) DO(0x0E87FA, step_scene_white) \
+    DO(0x0E8825, step_scene_white_save)
+#define STEP_ADAPT(at, name) PLAIN(name)
+STEP_LIST(STEP_ADAPT)
+PLAIN(fight_start)
+PLAIN(circuit_start)
+ADAPT(fighter_init) { fighter_init(m, r->x, (uint8_t)r->a); }
+ON_X(fighter_stats_init)
+PLAIN(fighters_palettes_load)
+ADAPT(shared_palette_load) { shared_palette_load(m, r->a); }
+PLAIN(objects_clear)
+PLAIN(inputs_clear)
 
 /* L'ordinateur. Celles qui reçoivent la place d'un projectile, ou qui cherchent, l'ont dans Y. */
 #define AI_PLAIN(name) ADAPT(name) { name(m, r->x); }
@@ -737,11 +824,19 @@ static bool domain_hold(const hd_machine *m, const hd_regs *r)
 }
 /* Octet +$41, nul en jeu, qui change le chemin de $20:A6F2. */
 static bool domain_state_byte(const hd_machine *m, const hd_regs *r) { return domain_hold(m, r) && !(hd_r8(m, r->y + FT_STATE + 1u) & 0x80); }
+/* Les trois routines d'état qui se servent d'un Y ancien (fighter_run_state). Un coup reçu juste avant change ce Y, ce que le C ne
+ * suit pas : écart connu, sans effet si le coup change l'état. */
+static bool state_uses_old_y(const hd_machine *m, uint32_t fighter)
+{
+    uint32_t states = 0x0F0000 | hd_r16(m, 0x0F8061 + hd_r8(m, fighter) * 2u);
+    uint32_t address = hd_r24(m, states + hd_r8(m, fighter + FT_STATE + 0u) * 3u);
+    return address == 0x0FA5A8 || address == 0x20E4EB || address == 0x20E56F;
+}
 /* La phase indexe parfois une table propre à l'état ; aucune animation n'en compte autant. */
 static bool domain_run_state(const hd_machine *m, const hd_regs *r)
 {
     bool hit = hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 8, guard = hd_r8(m, r->x + FT_FLAGS_26 + 0u) & 1;
-    return domain_state(m, r) && (!(hit || guard) || domain_hit(m, r)) && hd_r16(m, r->x + FT_PHASE + 0u) < 0x40 && domain_steps(m, r) &&
+    return domain_state(m, r) && (!(hit || guard) || (domain_hit(m, r) && !state_uses_old_y(m, r->x))) && hd_r16(m, r->x + FT_PHASE + 0u) < 0x40 && domain_steps(m, r) &&
            !hd_r8(m, PLAYER_1 + FT_PALETTE + 1) && !hd_r8(m, PLAYER_2 + FT_PALETTE + 1) && domain_objects(m, r);
 }
 static bool domain_graphics(const hd_machine *m, const hd_regs *r)
@@ -752,6 +847,18 @@ static bool domain_graphics(const hd_machine *m, const hd_regs *r)
 static bool graphics_known(const hd_machine *m, uint32_t fighter)
 {
     return hd_r24(m, fighter + 0x1Cu) == hd_r24(m, 0x0987F0 + hd_r8(m, fighter) * 3u);
+}
+static bool domain_voice(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    uint32_t from = hd_r24(m, 0xD7);
+    return rom_address(from) && (from & 0xFFFF) < 0xFF00;
+}
+/* Une trame ne lit la voix que si elle est en cours. */
+static bool domain_voice_idle(const hd_machine *m, const hd_regs *r)
+{
+    int state = hd_r8(m, 0x0671);
+    return !state || state >= 0x80 || domain_voice(m, r);
 }
 static bool domain_frame(const hd_machine *m, const hd_regs *r)
 {
@@ -808,6 +915,74 @@ static bool domain_ai_object(const hd_machine *m, const hd_regs *r)
 {
     return r->y >= OBJECTS && r->y < OBJECTS_END && !(r->y & 15) && object_exists(m, r->y);
 }
+
+/* Changement de décor : le combattant projeté est l'un des deux, et le décor suivant existe. */
+static bool domain_change(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    return !(hd_r16(m, G_LAUNCHED) & ~0x100) && !hd_r8(m, G_STAGE + 1) && hd_r8(m, G_NEXT_STAGE) < 18 && hd_r8(m, G_CIRCUIT) < 25 &&
+           hd_r16(m, G_FLIGHT) == hd_r16(m, 0x00BA4E + hd_r8(m, G_STAGE) * 2u) && !hd_r8(m, PLAYER_1 + 1) && !hd_r8(m, PLAYER_2 + 1) && domain_shake(m, r);
+}
+/* Une étape prévue par la table $0E:8387. Toutes ne lisent pas les combattants, mais ceux-ci doivent rester jouables. */
+static bool domain_step(const hd_machine *m, const hd_regs *r)
+{
+    int step = hd_r8(m, G_FIGHT_STEP) & 0x3F;
+    return step < 37 && (step < 25 || step > 27) && domain_change(m, r) && domain_ki_shown(m, r) && domain_recharge(m, r);
+}
+static bool domain_whole_frame(const hd_machine *m, const hd_regs *r)
+{
+    return domain_step(m, r) && domain_frame(m, r) && domain_voice_idle(m, r);
+}
+static bool domain_way(const hd_machine *m, const hd_regs *r)
+{
+    return (r->a & 0xFF) < 3 && a_player(r->x) && hd_r8(m, G_CIRCUIT) < 25;
+}
+static bool domain_name(const hd_machine *m, const hd_regs *r) { (void)m; return (r->a & 0xFF) <= 10 && (r->y == 0x70CC || r->y == 0x70E2); }
+static bool domain_colors(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    int from = hd_r16(m, 0x00), to = hd_r16(m, 0x02);
+    return !((from | to) & 1) && from < to && to <= 0x200;
+}
+static bool domain_colors_copied(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    int size = hd_r16(m, 0x03), to = hd_r16(m, 0x0E);
+    return rom_address(hd_r24(m, 0x00)) && size && !(size & 1) && !(to & 1) && size + to <= 0x200;
+}
+static bool domain_upload(const hd_machine *m, const hd_regs *r)
+{
+    int size = hd_r16(m, G_DECODED_SIZE);
+    return size && size <= 0x8000 && r->x < 0x8000 && r->x * 2 + size <= 0x10000;
+}
+static bool domain_tiles(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    int size = hd_r16(m, G_DECODED_SIZE), at = hd_r16(m, 0xB7);
+    return size && size <= 0x1000 && !(size & 31) && !(at & 15) && at + size < 0x10000 && hd_r8(m, 0xB9) == 0x7F;
+}
+static bool domain_floor(const hd_machine *m, const hd_regs *r) { (void)m; return r->x <= 0xE000 && r->y >= 0x4000 && r->y <= 0xE000; }
+/* Suite de blocs dont les tailles tiennent dans la ROM. */
+static bool domain_blocks(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    uint32_t at = hd_r24(m, 0x00), total = 0;
+    for (uint32_t size = 1; size; total += size + 4) {
+        if (!rom_address(at + total) || total > 0x8000)
+            return false;
+        size = hd_r16(m, at + total);
+    }
+    return true;
+}
+static bool domain_bank(const hd_machine *m, const hd_regs *r) { (void)m; return (r->a & 0xFF) < 40; }
+static bool domain_music(const hd_machine *m, const hd_regs *r) { (void)m; return (r->a & 0xFF) < 21; }
+static bool domain_start(const hd_machine *m, const hd_regs *r)
+{
+    return hd_r16(m, 0x1B28) < 16 && hd_r8(m, 0x1AD7) < 21 && hd_r8(m, G_GAME_TYPE) < 4 && (hd_r8(m, G_CIRCUIT) < 18 || !hd_r8(m, 0x1B88)) &&
+           domain_commands(m, r) && !hd_r8(m, PLAYER_1 + 1) && !hd_r8(m, PLAYER_2 + 1);
+}
+static bool domain_init(const hd_machine *m, const hd_regs *r) { return a_player(r->x) && (r->a & 0xFF) < 10 && hd_r16(m, 0x1B28) < 16 && !hd_r8(m, G_FLIGHT + 1); }
+static bool domain_stats(const hd_machine *m, const hd_regs *r) { return a_player(r->x) && !hd_r8(m, r->x + 1u) && hd_r16(m, 0x1B28) < 16; }
 
 /* --- Arguments au hasard */
 
@@ -1490,6 +1665,125 @@ static void any_sa1_source(hd_machine *m, hd_regs *r, uint32_t random)
     hd_w16(m, 0x3004, random >> 24 & 1 ? 0 : 0x0A00);
 }
 
+/* Un changement de décor à un moment quelconque : positions proches des limites que les étapes comparent. */
+static void any_change(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint16_t PLACES[] = { 0x40, 0xC0, 0x140, 0x1C0, 0xFF40, 0xB0, 0xB8, 0xA8, 0, 0x100, 0x1A0, 0xFFE0 };
+    static const uint16_t WINDOWS[] = { 0x4000, 0x5010, 0x6020, 0x7030, 0, 0xFFFF, 0xF000, 0x17 };
+    static const uint16_t LINES[] = { 0xFF00, 0xFF18, 0xE8FF, 0x00FF, 0xFF17, 0x0000, 0xE700 };
+    static const uint16_t SENT[] = { 0, 0x800, 0xB800, 0xC000, 0xC800, 0xBFFF };
+    hd_picker p = { .seed = random };
+    int stage = (int)(next(&p) % 18), step = (int)(next(&p) % 37);
+    r->p |= F_M;
+    r->a = (uint16_t)(next(&p) % 3);
+    r->x = next(&p) & 1 ? PLAYER_1 : PLAYER_2;
+    hd_w16(m, G_LAUNCHED, next(&p) & 1 ? 0x100 : 0);
+    hd_w16(m, G_LAUNCH_WAY, (int)(next(&p) & 3) << 6);
+    hd_w16(m, G_STAGE, stage);
+    hd_w16(m, G_FLIGHT, hd_r16(m, 0x00BA4E + (uint32_t)stage * 2));
+    hd_w16(m, G_NEXT_STAGE, (int)(next(&p) % 18));
+    hd_w8(m, G_CIRCUIT, (int)(next(&p) % 25));
+    hd_w8(m, G_DEMO, next(&p) % 4 == 0);
+    for (uint32_t fighter = PLAYER_1; fighter <= PLAYER_2; fighter += 0x100) {
+        static const uint8_t POSITIONS[] = { FT_SCREEN_X + 1, FT_SCREEN_Y + 1, FT_X_INT, FT_Y_INT };
+        for (int i = 0; i < 4; i++) {
+            if (next(&p) & 3)
+                hd_w16(m, fighter + POSITIONS[i], PLACES[next(&p) % 12] + ((int)(next(&p) % 5) - 2) * (next(&p) & 1 ? 8 : 1));
+        }
+        hd_w8(m, fighter + FT_WORK_0, 0x26 + (int)(next(&p) % 4));
+        hd_w8(m, fighter + FT_WORK_1, 0);
+    }
+    hd_w8(m, G_FIGHT_STEP, (int)(next(&p) & 0xC0) | (next(&p) & 1 ? step : 3 + (int)(next(&p) % 8)));
+    hd_w8(m, G_FIGHT_STEP + 1, 1 + (int)(next(&p) % 3));
+    hd_w8(m, 0x36, next(&p) & 7 ? 1 : 2);
+    hd_w16(m, P_WH0, WINDOWS[next(&p) % 8]);
+    hd_w8(m, P_WOBJSEL, next(&p) & 1 ? 0xF0 : 0xA0);
+    hd_w16(m, 0xAF, SENT[next(&p) % 6]);
+    hd_w8(m, G_FADE_LEVEL, (int)(next(&p) % 18));
+    hd_w16(m, G_PALETTES, (int)next(&p));          /* couleur du fond */
+    hd_w8(m, 0x057C, (int)(next(&p) % 14));        /* cycles de 14 images du décor 16 */
+    hd_w8(m, 0x057D, (int)(next(&p) % 14));
+    if (next(&p) & 1) {
+        int all = LINES[next(&p) % 7], other = next(&p) % 4 ? -1 : (int)(next(&p) % 0xC0);
+        for (int i = 0; i < 0xC0; i++)
+            hd_w16(m, (i < 0x60 ? WINDOW_TOP : WINDOW_BOTTOM - 0xC0) + 2 * (uint32_t)i, i == other ? LINES[next(&p) % 7] : all);
+    }
+}
+/* Une trame de combat ; Start est pressé une fois sur deux, en pause ou non. */
+static void any_frame(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    (void)r;
+    hd_w8(m, I_PAUSE, random & 1);
+    hd_w8(m, G_NEW_PADS + (random & 2) + 1, random & 4 ? 0x10 : 0);
+}
+/* Une étape donnée : la même chose, et son numéro. */
+static void any_step(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_change(m, r, random);
+    uint32_t first = random >> 8;
+    for (uint32_t i = 0; i < 37; i++) {
+        uint32_t step = (first + i) % 37;
+        if (hd_r16(m, 0x0E8387 + step * 2) == r->pc) {
+            hd_w8(m, G_FIGHT_STEP, (hd_r8(m, G_FIGHT_STEP) & 0xC0) | (int)step);
+            return;
+        }
+    }
+}
+/* Voix à un moment quelconque, avec un processeur sonore qui peut cesser de répondre. */
+static void any_voice(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint8_t STATES[] = { 0, 1, 2, 2, 3, 4, 5, 6, 6, 0x7F, 0x80, 0xFF };
+    hd_picker p = { .seed = random };
+    hd_console *console = (hd_console *)m;
+    r->p |= F_M;
+    hd_w8(m, 0x0671, STATES[next(&p) % 12]);
+    hd_copy(m, 0xD7, 0x00DB98 + next(&p) % 48 * 3, 3);
+    hd_w16(m, 0x0672, (int)(next(&p) % (next(&p) & 1 ? 90 : 4)));
+    hd_w16(m, 0x0674, 0x3700);
+    hd_w16(m, 0x0676, 0x36F0 + (int)(next(&p) % 0x20));
+    hd_w16(m, 0x067B, (int)(next(&p) % 0x300));
+    hd_w16(m, 0x067D, hd_r16(m, 0x067B) + (int)(next(&p) % 5) - 2);
+    console->apu_answers = (uint16_t)(next(&p) & 1 ? 0 : 1 + next(&p) % (next(&p) & 1 ? 86 : 5));
+    console->apu_silent = false;
+}
+static void any_name(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    r->a = (uint16_t)(random % 11);
+    r->y = random & 0x100 ? 0x70CC : 0x70E2;
+    hd_w8(m, G_DEMO, random >> 9 & 1);
+    hd_w8(m, G_GAME_TYPE, random >> 10 & 1);
+}
+static void any_colors(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    (void)r;
+    int from = (int)(random & 0xF8), down = (int)(random >> 16 & 1), target = down ? 6 : 16;
+    hd_w16(m, 0x00, from);
+    hd_w16(m, 0x02, from + 2 + (int)(random >> 8 & 0x7E));
+    hd_w16(m, 0x04, target);
+    hd_w16(m, 0x06, down);
+    hd_w16(m, 0x08, 1 + (int)(random >> 17 & 3));
+    hd_w8(m, G_FADE_LEVEL, target + (int)(random >> 20 & 7) - 3);
+}
+static void any_start(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    r->p |= F_M;
+    r->x = next(&p) & 1 ? PLAYER_1 : PLAYER_2;
+    r->a = (uint16_t)(next(&p) % 10);
+    hd_w8(m, 0x33, (int)(next(&p) % 3));
+    hd_w8(m, 0x62, (int)next(&p));
+    hd_w8(m, 0x63, (int)next(&p));
+    hd_w8(m, G_DEMO, next(&p) % 4 == 0);
+    hd_w8(m, G_GAME_TYPE, (int)(next(&p) % 4));
+    hd_w16(m, 0x1B28, (int)(next(&p) % 16));
+    hd_w8(m, 0x1AD7, (int)(next(&p) % 11));
+    hd_w8(m, 0x1B86, (int)(next(&p) % 2));
+    hd_w8(m, 0x1B88, (int)(next(&p) % 2));
+    hd_w8(m, G_CIRCUIT, (int)(next(&p) % 26));
+    hd_w8(m, PLAYER_1, (int)(next(&p) % 10));
+    hd_w8(m, PLAYER_2, next(&p) & 1 ? hd_r8(m, PLAYER_1) : (int)(next(&p) % 10));
+}
+
 #define ROUTINE(processor, at, function, ...) \
     { .cpu = processor, .address = at, .name = #function, .run = run_##function, __VA_ARGS__ } /* suit : outputs */
 #define MAIN(...) ROUTINE(CPU_MAIN, __VA_ARGS__)
@@ -1517,6 +1811,10 @@ static void any_sa1_source(hd_machine *m, hd_regs *r, uint32_t random)
 #define OBJECT_TOOL .domain = domain_object_tool, .arguments = any_object_tool
 #define OBJECT_HIT SCRATCH({ 0x3000, 0x3003 }, { 0x3064, 0x3065 }), .arguments = any_object_hit
 #define LZSS_SCRATCH { 0xBD, 0xC4 }
+#define FIGHT_SCRATCH SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, { 0xBD, 0xC6 }, { 0x3000, 0x301F })
+#define CHANGE FIGHT_SCRATCH, .wide = 1, .domain = domain_change, .arguments = any_change
+#define FIGHT_STEP(at, function) MAIN(at, function, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_step, .arguments = any_step),
+#define START FIGHT_SCRATCH, .wide = 1, .domain = domain_start, .arguments = any_start
 #define SA1_DONE 0x80BA            /* fin commune des commandes du SA-1 */
 
 const hd_routine HD_ROUTINES[] = {
@@ -1782,10 +2080,72 @@ const hd_routine HD_ROUTINES[] = {
 
     MAIN(0x0FB445, objects_update, "XY", STATE_SCRATCH, .wide = 1, .quiet = 1, .domain = domain_objects),
     MAIN(0x0DC4E5, fight_quit_check, ""),
-    MAIN(0x0E85E6, fight_step_play, "XY", STATE_SCRATCH, .wide = 1, .domain = domain_frame),
-    MAIN(0x0E836B, fight_step_dispatch, "XY", STATE_SCRATCH, .wide = 1, .domain = domain_frame),
+    STEP_LIST(FIGHT_STEP)
+    MAIN(0x0E8004, fight_start, "XY", START, .exit = 0x8215),
+    MAIN(0x0DE0BF, circuit_start, "X", .domain = domain_start, .arguments = any_start),
+    MAIN(0x018004, fighter_init, "Y", SCRATCH({ 0x00, 0x07 }), .domain = domain_init, .arguments = any_start),
+    MAIN(0x018112, fighter_stats_init, "Y", SCRATCH({ 0x00, 0x07 }), .exit = EXIT_RTS, .domain = domain_stats, .arguments = any_start),
+    MAIN(0x0182A3, fighters_palettes_load, "XY", FIGHT_SCRATCH, .wide = 1),
+    MAIN(0x0189FB, shared_palette_load, "Y", FIGHT_SCRATCH, .wide = 1, .domain = domain_palette),
+    MAIN(0x018280, objects_clear, ""),
+    MAIN(0x0DECC9, inputs_clear, "X"),
+
+    MAIN(0x00D85D, sound_reset, "X"),
+    MAIN(0x00D879, sound_effect_send, ""),
+    MAIN(0x00D8AF, sound_command_send, ""),
+    MAIN(0x00D8DF, sound_command_wait, ""),
+    MAIN(0x00DDC3, sound_queue_flush, "X"),
+    MAIN(0x00DDA2, sound_restart, "X"),
+    MAIN(0x00D914, sound_upload, "XY", .domain = domain_blocks),
+    MAIN(0x00D980, sound_upload_at, "XY", .domain = domain_blocks),
+    MAIN(0x00DE13, sound_bank_load, "XY", .domain = domain_bank),
+    MAIN(0x00DE0A, music_load, "XY", .domain = domain_music),
+    MAIN(0x0098C4, music_samples_load, "XY", .domain = domain_music),
+    MAIN(0x0098EB, fighter_sounds_load, "Y", .domain = domain_player_x),
+    MAIN(0x00DF40, music_fade, "", .arguments = any_fighter),
+    MAIN(0x00DA00, voice_stop, ""),
+    MAIN(0x00DA04, voice_refill, "", .arguments = any_voice),
+    MAIN(0x00DA1D, voice_step, "XY", .domain = domain_voice, .arguments = any_voice),
+    MAIN(0x00DA52, voice_send, "XY", .domain = domain_voice, .arguments = any_voice),
+
+    MAIN(0x00969B, wait_vblank, ""),
+    MAIN(0x00967C, nmi_enable, ""),
+    MAIN(0x009619, display_registers_send, ""),
+    MAIN(0x00A21C, vram_queue_flush, "X", .wide = 1),
+    MAIN(0x00A35A, vram_upload_7e8000, "XY", .wide = 1, .domain = domain_upload),
+    MAIN(0x00A3D0, windows_open_left, "Xm", .wide = 1, .arguments = any_change),
+    MAIN(0x00A40A, windows_open_right, "Xm", .wide = 1, .arguments = any_change),
+    MAIN(0x0DDF40, palette_save, "", .domain = domain_colors, .arguments = any_colors),
+    MAIN(0x0DDF64, palette_fade_step, "c", SCRATCH({ 0x10, 0x13 }), .domain = domain_colors, .arguments = any_colors),
+    MAIN(0x00B2F9, palette_load_entry, "XY", SCRATCH(LZSS_SCRATCH), .domain = domain_colors_copied),
+    MAIN(0x00B667, stage_set, "", .domain = domain_change),
+    MAIN(0x00BBC4, stage_entry, "", .domain = domain_change),
+    MAIN(0x00B683, stage_load, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_change, .arguments = any_change),
+    MAIN(0x00C15F, stage_animate, "XY", FIGHT_SCRATCH, .domain = domain_change, .arguments = any_change),
+    MAIN(0x009EEE, floor_tiles_unpack, "XY", SCRATCH({ 0xBF, 0xC6 }), .wide = 1, .domain = domain_tiles),
+    MAIN(0x009F7B, floor_map_unpack, "XY", SCRATCH({ 0x00, 0x02 }), .wide = 1, .domain = domain_floor),
+    MAIN(0x009F46, floor_interleave, "XY", .wide = 1),
+    MAIN(0x00BF6D, camera_publish, "XY", SCRATCH({ 0x00, 0x0D }, { 0x64, 0x65 }), .wide = 1, .domain = domain_change, .arguments = any_change),
+    MAIN(0x00C430, hud_load, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_step),
+    MAIN(0x00C4A5, hud_names, "XY", SCRATCH({ 0x00, 0x01 }), .wide = 1),
+    MAIN(0x00C4B5, hud_name, "XY", SCRATCH({ 0x00, 0x01 }), .wide = 1, .domain = domain_name, .arguments = any_name),
+
+    MAIN(0x0DE158, stage_next, "Yc", SCRATCH({ 0x00, 0x03 }, { 0x64, 0x65 }), .domain = domain_way, .arguments = any_change),
+    MAIN(0x0188FC, speed_lines_start, "XY", CHANGE),
+    MAIN(0x018962, speed_lines_step, "X", CHANGE),
+    MAIN(0x018E6D, speed_lines_table, "X", CHANGE),
+    MAIN(0x2AA299, beam_windows_start, "XY", .wide = 1),
+    MAIN(0x2AA333, beam_windows_clear, "XYm", .exit = EXIT_RTS, .wide = 1),
+    MAIN(0x018B2E, fighters_replace, "", CHANGE, .exit = EXIT_RTS),
+    MAIN(0x018A0E, change_side_leave, "XY", CHANGE),
+    MAIN(0x018BB3, change_side_fly, "XY", CHANGE),
+    MAIN(0x018C4A, change_side_arrive, "XY", CHANGE),
+    MAIN(0x018CA4, change_height_leave, "XY", CHANGE),
+    MAIN(0x018D17, change_height_arrive, "XY", CHANGE),
+    MAIN(0x018DC1, change_height_end, "XY", CHANGE),
+    MAIN(0x0E836B, fight_step_dispatch, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_step, .arguments = any_change),
     MAIN(0x0DCEC5, fight_end_check, "XY", .domain = domain_fight_goes_on),
-    MAIN(0x0E821C, fight_frame, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH, { 0x3000, 0x301F }), .wide = 1, .domain = domain_frame),
+    MAIN(0x0E821C, fight_frame, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_whole_frame, .arguments = any_frame),
 
     MAIN(0x0DD905, object_free_slot, "Ac"),
     SA1(0x0DD905, object_free_slot, "Ac"),

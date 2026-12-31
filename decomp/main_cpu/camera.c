@@ -136,3 +136,52 @@ void background_loop(hd_machine *m)
     for (uint32_t i = 0; i < 4; i++)
         m->hardware->write(m, (uint16_t)(0x211F + i / 2), hd_r8(m, 0x35E8 + i)); /* centre du mode 7 */
 }
+
+/* Décors 6 à 8 : le ciel occupe 48 lignes de la table $05AF. Son décalage change par paliers quand le sol tourne : d'un demi
+ * point toutes les 8 lignes au plus, vers l'un ou l'autre côté selon l'angle. */
+static void sky_slant(hd_machine *m, int position)
+{
+    enum { ROWS = 0x05AF, END = 0xC0, HALF = 0x80 };
+    int angle = (int16_t)(hd_r16(m, SCROLL) - 0x80);
+    int first = ((angle < 0 ? ~angle : angle) & 0xE0) >> 4;
+    hd_w16(m, 0x08, 0);                            /* banque de la table ; piccolo_state_d3 relit ce mot */
+    int32_t value = (int32_t)(position << 8), step = first == 0 ? 0 : angle < 0 ? HALF : -HALF;
+    for (uint32_t row = 0; row < END;) {
+        int line = first;
+        do {
+            hd_w16(m, ROWS + row, value >> 8);
+            row += 4;
+            line++;
+        } while (row < END && line < 8);
+        value += step;
+    }
+}
+
+/* Décors 6 à 8 : le ciel avance de 6 points, et la matrice calculée par le SA-1 devient celle que l'affichage lit. */
+static void publish_floor(hd_machine *m)
+{
+    int position = (hd_r16(m, 0x0564) + 6) & 0x3FF;
+    hd_w16(m, 0x35EA, hd_r16(m, 0x0562) + 0x80);
+    hd_w16(m, 0x0564, position);
+    hd_w16(m, POSITION, position);
+    hd_w16(m, 0x35E8, position + 0x80);
+    for (uint32_t i = 0; i < 4; i++)
+        m->hardware->write(m, (uint16_t)(0x211F + i / 2), hd_r8(m, 0x35E8 + i));
+    sky_slant(m, position);
+    hd_copy(m, 0x7E2000, 0x7E2404, 0x190);
+    hd_copy(m, 0x7E2202, 0x7E2606, 0x190);
+}
+
+/* $00:BF6D — S-CPU. Donne la position de la caméra au SA-1, puis la hauteur du décor à l'affichage (table $00:BFB3). */
+void camera_publish(hd_machine *m)
+{
+    hd_copy(m, 0x30AA, G_CAMERA_X, 6);
+    m->hardware->write(m, 0x2131, hd_r8(m, P_CGADSUB));
+    int stage = hd_r8(m, G_STAGE), height = hd_r16(m, 0x7C);
+    if (stage >= 6 && stage <= 8)
+        publish_floor(m);
+    else if ((stage >= 3 && stage <= 5) || stage == 16)
+        hd_w16(m, 0x7E2824, hd_r16(m, 0x00BA91) - height * 16);
+    else
+        hd_w16(m, 0x7E29B3, hd_r16(m, 0x00BA96) - height);
+}

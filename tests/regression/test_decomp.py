@@ -60,8 +60,6 @@ def test_registry_is_documented():
 def test_table_is_current():
     text = decomp.TABLE.read_text(encoding="utf-8")
     assert text == decomp.table(), "python3 -m verification.decomp table"
-    for address, _ in decomp.missing_originals(decomp.sources()):
-        assert address in text
 
 
 def test_reconstructed_code_depends_on_nothing_else():

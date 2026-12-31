@@ -1,21 +1,23 @@
 # Décompilation : état des fonctions
 
-**La décompilation n'est pas terminée.** 1 050 routines sont écrites en C et vérifiées ; elles représentent 37 775 des
-57 923 instructions du jeu, soit 65 %. Elles remplacent 92 % des instructions exécutées pendant nos combats de contrôle. Les noms
+**La décompilation n'est pas terminée.** 1 140 routines sont écrites en C et vérifiées ; elles représentent 42 420 des
+57 923 instructions du jeu, soit 73 %. Elles remplacent 97 % des instructions exécutées pendant nos combats de contrôle. Les noms
 sont des noms de travail, pas des symboles d'origine.
 
 | Partie du jeu | État |
 |---|---|
 | Boucle du combat, commandes, historique, manipulations | reconstruit |
-| Déplacements, vol, saut, garde, caméra | reconstruit, sauf la publication des plans du décor (`$00:BF6D`) |
+| Déplacements, vol, saut, garde, caméra | reconstruit |
 | Collisions (commande 10 du SA-1), dégâts, réactions, suites d'un projectile qui touche | reconstruit |
 | Lecture des animations, sprites du combat, tuiles, barres de ki | reconstruit |
 | États des combattants, communs et propres à chaque personnage | reconstruit : 431 routines |
 | Projectiles et effets | reconstruit : 151 routines, 190 sortes d'objets |
-| Files de musique, d'effets et de voix | reconstruit ; l'envoi au SPC700 ne l'est pas |
+| Musique, effets, voix : files et envoi au processeur sonore | reconstruit ; le pilote que celui-ci exécute ne l'est pas |
+| Décors : chargement, défilement, animation, suites de décors | reconstruit |
 | Ordinateur | reconstruit : 39 outils et décisions, 207 actions, 104 étapes |
-| Étapes du combat | 1 sur 32 : le combat lui-même. Chargements, présentation, changements de décor restent à faire |
-| Menus, histoire, sélection, crédits, chargement des décors, pilote SPC700 | rien |
+| Préparation et étapes du combat | reconstruit : 32 étapes |
+| Commandes du SA-1 | 6 sur les 12 qui font un travail ; il reste 4 (rotation du sol) et 14 (rayons), utilisées en combat, et 5, 9, 12, 15 |
+| Démarrage, interruption d'image, menus, histoire, sélection, crédits, pilote SPC700 | rien |
 
 ## Méthode
 
@@ -35,13 +37,13 @@ ni durée. Elle exécute la ROM fournie et sert à cinq contrôles :
 | Contrôle | Ce qui est comparé | Résultat |
 |---|---|---|
 | Console et Mesen | mémoire après chaque trame, 4 combats joués dans Mesen 2 | 5 653 trames identiques |
-| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 10 165 006 appels, 0 écart |
-| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 7 810 382 variantes, 0 écart |
-| Remplacement | 34 combats entiers joués avec le C à la place de l'original | 63 979 trames identiques |
-| Tour des techniques | 150 combats où les manettes font les manipulations de chaque personnage | 339 359 trames identiques |
+| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 12 746 662 appels, 0 écart |
+| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 7 002 015 variantes, 0 écart |
+| Remplacement | 42 combats entiers joués avec le C à la place de l'original | 77 053 trames identiques |
+| Tour des techniques | 175 combats où les manettes font les manipulations de chaque personnage, dont un par suite de décors | 437 500 trames identiques |
 
-Les 34 combats font jouer les 10 personnages, au sol et en vol, par des manettes tirées au hasard ou par l'ordinateur ; dix
-commencent avec 25 de ki pour aller jusqu'au KO. Détail par routine : `reports/decompilation.md` et
+Les 42 combats font jouer les 10 personnages, au sol et en vol, par des manettes tirées au hasard ou par l'ordinateur ; dix
+commencent avec 25 de ki pour aller jusqu'au KO, et huit sont pris dès leur préparation, avec des suites de décors différentes. Détail par routine : `reports/decompilation.md` et
 `reports/decompilation_tour.md`, écrits à chaque passage.
 
 **Variantes visées.** Pour un état ou un objet, le programme lit dans la ROM les valeurs que la routine compare et sa table
@@ -67,36 +69,47 @@ question n'utilise pas), 5 réellement manquées. Ces cinq portaient sur des dur
 depuis, et les cinq fautes sont signalées. Il reste donc sans doute
 quelques fautes de cet ordre : une constante ou une limite fausse d'une unité, dans un cas rare.
 
+Pour les décors, le son et les étapes, 80 fautes encore : 74 signalées, 4 sans effet, 2 réellement manquées. L'une était
+une remise à zéro oubliée : les variantes ne changeaient que les octets lus par la routine, pas ceux qu'elle écrit sans les lire.
+Elles changent maintenant les deux, dans toutes les routines, et les deux fautes sont signalées.
+
+Le tour a aussi trouvé deux erreurs que les 42 combats ne montraient pas : l'original relit parfois un octet laissé par
+une tout autre routine, et le C ne l'y laissait pas (voir « Restes de la routine précédente »).
+
 ### Ce que ces contrôles ne prouvent pas
 
-- Une branche jamais exécutée n'est vérifiée que par la lecture : 148 instructions sur 37 775, dans 35 routines. Une partie
+- Une branche jamais exécutée n'est vérifiée que par la lecture : 171 instructions sur 42 420, dans 37 routines. Une partie
   est du code mort (un saut derrière une condition toujours vraie).
-- **Tout n'a pas été vu en jeu.** 376 des 431 routines d'état et 114 des 151 routines d'objet ont été jouées dans le tour. Si l'on
-  ajoute les 34 combats, 41 états et 36 objets ne l'ont été nulle part (12 de ces objets et 2 de ces états ne font rien) : ils sont
+- **Tout n'a pas été vu en jeu.** 380 des 431 routines d'état et 115 des 151 routines d'objet ont été jouées dans le tour. Si l'on
+  ajoute les 42 combats, 39 états et 35 objets ne l'ont été nulle part (12 de ces objets et 2 de ces états ne font rien) : ils sont
   seulement comparés sur des entrées fabriquées. La liste est dans le rapport du tour.
-- 107 des 207 actions de l'ordinateur n'ont pas été choisies dans les 34 combats. Elles ont le même code que les autres ; seule
+- 107 des 207 actions de l'ordinateur n'ont pas été choisies dans les 42 combats. Elles ont le même code que les autres ; seule
   change leur suite d'étapes, et chaque étape a été comparée.
-- 20 outils n'ont jamais été appelés dans les 34 combats, dont `music_play`, `sa1_command_07_lzss` et `sa1_command_11_rle`.
+- 39 outils et étapes n'ont pas été appelés dans les 42 combats, dont `sa1_command_07_lzss` et `sa1_command_11_rle`. Les 18 décors
+  ont été joués dans le tour, et toutes les étapes sauf 24, 30 et 33.
+- **Le processeur sonore est simulé** : il répond toujours, tout de suite. Le cas où il ne répond plus n'est essayé que pour les voix,
+  sur des entrées fabriquées. Ailleurs, l'original attend sans fin.
+- **L'original peut manquer de temps.** Quand une trame dure trop, l'interruption suivante la coupe et fait défiler les bandes de
+  vitesse et les voix par-dessus. La console n'a pas de durées : ce cas n'est pas vérifié.
 - Une variante impossible dans le jeu est écartée (image ou sorte d'objet inexistante, par exemple). Ces conditions sont
   écrites dans `routines.c`, fonctions `domain_…` ; une condition trop large cacherait un écart.
 - La fin d'un combat (`$0D:CEC5`) efface la pile et lance un autre mode : 15 de ses instructions ne sont pas comparées.
 - Les durées ne sont pas reproduites. Le jeu réel prend parfois du retard sur une trame ; la console jamais.
 - La graine du hasard, `$62`, dépend de ces durées (voir [gameplay.md](gameplay.md#hasard)) : elle est imposée à chaque
   trame, comme les manettes.
-- Aucun registre du matériel n'est interprété : l'image et le son ne sont pas comparés ici.
+- Aucun registre du matériel n'est interprété : la suite des écritures est comparée, pas l'image ni le son.
 
 ### Trous
 
-Le C appelle encore l'original par `hardware->original`, que seule la console de contrôle fournit : **ce code ne peut donc
-pas encore tourner sans la ROM exécutée**. Chaque appel porte « PAS ENCORE RECONSTRUIT ». Adresses fixes :
+Le C n'appelle plus l'original pour le S-CPU. Mais un combat ne tourne pas encore sans la ROM exécutée. Il manque :
 
 | Adresse | Rôle |
 |---|---|
-| `$0D:E158` | passage au décor suivant après un coup fort |
-| `$00:BF6D`, `$00:C15F` | position des plans et animation du décor |
-| `$00:DA04`, `$00:DA1D`, `$00:DDA2`, `$00:DF40` | envoi des voix, remise à zéro et arrêt du son |
+| `$00:9342`, `$00:96B2`, `$00:96FC`, `$0E:8215` | interruption d'image, lecture des manettes, écriture du défilement, boucle d'attente |
+| `$00:85B1` | commande 4 du SA-1 : rotation et perspective du sol des décors 6 à 8 |
+| `$2A:A36D` | commande 14 du SA-1 : fenêtres des rayons |
 
-Un autre passe par une table : l'étape du combat (`$0E:8387`).
+Soit environ 500 instructions, que la console de contrôle interprète.
 
 ## Particularités de l'original, conservées
 
@@ -119,8 +132,7 @@ Vérifiées par la comparaison ; les corriger changerait le jeu.
 - **Riposte pendant l'arrêt sur image.** `$0D:DDC8` cherche des boutons avec un masque dont l'octet haut (`$03`) vient d'une
   routine précédente. S'il trouve, il rend X modifié ; ses appelants le rechargent.
 - **État `$D3` du personnage 5.** `$20:E56F` prend Y pour l'adresse de l'adversaire sans l'avoir fixé. Y contient la
-  position de lecture de l'animation : le code peut modifier deux octets de la page directe. Vu par une variante
-  seulement ; nous n'avons pas observé cet état en jeu.
+  position de lecture de l'animation : le code peut modifier deux octets de la page directe.
 - **Corps qui se repoussent.** Un saut manque dans `$2A:8A66` : dans un des deux sens, le cas 1 continue
   dans le cas 2.
 - **Plus de place d'objet.** Quand deux projectiles se heurtent (`$2A:8C4A`), l'étincelle est écrite après la dernière place,
@@ -133,9 +145,14 @@ Vérifiées par la comparaison ; les corriger changerait le jeu.
   `$0F:D400`, `$10:D5BB`) : elles écrivent alors après la dernière, ou laissent un mot sur la pile.
 - **Tailles confondues.** `$20:A6F2` exécute en 16 bits du code prévu pour 8 ; `$0F:DA46` ne copie que les octets bas ; dans la
   boule de `$2A:9080`, un effacement sur 16 bits emporte aussi l'octet +$26 du lanceur.
-- **Restes de la routine précédente.** `$20:DFBF` lit `$01` sans l'avoir fixé ; `$0F:CDA7` se sert d'un Y ancien. **Écart connu** : pour ce
-  dernier, le C prend le propriétaire de l'objet. L'original ne diffère que contre le personnage 3, cas exclu de la comparaison.
+- **Restes de la routine précédente.** `$20:DFBF` lit `$01` sans l'avoir fixé : c'est l'octet haut laissé par `$0F:8037`. L'état `$D3` du
+  personnage 5 donne à l'adversaire une vitesse verticale lue en `$08`, sans l'avoir écrite. Elle dépend donc du décor : dans les
+  décors 6 à 8, `$00:C04D` y a laissé 0 ; ailleurs, le mot vient du dernier graphisme chargé. `$0F:CDA7` se sert d'un Y ancien. **Écarts connus** : si un coup
+  touche un combattant dans l'état `$53`, ou le personnage 5 dans l'état `$BA` ou `$D3`, sans changer cet état, l'original y prend un Y laissé
+  par le calcul du coup, et le C celui de l'animation. Il faudrait un objet sans réaction prévue ; nous ne l'avons pas vu en jeu. Pour `$0F:CDA7`, le C prend le propriétaire de l'objet. L'original ne diffère que contre le personnage 3, cas exclu de la comparaison.
 - **Vitesses inégales.** Quelques techniques avancent de 1,875 point vers un côté et de 2 vers l'autre.
+- **Fenêtres des rayons.** `$2A:A333` efface les tables par une copie qui se recouvre ; elle déborde sur deux octets, en `$6916` et `$6A97`.
+- **Étapes vides.** La table des étapes contient 25, 26 et 27, qui mèneraient en `$0E:0000`. Aucune écriture directe de ces numéros dans la ROM (`lda #n`, `sta $37`).
 - **Réaction commune.** `$0F:E81F` met toujours aussi le joueur 2 dans l'état `$FA`.
 
 ## Fonctions reconstruites
@@ -145,15 +162,33 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 <!-- registre -->
 | Adresse | Processeur | Fonction | Fichier |
 |---|---|---|---|
+| `$00:98C4` | S-CPU | `music_samples_load` | `decomp/audio/sound.c` |
+| `$00:98EB` | S-CPU | `fighter_sounds_load` | `decomp/audio/sound.c` |
+| `$00:D85D` | S-CPU | `sound_reset` | `decomp/audio/sound.c` |
+| `$00:D879` | S-CPU | `sound_effect_send` | `decomp/audio/sound.c` |
+| `$00:D8AF` | S-CPU | `sound_command_send` | `decomp/audio/sound.c` |
+| `$00:D8DF` | S-CPU | `sound_command_wait` | `decomp/audio/sound.c` |
+| `$00:D914` | S-CPU | `sound_upload` | `decomp/audio/sound.c` |
+| `$00:D980` | S-CPU | `sound_upload_at` | `decomp/audio/sound.c` |
+| `$00:DA00` | S-CPU | `voice_stop` | `decomp/audio/sound.c` |
+| `$00:DA04` | S-CPU | `voice_refill` | `decomp/audio/sound.c` |
+| `$00:DA1D` | S-CPU | `voice_step` | `decomp/audio/sound.c` |
+| `$00:DA52` | S-CPU | `voice_send` | `decomp/audio/sound.c` |
+| `$00:DDA2` | S-CPU | `sound_restart` | `decomp/audio/sound.c` |
+| `$00:DDC3` | S-CPU | `sound_queue_flush` | `decomp/audio/sound.c` |
+| `$00:DE0A` | S-CPU | `music_load` | `decomp/audio/sound.c` |
+| `$00:DE13` | S-CPU | `sound_bank_load` | `decomp/audio/sound.c` |
 | `$00:DE31` | S-CPU | `sound_effect_queue` | `decomp/audio/sound.c` |
 | `$00:DE5A` | S-CPU | `music_play` | `decomp/audio/sound.c` |
 | `$00:DE6F` | S-CPU | `music_queue` | `decomp/audio/sound.c` |
 | `$00:DE9F` | S-CPU | `voice_play` | `decomp/audio/sound.c` |
+| `$00:DF40` | S-CPU | `music_fade` | `decomp/audio/sound.c` |
 | `$0D:D82E` | S-CPU | `fighter_sound` | `decomp/audio/sound.c` |
 | `$00:995B` | S-CPU | `multiply_8x16` | `decomp/data/entries.c` |
 | `$00:B265` | S-CPU | `resource_entry` | `decomp/data/entries.c` |
 | `$00:B2AB` | S-CPU | `resource_load` | `decomp/data/entries.c` |
 | `$00:B2D6` | S-CPU | `palette_entry` | `decomp/data/entries.c` |
+| `$00:B2F9` | S-CPU | `palette_load_entry` | `decomp/data/entries.c` |
 | `$00:B2FC` | S-CPU | `palette_load` | `decomp/data/entries.c` |
 | `$0D:D7E5` | S-CPU | `move_data_find` | `decomp/data/entries.c` |
 | `$0D:D905` | S-CPU | `object_free_slot` | `decomp/data/objects.c` |
@@ -169,12 +204,24 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$00:8E01` | SA-1 | `sa1_command_11_rle` | `decomp/graphics/compression.c` |
 | `$00:8E5A` | SA-1 | `sa1_command_13_lz16` | `decomp/graphics/compression.c` |
 | `$00:D7C8` | S-CPU | `lzss_decode` | `decomp/graphics/compression.c` |
+| `$00:9619` | S-CPU | `display_registers_send` | `decomp/graphics/display.c` |
+| `$00:967C` | S-CPU | `nmi_enable` | `decomp/graphics/display.c` |
+| `$00:969B` | S-CPU | `wait_vblank` | `decomp/graphics/display.c` |
+| `$00:A21C` | S-CPU | `vram_queue_flush` | `decomp/graphics/display.c` |
+| `$00:A35A` | S-CPU | `vram_upload_7e8000` | `decomp/graphics/display.c` |
+| `$00:A3D0` | S-CPU | `windows_open_left` | `decomp/graphics/display.c` |
+| `$00:A40A` | S-CPU | `windows_open_right` | `decomp/graphics/display.c` |
+| `$0D:DF40` | S-CPU | `palette_save` | `decomp/graphics/display.c` |
+| `$0D:DF64` | S-CPU | `palette_fade_step` | `decomp/graphics/display.c` |
 | `$01:8369` | S-CPU | `fighter_graphics_update` | `decomp/graphics/graphics.c` |
 | `$01:8382` | S-CPU | `fighter_graphics_load` | `decomp/graphics/graphics.c` |
 | `$01:8418` | S-CPU | `fighter_extra_restore` | `decomp/graphics/graphics.c` |
 | `$01:84B3` | S-CPU | `fighter_extra_graphics_load` | `decomp/graphics/graphics.c` |
 | `$01:84EF` | S-CPU | `fighter_extra_palette_load` | `decomp/graphics/graphics.c` |
 | `$0D:E041` | S-CPU | `fighter_palette_flash` | `decomp/graphics/graphics.c` |
+| `$00:C430` | S-CPU | `hud_load` | `decomp/graphics/hud.c` |
+| `$00:C4A5` | S-CPU | `hud_names` | `decomp/graphics/hud.c` |
+| `$00:C4B5` | S-CPU | `hud_name` | `decomp/graphics/hud.c` |
 | `$00:C57D` | S-CPU | `hud_ki_update` | `decomp/graphics/hud.c` |
 | `$00:C5CE` | S-CPU | `hud_ki_colors` | `decomp/graphics/hud.c` |
 | `$00:C5FC` | S-CPU | `hud_ki_number` | `decomp/graphics/hud.c` |
@@ -182,6 +229,13 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$00:C6DE` | S-CPU | `hud_ki_color` | `decomp/graphics/hud.c` |
 | `$00:C71C` | S-CPU | `hud_recharge_update` | `decomp/graphics/hud.c` |
 | `$00:C731` | S-CPU | `hud_recharge_number` | `decomp/graphics/hud.c` |
+| `$00:9EEE` | S-CPU | `floor_tiles_unpack` | `decomp/graphics/stage.c` |
+| `$00:9F46` | S-CPU | `floor_interleave` | `decomp/graphics/stage.c` |
+| `$00:9F7B` | S-CPU | `floor_map_unpack` | `decomp/graphics/stage.c` |
+| `$00:B667` | S-CPU | `stage_set` | `decomp/graphics/stage.c` |
+| `$00:B683` | S-CPU | `stage_load` | `decomp/graphics/stage.c` |
+| `$00:BBC4` | S-CPU | `stage_entry` | `decomp/graphics/stage.c` |
+| `$00:C15F` | S-CPU | `stage_animate` | `decomp/graphics/stage.c` |
 | `$01:8597` | S-CPU | `fighter_animate` | `decomp/main_cpu/animation.c` |
 | `$01:85FD` | S-CPU | `animation_step` | `decomp/main_cpu/animation.c` |
 | `$20:E56F` | S-CPU | `piccolo_state_d3` | `decomp/main_cpu/animation.c` |
@@ -189,6 +243,7 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$00:BC8C` | S-CPU | `background_scroll_unbounded` | `decomp/main_cpu/camera.c` |
 | `$00:BC94` | S-CPU | `background_scroll` | `decomp/main_cpu/camera.c` |
 | `$00:BEF1` | S-CPU | `background_loop` | `decomp/main_cpu/camera.c` |
+| `$00:BF6D` | S-CPU | `camera_publish` | `decomp/main_cpu/camera.c` |
 | `$10:D0FF` | S-CPU | `buu_state_0a` | `decomp/main_cpu/characters/buu.c` |
 | `$10:D155` | S-CPU | `buu_state_0c` | `decomp/main_cpu/characters/buu.c` |
 | `$10:D1C1` | S-CPU | `buu_state_3e` | `decomp/main_cpu/characters/buu.c` |
@@ -827,8 +882,47 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$0D:CEC5` | S-CPU | `fight_end_check` | `decomp/main_cpu/fight.c` |
 | `$0E:821C` | S-CPU | `fight_frame` | `decomp/main_cpu/fight.c` |
 | `$0E:836B` | S-CPU | `fight_step_dispatch` | `decomp/main_cpu/fight.c` |
-| `$0E:85E6` | S-CPU | `fight_step_play` | `decomp/main_cpu/fight.c` |
 | `$0F:B445` | S-CPU | `objects_update` | `decomp/main_cpu/fight.c` |
+| `$01:8004` | S-CPU | `fighter_init` | `decomp/main_cpu/fight_start.c` |
+| `$01:8112` | S-CPU | `fighter_stats_init` | `decomp/main_cpu/fight_start.c` |
+| `$01:8280` | S-CPU | `objects_clear` | `decomp/main_cpu/fight_start.c` |
+| `$01:82A3` | S-CPU | `fighters_palettes_load` | `decomp/main_cpu/fight_start.c` |
+| `$01:89FB` | S-CPU | `shared_palette_load` | `decomp/main_cpu/fight_start.c` |
+| `$0D:E0BF` | S-CPU | `circuit_start` | `decomp/main_cpu/fight_start.c` |
+| `$0D:ECC9` | S-CPU | `inputs_clear` | `decomp/main_cpu/fight_start.c` |
+| `$0E:8004` | S-CPU | `fight_start` | `decomp/main_cpu/fight_start.c` |
+| `$0E:83D1` | S-CPU | `step_first_open` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:83E4` | S-CPU | `step_stage_open` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8408` | S-CPU | `step_first_send` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8411` | S-CPU | `step_stage_send` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8451` | S-CPU | `step_curtain_close` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:84AB` | S-CPU | `step_curtain_open` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8568` | S-CPU | `step_blackout` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:85B0` | S-CPU | `step_reveal` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:85E6` | S-CPU | `step_play` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:860D` | S-CPU | `step_side_leave` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8625` | S-CPU | `step_side_fly` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8636` | S-CPU | `step_side_arrive` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8643` | S-CPU | `step_height_leave` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:865B` | S-CPU | `step_height_arrive` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8668` | S-CPU | `step_height_end` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8675` | S-CPU | `step_dim_start` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:868A` | S-CPU | `step_dim` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:86AD` | S-CPU | `step_dim_hold` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:86B8` | S-CPU | `step_brighten` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:86BB` | S-CPU | `step_return` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:86C0` | S-CPU | `step_flash` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:86F0` | S-CPU | `step_flash_end` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:871B` | S-CPU | `step_beams_reset` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8729` | S-CPU | `step_scene_dim_start` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:874B` | S-CPU | `step_scene_dim` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8774` | S-CPU | `step_scene_hold` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8787` | S-CPU | `step_scene_brighten` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:878A` | S-CPU | `step_scene_return` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8797` | S-CPU | `step_scene_flash` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:87CE` | S-CPU | `step_scene_restore` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:87FA` | S-CPU | `step_scene_white` | `decomp/main_cpu/fight_steps.c` |
+| `$0E:8825` | S-CPU | `step_scene_white_save` | `decomp/main_cpu/fight_steps.c` |
 | `$01:8316` | S-CPU | `fighter_palette_load` | `decomp/main_cpu/fighter.c` |
 | `$01:8518` | S-CPU | `fighter_set_state` | `decomp/main_cpu/fighter.c` |
 | `$01:8518` | SA-1 | `sa1_fighter_set_state` | `decomp/main_cpu/fighter.c` |
@@ -1114,6 +1208,19 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$0F:B263` | S-CPU | `state_round_over` | `decomp/main_cpu/scenes.c` |
 | `$0F:B31B` | S-CPU | `state_victory` | `decomp/main_cpu/scenes.c` |
 | `$0D:F652` | S-CPU | `fighter_situation` | `decomp/main_cpu/situation.c` |
+| `$01:88FC` | S-CPU | `speed_lines_start` | `decomp/main_cpu/stage_change.c` |
+| `$01:8962` | S-CPU | `speed_lines_step` | `decomp/main_cpu/stage_change.c` |
+| `$01:8A0E` | S-CPU | `change_side_leave` | `decomp/main_cpu/stage_change.c` |
+| `$01:8B2E` | S-CPU | `fighters_replace` | `decomp/main_cpu/stage_change.c` |
+| `$01:8BB3` | S-CPU | `change_side_fly` | `decomp/main_cpu/stage_change.c` |
+| `$01:8C4A` | S-CPU | `change_side_arrive` | `decomp/main_cpu/stage_change.c` |
+| `$01:8CA4` | S-CPU | `change_height_leave` | `decomp/main_cpu/stage_change.c` |
+| `$01:8D17` | S-CPU | `change_height_arrive` | `decomp/main_cpu/stage_change.c` |
+| `$01:8DC1` | S-CPU | `change_height_end` | `decomp/main_cpu/stage_change.c` |
+| `$01:8E6D` | S-CPU | `speed_lines_table` | `decomp/main_cpu/stage_change.c` |
+| `$0D:E158` | S-CPU | `stage_next` | `decomp/main_cpu/stage_change.c` |
+| `$2A:A299` | S-CPU | `beam_windows_start` | `decomp/main_cpu/stage_change.c` |
+| `$2A:A333` | S-CPU | `beam_windows_clear` | `decomp/main_cpu/stage_change.c` |
 | `$0D:EC98` | S-CPU | `fighter_palette_cycle` | `decomp/main_cpu/states.c` |
 | `$0F:8004` | S-CPU | `fighter_run_state` | `decomp/main_cpu/states.c` |
 | `$0F:9E94` | S-CPU | `state_standing` | `decomp/main_cpu/states.c` |

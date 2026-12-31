@@ -20,11 +20,12 @@ target_link_libraries(hd_memory PRIVATE hd_warnings)
 add_library(hd_decomp STATIC
   decomp/audio/sound.c
   decomp/data/entries.c decomp/data/objects.c
-  decomp/graphics/compression.c decomp/graphics/graphics.c decomp/graphics/hud.c
+  decomp/graphics/compression.c decomp/graphics/display.c decomp/graphics/graphics.c decomp/graphics/hud.c
+  decomp/graphics/stage.c
   decomp/main_cpu/animation.c decomp/main_cpu/camera.c decomp/main_cpu/commands.c decomp/main_cpu/damage.c
-  decomp/main_cpu/fight.c decomp/main_cpu/fighter.c decomp/main_cpu/movement.c decomp/main_cpu/situation.c
+  decomp/main_cpu/fight.c decomp/main_cpu/fight_start.c decomp/main_cpu/fight_steps.c decomp/main_cpu/fighter.c decomp/main_cpu/movement.c decomp/main_cpu/situation.c
   decomp/main_cpu/reactions.c decomp/main_cpu/scenes.c decomp/main_cpu/states.c decomp/main_cpu/techniques.c
-  decomp/main_cpu/walk.c
+  decomp/main_cpu/stage_change.c decomp/main_cpu/walk.c
   decomp/main_cpu/characters/buu.c decomp/main_cpu/characters/cell.c decomp/main_cpu/characters/freezer.c
   decomp/main_cpu/characters/gohan.c decomp/main_cpu/characters/goku.c decomp/main_cpu/characters/gotenks.c
   decomp/main_cpu/characters/mr_buu.c decomp/main_cpu/characters/piccolo.c decomp/main_cpu/characters/shared.c

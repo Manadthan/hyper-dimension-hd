@@ -60,6 +60,11 @@ Les champs des combattants sont dans [gameplay.md](gameplay.md).
 | `$DD` | Jeu de décors | `$0D:E158` |
 | `$0100`-`$02FF` | Tampon des palettes | `$00:B2FC` |
 | `$054E`, `$0550`, `$0552` | Décor, décor suivant, arène en vol | `$00:B667`, `$0D:EA57` |
+| `$37`, `$38` | Étape du combat, trames restantes (voir [architecture.md](architecture.md#étapes-du-combat)) | `$0E:836B` |
+| `$0500`, `$0502` | Combattant projeté, direction (bit 6 gauche, bit 7 haut) | `$01:8A0E` |
+| `$0508`-`$0524` | Copies des registres d'affichage | `$00:9619` |
+| `$0584` | Niveau d'un fondu de palette | `$0D:DF64` |
+| `$0671`-`$067F` | Voix en cours : étape, reste, octets envoyés et dus, compteur | `$00:DA1D` |
 | `$0570`-`$0575` | Caméra | `$00:BF6D` |
 | `$1A02`, `$1B15`, `$1B28` | Type de partie, démonstration, avancement de l'histoire | observés dans chaque mode |
 | `$1A04` | Sous-étape du mode, sélecteur de la plupart des tables en ligne | appels à `$00:953C` |
@@ -94,10 +99,10 @@ Principales zones non identifiées :
 | Adresse | Octets | Ce que l'on sait |
 |---|---:|---|
 | `$9F:8000` | 13 779 | jamais lue pendant les essais ; forte entropie, donc sans doute des données compressées |
-| `$0A:C5C7` | 11 712 | à partir de `$0A:C7C7`, choix de l'ordinateur : 10 tables de 1 120 octets (`$2A:B291`) ; les 512 octets d'avant, inconnus |
+| `$0A:C5C7` | 11 712 | à partir de `$0A:C7C7`, choix de l'ordinateur : 10 tables de 1 120 octets (`$2A:B291`) ; les 512 octets d'avant : 16 palettes du décor 12 (`$00:C1A8`) |
 | `$06:D5DE`, `$02:BA40`, `$00:9B0F` | 12 525 | sprites composés des menus et de l'introduction |
 | `$3D:8000`, `$3D:9D9B` | 10 159 | tables des coups et des techniques, décrites plus bas, de taille totale inconnue |
-| `$01:8FD0`, `$89:C0F2` | 9 527 | jamais lues pendant les essais |
+| `$01:8FD0`, `$89:C0F2` | 9 527 | jamais lues par un processeur pendant les essais ; les 56 premiers octets sont les 8 tables HDMA des bandes de vitesse (`$01:8E6D`) |
 | `$06:BDC4` | 5 330 | texte du générique, non décodé |
 
 ## Tables de la ROM

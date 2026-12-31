@@ -88,6 +88,10 @@ static void run_dma(hd_console *c, uint8_t channels)
 static void apu_write(hd_console *c, int port, uint8_t value)
 {
     uint8_t previous = c->apu[0];
+    if (!port && c->apu_answers && !--c->apu_answers)
+        c->apu_silent = true;
+    if (!port && c->apu_silent)
+        return;
     c->apu[port] = value;
     if (port)
         return;
@@ -263,39 +267,15 @@ static void sa1_bus_write(void *c, uint32_t a, uint8_t v) { bus_write(c, CPU_SA1
 
 static void hardware_write(hd_machine *m, uint16_t reg, uint8_t value) { main_write((hd_console *)m, reg, value); }
 
+static uint8_t hardware_read(hd_machine *m, uint16_t reg) { return main_read((hd_console *)m, reg); }
+
 static void hardware_sa1(hd_machine *m, uint8_t command)
 {
     hd_w16(m, 0x3020, command);
     console_sa1((hd_console *)m);
 }
 
-static void hardware_original(hd_machine *m, uint32_t address, hd_call *call)
-{
-    hd_console *c = (hd_console *)m;
-    int id = call->sa1 ? CPU_SA1 : CPU_MAIN;
-    hd_regs *r = &c->cpu[id], before = *r;
-    for (int i = call->until ? 0 : call->near ? 2 : 3; i; i--)
-        bus_write(c, id, r->s--, 0xFF);             /* adresse de retour : jamais atteinte */
-    r->a = call->a;
-    r->x = call->x;
-    r->y = call->y;
-    r->db = 0;
-    r->p = (uint8_t)((call->wide ? 0 : F_M) | (call->carry ? F_C : 0) | F_I);
-    r->pc = (uint16_t)address;
-    r->pb = (uint8_t)(address >> 16);
-    if (call->status)
-        bus_write(c, id, r->s--, r->p);
-    if (c->hook)
-        c->hook(c, id, 0);
-    while ((call->until ? (uint32_t)(r->pb << 16 | r->pc) != call->until : r->s != before.s) && console_step(c, id)) { }
-    call->a = r->a;
-    call->x = r->x;
-    call->y = r->y;
-    call->carry = r->p & F_C;
-    *r = before;
-}
-
-static const hd_hardware HARDWARE = { hardware_write, hardware_sa1, hardware_original };
+static const hd_hardware HARDWARE = { hardware_write, hardware_read, hardware_sa1 };
 
 /* --- Exécution */
 
@@ -333,10 +313,24 @@ void console_reset(hd_console *c)
     c->apu_ready = true;
 }
 
+enum { FIGHT_LOOP = 0x0E8215 };
+
 void console_enter_fight(hd_console *c)
 {
-    start(c, 0x0E8215, 0x1FFE);
-    c->nmi_enabled = true;
+    c->nmi_enabled = !(c->m.wram[0x32] & 0x80);
+    start(c, c->nmi_enabled ? FIGHT_LOOP : 0x0E8004, 0x1FFE);
+}
+
+bool console_prepare_fight(hd_console *c)
+{
+    const hd_regs *r = &c->cpu[CPU_MAIN];
+    if (!c->nmi_enabled && c->hook)
+        c->hook(c, CPU_MAIN, 0);
+    while (r->pb != FIGHT_LOOP >> 16 || r->pc != (FIGHT_LOOP & 0xFFFF)) {
+        if (!console_step(c, CPU_MAIN))
+            return false;
+    }
+    return true;
 }
 
 bool console_step(hd_console *c, int id)

@@ -216,7 +216,7 @@ static void copy_console(hd_console *to, const hd_console *from, bool wide)
 static bool finished(const hd_console *c, int id, uint16_t entry_stack, const hd_routine *r, int return_op)
 {
     if (r->exit > EXIT_PLP)
-        return !return_op && c->cpu[id].pc == r->exit && c->cpu[id].s == entry_stack;
+        return c->cpu[id].pc == r->exit && c->cpu[id].s == entry_stack;
     return return_op && c->cpu[id].s > entry_stack;
 }
 
@@ -362,6 +362,10 @@ static bool possible(const hd_console *c, const hd_routine *r)
            (!r->domain || r->domain(&c->m, &c->cpu[r->cpu]));
 }
 
+/* Au-delà de ce nombre d'instructions, les variantes d'un état s'arrêtent, mais pas avant le quart du compte demandé : un chargement
+ * de décor en exécute plus de cent mille. */
+enum { VARY_STEPS = 1000000 };
+
 static void vary(int number, int count, const hd_console *start)
 {
     static hd_console original, copy;
@@ -391,18 +395,19 @@ static void vary(int number, int count, const hd_console *start)
     }
     for (int k = 0; k < out->kept_count; k++) {
         hd_console *state = out->kept[k];
-        uint64_t limit = 1000000;
+        uint64_t limit = 20000000, spent = 0;
         state->hook = NULL;
         state->video = NULL;
         state->executed[0] = state->executed[1] = NULL;
         original = *state;
         copy = *state;
-        for (int n = 0; n < count; n++) {
+        for (int n = 0; n < count && (spent < VARY_STEPS || n < (count + 3) / 4); n++) {
             bool full = r->wide || n % FULL_COMPARE == 0;
-            if (n % 16 == 0) {                     /* octets lus depuis l'état d'origine, puis depuis une variante */
+            if (n % 16 == 0) {                     /* octets lus ou écrits depuis l'état d'origine, puis depuis une variante */
                 copy_console(&original, state, full);
                 read_count = 0;
                 original.on_read = record_read;
+                original.on_write = record_read;   /* un octet écrit sans être lu : l'oubli de cette écriture doit se voir */
                 bool ended = run_original(&original, r->cpu, r, limit);
                 if (!n)
                     limit = ended ? original.steps * 4 + 2000 : 100000;
@@ -413,7 +418,7 @@ static void vary(int number, int count, const hd_console *start)
                 r->arguments(&original.m, &original.cpu[r->cpu], next_random());
             if (!possible(&original, r))
                 continue;
-            original.on_read = n % 16 == 7 ? record_read : NULL;
+            original.on_read = original.on_write = n % 16 == 7 ? record_read : NULL;
             original.written = 0;
             original.high_wram = false;
             original.lowest[0] = original.cpu[0].s;
@@ -422,6 +427,7 @@ static void vary(int number, int count, const hd_console *start)
             original.executed[0] = executed[0];
             original.executed[1] = executed[1];
             bool ended = run_original(&original, r->cpu, r, limit);
+            spent += original.steps;
             if (!ended || (original.high_wram && !r->wide) || (original.written && r->quiet)) {
                 out->discarded++;                  /* l'original lui-même se perd : état impossible */
                 original = *state;
@@ -541,8 +547,11 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
         }
     }
     static uint32_t frames_in[16][256];            /* trames passées dans chaque état, par personnage */
+    static uint32_t steps_seen[64], stages_seen[32]; /* trames à chaque étape du combat, et dans chaque décor */
     static uint32_t objects_seen[16][16][64];      /* trames où un objet existe, par personnage du propriétaire, famille et numéro */
     uint64_t total[2] = { 0, 0 };                  /* instructions d'origine interprétées, sans puis avec le code C */
+    if (!console_prepare_fight(c) || !console_prepare_fight(other))
+        return 1;
     for (size_t i = 0; i < count; i++) {
         hd_console *both[2] = { c, other };
         for (int k = 0; k < 2; k++) {
@@ -575,6 +584,8 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
         n += c->written != other->written;
         for (uint16_t f = PLAYER_1; f <= PLAYER_2; f += 0x100)
             frames_in[hd_r8(&other->m, f) & 15][hd_r8(&other->m, f + FT_STATE)]++;
+        steps_seen[hd_r8(&other->m, G_FIGHT_STEP) & 63]++;
+        stages_seen[hd_r8(&other->m, G_STAGE) & 31]++;
         for (uint16_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
             int type = hd_r8(&other->m, at);
             if (type & 0x80)
@@ -593,6 +604,14 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
         uint32_t n = objects_seen[i >> 10][i >> 6 & 15][i & 63];
         if (n)
             printf("objet\t%d\t%X\t%02X\t%u\n", i >> 10, i >> 6 & 15, i & 63, (unsigned)n);
+    }
+    for (int i = 0; i < 64; i++) {
+        if (steps_seen[i])
+            printf("étape\t%d\t%u\n", i, (unsigned)steps_seen[i]);
+    }
+    for (int i = 0; i < 32; i++) {
+        if (stages_seen[i])
+            printf("décor\t%d\t%u\n", i, (unsigned)stages_seen[i]);
     }
     printf("trames %zu %llu %llu\n", count, (unsigned long long)total[0], (unsigned long long)total[1]);
     return 0;
@@ -615,6 +634,10 @@ static void load_state(hd_console *c, const char *path)
 
 static int run_frames(hd_console *c, const uint8_t *frames, size_t count, FILE *out)
 {
+    if (!console_prepare_fight(c)) {
+        fprintf(stderr, "préparation : %s en $%06X\n", c->error, (unsigned)c->error_pc);
+        return 1;
+    }
     for (size_t i = 0; i < count; i++) {
         hd_w16(&c->m, 0x62, le16(frames + 6 * i));
         c->pads[0] = le16(frames + 6 * i + 2);
@@ -728,6 +751,8 @@ static int play(hd_console *c, int count, uint32_t seed, bool skilled, FILE *out
     static player players[2];
     uint16_t pads[2] = { 0, 0 };
     random_state ^= (uint64_t)seed * 0x9E3779B97F4A7C15u;
+    if (!console_prepare_fight(c))
+        return 1;
     for (int i = 0; i < count && hd_r8(&c->m, G_MODE) == hd_r8(&c->m, 0x36); i++) {
         uint16_t frame[3] = { (uint16_t)next_random() };
         for (int k = 0; k < 2; k++) {
@@ -742,7 +767,7 @@ static int play(hd_console *c, int count, uint32_t seed, bool skilled, FILE *out
         c->pads[0] = frame[1];
         c->pads[1] = frame[2];
         c->steps = 0;
-        c->limit = 400000;
+        c->limit = 50000000;                       /* la préparation du combat et les chargements sont longs */
         if (!console_frame(c, 0))
             break;
         for (int k = 0; k < 3; k++) {

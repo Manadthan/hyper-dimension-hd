@@ -3,6 +3,7 @@
 #include "fighter.h"
 #include "game.h"
 #include "sound.h"
+#include "stage_change.h"
 
 /* --- Directions : un octet pour un tour complet */
 
@@ -126,12 +127,7 @@ static void react_launched(hd_machine *m, uint16_t victim, int way)
     int type = hd_r8(m, G_GAME_TYPE);
     bool versus = hd_r16(m, G_DEMO) || type == 0 || type == 2;
     bool blocked = hd_r8(m, I_FLAGS) & (versus ? 0x40 : 0x48);
-    if (!blocked) {
-        hd_call call = { .a = (uint16_t)way, .x = victim, .wide = true };
-        m->hardware->original(m, 0x0DE158, &call);  /* stage_next : PAS ENCORE RECONSTRUIT */
-        blocked = call.carry;
-    }
-    if (blocked) {
+    if (blocked || !stage_next(m, (hd_way)way, victim)) {
         if (hd_r8(m, G_FLIGHT))
             react_in_air(m, victim);
         else

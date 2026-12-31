@@ -83,6 +83,18 @@ void hd_clear8(hd_machine *m, uint32_t address, int bits)
     hd_w8(m, address, hd_r8(m, address) & ~bits);
 }
 
+void hd_out16(hd_machine *m, uint16_t reg, int value)
+{
+    m->hardware->write(m, reg, (uint8_t)value);
+    m->hardware->write(m, (uint16_t)(reg + 1), (uint8_t)(value >> 8));
+}
+
+void hd_copy(hd_machine *m, uint32_t to, uint32_t from, uint32_t size)
+{
+    for (uint32_t i = 0; i < size; i++)
+        hd_w8(m, to + i, hd_r8(m, from + i));
+}
+
 uint16_t hd_distance(uint16_t a, uint16_t b)
 {
     uint16_t gap = (uint16_t)(a - b);

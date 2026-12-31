@@ -151,6 +151,31 @@ enum { BM_X = 2, BM_Y = 4, BM_X2 = 6, BM_Y2 = 8, BM_SIZE = 0x0A };
 
 static inline uint32_t beam_of(uint16_t fighter) { return fighter == PLAYER_1 ? I_BEAM_1 : I_BEAM_2; }
 
+/* Copies en mémoire de registres d'affichage, envoyées à chaque interruption. */
+enum {
+    P_OBJSEL = 0x0508,
+    P_BGMODE = 0x0509,
+    P_BG1SC = 0x050B,
+    P_BG3SC = 0x050D,
+    P_BG12NBA = 0x050F,
+    P_BG34NBA = 0x0510,
+    P_W12SEL = 0x0511,
+    P_W34SEL = 0x0512,
+    P_WOBJSEL = 0x0513,
+    P_WH0 = 0x0514,
+    P_WH1 = 0x0515,
+    P_WH2 = 0x0516,
+    P_TM = 0x0518,
+    P_TS = 0x0519,
+    P_TMW = 0x051A,
+    P_CGWSEL = 0x051C,
+    P_CGADSUB = 0x051D,
+    P_COLDATA = 0x051E,        /* trois octets : bleu, vert, rouge */
+    P_SETINI = 0x0521,
+    P_NMITIMEN = 0x0522,
+    P_HDMA = 0x0524            /* canaux HDMA en marche */
+};
+
 /* Variables communes. */
 enum {
     G_WINDOW = 0x6002,         /* BW-RAM. Trames accordées à chaque étape d'une manipulation, réglage courant */
@@ -175,15 +200,22 @@ enum {
     G_DECODED_SIZE = 0xBB,
     G_SHAKE = 0xE3,
     G_PALETTES = 0x0100,
+    G_LAUNCHED = 0x0500,       /* $0200 moins ce mot donne la place du combattant projeté hors du décor */
+    G_LAUNCH_WAY = 0x0502,     /* bit 6 : vers la gauche ; bit 7 : vers le haut */
     G_STAGE = 0x054E,
+    G_NEXT_STAGE = 0x0550,
     G_FLIGHT = 0x0552,         /* non nul : combat en vol */
     G_CAMERA_X_REST = 0x056E,
     G_CAMERA_X = 0x0570,       /* 24 bits, comme FT_X */
     G_CAMERA_X_INT = 0x0571,
     G_CAMERA_Y = 0x0573,
     G_CAMERA_Y_INT = 0x0574,
+    G_FADE_LEVEL = 0x0584,     /* luminosité des couleurs pendant un fondu, de 0 à 16 */
     G_BRIGHTNESS = 0x0580,     /* deux octets nuls quand le fondu au noir est fini */
-    G_GAME_TYPE = 0x1A02,
+    G_CIRCUIT = 0xDD,          /* suite de décors du combat, puis numéro du décor */
+    G_UPLOAD_LATER = 0x8C,     /* non nul : les tuiles vont dans un tampon en $7F au lieu de la VRAM */
+    G_SPEED_LINES = 0x1600,    /* compteur des bandes de vitesse */
+    G_GAME_TYPE = 0x1A02,      /* 0 : histoire ; 3 : entraînement */
     G_DEMO = 0x1B15,
     G_DECODED = 0x7E8000
 };

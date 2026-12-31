@@ -1,4 +1,7 @@
 #include "hud.h"
+#include "compression.h"
+#include "display.h"
+#include "entries.h"
 #include "game.h"
 
 /* Une case de la carte fait 2 octets : le numéro de tuile puis ses attributs, laissés tels quels. Une ligne en fait 32. */
@@ -91,4 +94,53 @@ void hud_recharge_update(hd_machine *m)
 {
     hud_recharge_number(m, hd_r16(m, PLAYER_1 + 0x66), 0x7088);
     hud_recharge_number(m, hd_r16(m, PLAYER_2 + 0x66), 0x70B4);
+}
+
+/* --- Mise en place */
+
+/* $00:C4B5 — S-CPU. Écrit un nom, 9 tuiles de la table $00:C511. Celui du joueur 2 est poussé contre le bord droit. En mode
+ * histoire, le personnage 8 porte un autre nom. */
+void hud_name(hd_machine *m, uint8_t character, uint16_t at)
+{
+    enum { TILES = 9, SECOND_NAME = 0x70E2 };
+    if (!hd_r8(m, G_DEMO) && !hd_r8(m, G_GAME_TYPE) && character == 8)
+        character = 10;
+    for (uint32_t i = 0; i < TILES; i++)
+        hd_w8(m, MAP + at + 2 * i, hd_r8(m, 0x00C511 + character * 9u + i));
+    if (at + 2 * TILES < SECOND_NAME)
+        return;
+    while (!hd_r8(m, MAP + SECOND_NAME + 2 * (TILES - 1))) {
+        for (uint32_t i = TILES - 1; i > 0; i--)
+            hd_w8(m, MAP + SECOND_NAME + 2 * i, hd_r8(m, MAP + SECOND_NAME + 2 * (i - 1)));
+        hd_w8(m, MAP + SECOND_NAME, 0);
+    }
+}
+
+/* $00:C4A5 — S-CPU. */
+void hud_names(hd_machine *m)
+{
+    hud_name(m, hd_r8(m, PLAYER_1), 0x70CC);
+    hud_name(m, hd_r8(m, PLAYER_2), 0x70E2);
+}
+
+/* $00:C430 — S-CPU. Tuiles, carte et palette de l'affichage. Dans les suites de décors 4, 9, 14 et 16, un bit d'attribut
+ * de la carte est retiré : l'affichage n'y est plus prioritaire. */
+void hud_load(hd_machine *m)
+{
+    int circuit = hd_r8(m, G_CIRCUIT);
+    resource_load(m, 0x0F);
+    vram_upload_7e8000(m, 0x3000);
+    lzss_decode(m, 0x00A441);
+    if (circuit == 4 || circuit == 9 || circuit == 14 || circuit == 16) {
+        for (uint32_t i = 0; i < 0x780; i += 2)
+            hd_clear8(m, G_DECODED + 0x81 + i, 0x20);
+    }
+    vram_upload_7e8000(m, 0x3800);
+    hud_names(m);
+    hud_ki_update(m);
+    hud_recharge_update(m);
+    palette_load(m, 0x0F, 0);
+    hd_set8(m, G_TRANSFERS, 0x88);
+    hd_w8(m, P_BG34NBA, 3);
+    hd_w8(m, P_BG3SC, 0x38);
 }

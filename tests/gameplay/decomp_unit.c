@@ -1,11 +1,13 @@
 /* Essais du code reconstruit qui ne demandent pas la ROM : règles pures, sur des mémoires construites ici. */
 #include "commands.h"
 #include "compression.h"
+#include "display.h"
 #include "fighter.h"
 #include "game.h"
 #include "hud.h"
 #include "objects.h"
 #include "sound.h"
+#include "stage_change.h"
 #include "walk.h"
 
 #include <stdio.h>
@@ -110,6 +112,48 @@ static void test_hud(void)
     CHECK(hd_r16(&m, G_PALETTES + 0x14) == 0x37FF);
 }
 
+static void test_stages(void)
+{
+    reset();
+    hd_w16(&m, PLAYER_1 + FT_X_INT, 0xFF);
+    CHECK(stage_next(&m, LEAVE_UP, PLAYER_1) && hd_r8(&m, G_NEXT_STAGE) == 3);
+    hd_w16(&m, PLAYER_1 + FT_X_INT, 0x100);
+    CHECK(stage_next(&m, LEAVE_UP, PLAYER_1) && hd_r8(&m, G_NEXT_STAGE) == 6);
+    CHECK(!stage_next(&m, LEAVE_DOWN, PLAYER_1));    /* rien sous le décor 0 */
+    hd_w8(&m, G_DEMO, 1);
+    CHECK(!stage_next(&m, LEAVE_UP, PLAYER_1));      /* les décors 6 à 8 sont fermés à la démonstration */
+}
+
+/* Processeur sonore muet : chaque lecture rend zéro. */
+static void mute_write(hd_machine *machine, uint16_t reg, uint8_t value) { (void)machine; (void)reg; (void)value; }
+static uint8_t mute_read(hd_machine *machine, uint16_t reg) { (void)machine; (void)reg; return 0; }
+static void no_sa1(hd_machine *machine, uint8_t command) { (void)machine; (void)command; }
+
+static void test_devices(void)
+{
+    static const hd_hardware MUTE = { .write = mute_write, .read = mute_read, .sa1 = no_sa1 };
+    reset();
+    m.hardware = &MUTE;
+    for (uint32_t i = 0; i < 0x20; i += 2)
+        hd_w16(&m, 0x300 + i, 0x7FFF);
+    hd_w8(&m, G_FADE_LEVEL, 15);
+    const palette_fade fade = { .from = 0, .to = 0x20, .target = 6, .down = 1, .step = 1 };
+    int steps = 1;
+    while (!palette_fade_step(&m, &fade) && steps < 50)
+        steps++;
+    CHECK(steps == 10);                            /* de 15 à 6, puis l'arrivée constatée */
+    CHECK(hd_r16(&m, 0x100) < 0x7FFF && hd_r16(&m, 0x11E) == hd_r16(&m, 0x100) && !hd_r16(&m, 0x120));
+
+    hd_w8(&m, 0x0671, 6);
+    hd_w8(&m, 0x067A, 75);
+    voice_refill(&m);
+    CHECK(hd_r16(&m, 0x067D) == 75);
+    hd_w16(&m, 0x0672, 100);
+    hd_w16(&m, 0xD7, 0x8000);
+    voice_step(&m);
+    CHECK(hd_r8(&m, 0x0671) == 0xFF && hd_r8(&m, 0x0680) == 1);     /* sans réponse, la voix est abandonnée */
+}
+
 int main(void)
 {
     test_memory();
@@ -119,6 +163,8 @@ int main(void)
     test_pads();
     test_guard();
     test_hud();
+    test_stages();
+    test_devices();
     printf("%d échec(s)\n", failures);
     return failures != 0;
 }

@@ -133,7 +133,9 @@ Trois coups, communs aux 10 personnages, projettent l'adversaire dans un autre d
 | vers le bas | bas, bas-arrière, arrière + X | `$A1` / `$CA` |
 
 `$0D:E158` choisit le décor d'arrivée selon la direction et le décor actuel. `$DD` désigne l'un de 25 jeux de décors :
-0, 5 et 10 ont été vus en versus, 15 à 18 et 20 dans l'histoire, 23 au tournoi. Le jeu 0 :
+0, 5 et 10 ont été vus en versus, 15 à 18 et 20 dans l'histoire, 23 au tournoi. Les 25 jeux sont dans la table `LINKS` de
+`decomp/main_cpu/stage_change.c` ; 9, 14 et 16 sont identiques au 4. En démonstration, les passages vers les décors 6 à 8 sont le plus
+souvent fermés. Le jeu 0 :
 
 | Décor | Haut | Côté | Bas |
 |---|---|---|---|
@@ -144,8 +146,9 @@ Trois coups, communs aux 10 personnages, projettent l'adversaire dans un autre d
 | 12 | 3 ou 6 | 0 ou 13 | — |
 | 13 | 3 ou 6 | 0 ou 12 | — |
 
-Quand il y a deux arrivées, la position ou le côté regardé décide. Les passages 0 → 6, 6 → 3 et 3 → 0 ont été joués ;
-le reste du tableau est lu dans le code. Les jeux 5 et 10 ont la même forme avec d'autres numéros (2 → 8 et 8 → 5
+Dans ce jeu, quand il y a deux arrivées, la moitié du décor où se trouve le combattant décide pour le haut et le bas ; pour le côté, c'est le
+sens où regarde son adversaire. Les passages 0 → 6, 6 → 3 et 3 → 0 ont été joués dans Mesen ; toute la table a été comparée au code
+d'origine (32 000 essais au hasard). Les jeux 5 et 10 ont la même forme avec d'autres numéros (2 → 8 et 8 → 5
 joués).
 
 ## Règles vérifiées

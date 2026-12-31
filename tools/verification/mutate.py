@@ -5,7 +5,7 @@
 
 À lancer après `python3 -m verification.decomp check`, qui prépare les combats. Rien n'est modifié dans le dépôt : chaque faute est
 faite dans une copie temporaire. Seules les routines que la faute concerne sont comparées, avec autant de variantes que le contrôle
-complet en essaie sur ses 34 combats.
+complet en essaie sur tous ses combats.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .decomp import FIGHTS, JOBS, REPO, hd_check
 
-COMBATS = ("sol_0_1_techniques", "vol_8_9_techniques", "sol_4_5_ko", "vol_2_3_ko")
+COMBATS = ("sol_0_1_techniques", "suite_6", "vol_8_9_techniques", "sol_4_5_ko", "vol_2_3_ko")
 SPOT = re.compile(r"\b(0x[0-9A-F]+|\d+)\b|>=|<(?![=<])|==")
 FUNCTION = re.compile(r"^(?:static )?[a-z_0-9]+ \**([a-z_0-9]+)\([^;{]*\)\n\{\n.*?^\}", re.M | re.S)
 

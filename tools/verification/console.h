@@ -36,6 +36,8 @@ struct hd_console {
     uint64_t sa1_result;
     uint8_t apu[4];
     bool apu_ready, apu_loading, vblank, nmi_enabled, sa1_request;
+    uint16_t apu_answers;        /* non nul : après autant d'octets par le port 0, le processeur sonore ne répond plus */
+    bool apu_silent;
     bool high_wram;              /* une écriture a eu lieu au-delà des 8 premiers Kio de WRAM */
 
     uint64_t written;            /* empreinte de la suite des écritures dans les registres, hors calcul */
@@ -57,8 +59,12 @@ void console_init(hd_console *c, const uint8_t *rom, uint32_t rom_size, hd_video
 /* Place les deux processeurs à leur point de départ. */
 void console_reset(hd_console *c);
 
-/* Place les processeurs dans l'attente du mode combat, pour reprendre depuis des mémoires relevées ailleurs. */
+/* Place les processeurs dans l'attente du mode combat, pour reprendre depuis des mémoires relevées ailleurs ; ou au début de
+ * ce mode, si le bit 7 de $32 dit qu'il reste à préparer. */
 void console_enter_fight(hd_console *c);
+
+/* Dans ce second cas, exécute cette préparation, jusqu'à l'attente. À appeler avant la première image. */
+bool console_prepare_fight(hd_console *c);
 
 /* Place dans la ROM de la prochaine instruction. */
 uint32_t console_rom_offset(const hd_console *c, int id);

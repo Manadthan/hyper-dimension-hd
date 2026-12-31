@@ -16,22 +16,11 @@
 
 typedef struct hd_machine hd_machine;
 
-/* Appel d'une routine d'origine qui n'est pas encore reconstruite : registres à l'entrée, puis à la sortie. */
-typedef struct {
-    uint16_t a, x, y;
-    bool wide;             /* A sur 16 bits à l'entrée ($M = 0) */
-    bool carry;
-    bool sa1;              /* exécutée par le SA-1 */
-    bool near;             /* se termine par RTS */
-    bool status;           /* se termine par PLP puis RTL : l'appelant a empilé P */
-    uint32_t until;        /* si non nul, adresse où la routine saute pour finir au lieu de revenir */
-} hd_call;
-
 /* Ce que les routines demandent au matériel. */
 typedef struct {
     void (*write)(hd_machine *m, uint16_t reg, uint8_t value); /* écriture d'un registre $2100-$43FF */
+    uint8_t (*read)(hd_machine *m, uint16_t reg);              /* lecture : ports du son, début et fin de l'affichage */
     void (*sa1)(hd_machine *m, uint8_t command);               /* commande exécutée par le SA-1, jusqu'à sa fin */
-    void (*original)(hd_machine *m, uint32_t address, hd_call *call); /* fourni par la console de contrôle seulement */
 } hd_hardware;
 
 struct hd_machine {
@@ -50,6 +39,12 @@ uint32_t hd_r24(const hd_machine *m, uint32_t address);
 int hd_rs16(const hd_machine *m, uint32_t address); /* mot signé */
 void hd_w8(hd_machine *m, uint32_t address, int value); /* seuls les 8 ou 16 bits bas sont écrits */
 void hd_w16(hd_machine *m, uint32_t address, int value);
+
+/* Registre de deux octets, ou deux registres voisins : octet bas d'abord. */
+void hd_out16(hd_machine *m, uint16_t reg, int value);
+
+/* Copie octet par octet, dans l'ordre des adresses. */
+void hd_copy(hd_machine *m, uint32_t to, uint32_t from, uint32_t size);
 
 /* Écart entre deux positions : |a − b| sur 16 bits signés. */
 uint16_t hd_distance(uint16_t a, uint16_t b);

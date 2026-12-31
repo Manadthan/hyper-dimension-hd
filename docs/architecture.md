@@ -62,6 +62,21 @@ fin de NMI   sprites inutilisés masqués (commande 2), files de musique et d'ef
 
 Le combattant 1 passe toujours avant le combattant 2. Le moteur reconstruit devra conserver cet ordre.
 
+### Étapes du combat
+
+`$37` donne l'étape en cours, par la table `$0E:8387` ; `$38` compte les trames restantes. (C ; toutes jouées, sauf 24, 30 et 33)
+
+| Étapes | Rôle |
+|---|---|
+| 0, 1, 2, 3 | décor de départ décompressé ; envoyé par morceaux de `$0800` octets, un par trame ; couleurs à zéro ; apparition en 17 trames |
+| 4 | combat |
+| 5, 6, 7, 8 | sortie par le côté : le combattant projeté quitte l'image, le nouveau décor est chargé puis envoyé pendant qu'il vole |
+| 9, 10, 11 | le rideau s'ouvre de 24 points par trame, le combattant arrive |
+| 12, 13, 14, 15, 16 | la même chose par le haut ou par le bas, sans rideau |
+| 17 à 21 | assombrissement puis retour, combat arrêté |
+| 22, 23, 24 | décor blanc pendant 16 trames ; fin d'un rayon |
+| 28 à 36 | assombrissements et éclairs pendant que les combattants continuent |
+
 ## Modules du dépôt
 
 ```
@@ -94,8 +109,7 @@ Le programme `hd_trace` est à part : il est construit avec le cœur de Mesen 2 
 
 Le code C garde les adresses et la disposition mémoire d'origine : `hd_r8(m, PLAYER_1 + FT_STATE)` lit `$3140`. C'est ce
 qui permet de comparer toute la mémoire octet par octet. Il ne connaît du matériel que trois fonctions, dans
-`hd_hardware` (`decomp/memory/machine.h`) : écrire un registre, faire exécuter une commande au SA-1, et appeler une
-routine d'origine pas encore reconstruite. La troisième disparaîtra avec la fin de la décompilation.
+`hd_hardware` (`decomp/memory/machine.h`) : écrire un registre, en lire un, et faire exécuter une commande au SA-1.
 
 Limites de la console de `hd_check` : pas de durées, la commande du SA-1 est exécutée jusqu'au bout avant de rendre la main,
 une interruption n'en coupe jamais une autre, le SPC700 se réduit à ses accusés de réception. Elle ne joue pas le jeu ; elle

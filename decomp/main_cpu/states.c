@@ -150,6 +150,7 @@ void fighter_run_state(hd_machine *m, uint16_t fighter, uint16_t left_in_y)
         hd_add8(m, fighter + FT_NO_THROW_TIME, -1);
     if (hd_r16(m, fighter + FT_COMMAND_DELAY))
         hd_add16(m, fighter + FT_COMMAND_DELAY, -1);
+    hd_w16(m, 0x00, hd_r8(m, fighter + FT_STATE)); /* l'état $A4 du personnage 5 relit $01 sans l'avoir écrit */
     uint32_t states = 0x0F0000 | hd_r16(m, 0x0F8061 + hd_r8(m, fighter) * 2u);
     uint32_t address = hd_r24(m, states + hd_r8(m, fighter + FT_STATE) * 3u);
     state_function *run = reconstructed(address);

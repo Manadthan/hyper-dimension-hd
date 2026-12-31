@@ -31,3 +31,8 @@ def test_states_are_really_played(results):
 def test_objects_are_really_played(results):
     played = sum(frames > 0 for frames in results["objects"].values())
     assert played >= 105, f"{played} routines d'objet sur {len(results['objects'])}"
+
+
+def test_every_stage_and_most_steps_are_played(results):
+    assert all(results["stages"]), results["stages"]
+    assert not [n for n in range(1, 24) if not results["steps"][n]]

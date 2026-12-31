@@ -1,23 +1,17 @@
 #include "fight.h"
 #include "animation.h"
-#include "camera.h"
 #include "commands.h"
+#include "fight_steps.h"
 #include "fighter.h"
 #include "game.h"
 #include "graphics.h"
 #include "hud.h"
-#include "movement.h"
 #include "object_table.h"
 #include "objects.h"
 #include "situation.h"
+#include "sound.h"
 
 enum { STEP_PLAY = 4, PAD_START = 0x10 };
-
-static void original(hd_machine *m, uint32_t address)
-{
-    hd_call call = { 0 };
-    m->hardware->original(m, address, &call);
-}
 
 /* $0F:B445 — S-CPU. Routine de chaque objet actif, par famille, puis destruction de ceux qui sont à plus de 160 points du
  * centre de l'image, sauf les genres $09/8, $08/20 et $08/21. */
@@ -53,32 +47,14 @@ void fight_quit_check(hd_machine *m)
             return;
     }
     hd_w16(m, G_BRIGHTNESS, 0);
-    original(m, 0x00DF40);                         /* fin du son : PAS ENCORE RECONSTRUIT */
-}
-
-/* $0E:85E6 — S-CPU. Étape 4, le combat lui-même. */
-void fight_step_play(hd_machine *m)
-{
-    background_loop(m);
-    m->hardware->sa1(m, 0x0E);
-    original(m, 0x00BF6D);                         /* camera_publish : PAS ENCORE RECONSTRUIT */
-    int freeze = hd_r8(m, I_FREEZE);
-    if (!freeze || (freeze & 0x80)) {
-        fight_quit_check(m);
-        fighters_move(m);
-    }
-    original(m, 0x00C15F);                         /* stage_animate : PAS ENCORE RECONSTRUIT */
+    music_fade(m);
 }
 
 /* $0E:836B — S-CPU. Étape du combat, par la table $0E:8387 : chargements, présentation, combat, coups spéciaux, fin. */
 void fight_step_dispatch(hd_machine *m)
 {
     hd_clear8(m, G_FIGHT_STEP, 0x80);
-    uint32_t step = hd_r8(m, G_FIGHT_STEP) & 0x3F;
-    if (step == STEP_PLAY)
-        fight_step_play(m);
-    else
-        original(m, 0x0E0000 | hd_r16(m, 0x0E8387 + step * 2)); /* PAS ENCORE RECONSTRUIT */
+    fight_step_run(m);
 }
 
 /* $0D:CEC5 — S-CPU. Quand l'image est noire, attend la fin du compte $0506 puis choisit le mode suivant. */
@@ -92,7 +68,7 @@ int fight_end_check(hd_machine *m)
     m->hardware->write(m, 0x420C, 0);
     hd_w8(m, 0x0524, 0);
     hd_w8(m, 0x066F, 0xFF);
-    original(m, 0x00DDA2);                         /* sound_restart : PAS ENCORE RECONSTRUIT */
+    sound_restart(m);
     int demo = hd_r8(m, G_DEMO), type = hd_r8(m, G_GAME_TYPE);
     if (demo) {
         hd_w8(m, G_DEMO, 1);
@@ -106,8 +82,8 @@ int fight_end_check(hd_machine *m)
 static void sounds_step(hd_machine *m)
 {
     hd_add8(m, 0xDF, 1);
-    original(m, 0x00DA04);                         /* envoi des voix : PAS ENCORE RECONSTRUIT */
-    original(m, 0x00DA1D);
+    voice_refill(m);
+    voice_step(m);
     hd_w8(m, 0xDF, 0);
 }
 

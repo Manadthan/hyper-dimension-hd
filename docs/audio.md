@@ -71,6 +71,11 @@ Une voix est trop longue pour la mémoire sonore. Le jeu l'envoie par morceaux a
 joue en boucle, à environ 7 980 valeurs par seconde. Un moteur natif pourra lire la voix entière : le résultat sera le
 même tant que l'envoi suit le rythme du jeu.
 
+Envoi (C, comparé à l'original) : `$00:DA04` compte à chaque trame les octets que la voix consomme, 75 par défaut ; `$00:DA1D` envoie un
+morceau de 80 octets tant que l'envoi est en retard, et lance l'effet `$36` à la cinquième trame. Chaque octet attend l'accusé de réception du
+précédent, 1 024 essais au plus ; sans réponse, la voix est abandonnée et le combat continue. Les autres envois, eux,
+attendent sans fin.
+
 ## Limites
 
 - Les WAV des échantillons sont à la hauteur d'une note de référence ; l'enveloppe et l'écho, appliqués par la puce, n'y sont
