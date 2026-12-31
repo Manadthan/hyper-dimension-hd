@@ -31,7 +31,8 @@ def test_no_rom_or_large_file():
 
 
 def test_local_folders_are_ignored():
-    for name in ("rom/jeu.sfc", "rom/jeu.bin", "reports/disasm/main_cpu.asm", "reports/report.md", "assets/classic/x.png"):
+    for name in ("rom/jeu.sfc", "rom/jeu.bin", "reports/disasm/main_cpu.asm", "reports/report.md", "assets/classic/x.png",
+                 "assets/hd/combattants/x/images/000.png"):
         assert git("check-ignore", name).strip() == name
 
 

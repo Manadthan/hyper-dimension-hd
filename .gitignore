@@ -12,6 +12,9 @@
 !/reports/README.md
 /assets/classic/*
 !/assets/classic/.gitkeep
+# --- Dessins HD déposés pour l'aperçu : locaux aussi
+/assets/hd/*
+!/assets/hd/.gitkeep
 # --- Outils et constructions
 /.tools/
 /build/

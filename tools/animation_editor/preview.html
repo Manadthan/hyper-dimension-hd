@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Aperçu HD</title>
+<style>
+:root { color-scheme: dark; --line: #3a3f4b; --soft: #a8afbd; --on: #ffb454; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #16181d; color: #eceff4; }
+main { max-width: 1624px; margin: auto; padding: 1rem; }
+h1 { font-size: 1.3rem; margin: 0 0 .6rem; }
+.bar { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin-top: .8rem; }
+.bar label { display: flex; gap: .4rem; align-items: center; }
+button, select { font: inherit; color: inherit; background: #242832; border: 1px solid var(--line); border-radius: 6px; padding: .35rem .7rem; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--on); }
+canvas { display: block; width: 100%; image-rendering: pixelated; background: #000; cursor: ew-resize; touch-action: pan-y; }
+#info { color: var(--soft); }
+</style>
+<main>
+<h1>Aperçu HD : Classic à gauche, HD à droite</h1>
+<canvas id="view" width="1592" height="896" role="img" aria-label="Scène de combat, rendu Classic à gauche et HD à droite"></canvas>
+<div class="bar">
+  <label>Joueur 1 <select id="name0"></select></label><select id="state0" aria-label="État du joueur 1"></select>
+  <label>Joueur 2 <select id="name1"></select></label><select id="state1" aria-label="État du joueur 2"></select>
+  <label>Décor <select id="stage"></select></label>
+  <button id="guard">Face à face</button><button id="duel">Duel de rayons</button>
+</div>
+<div class="bar">
+  <label>Séparation <input id="cut" type="range" min="0" max="100" value="50"></label>
+  <label>Écart <input id="gap" type="range" min="40" max="300" value="170"></label>
+  <label>Caméra <input id="camera" type="range" min="0" max="114" value="57"></label>
+  <label><input id="boxes" type="checkbox"> Rectangles</label>
+  <label><input id="light" type="checkbox" checked> Lumière et particules</label>
+  <button id="play">Pause</button>
+</div>
+<p id="info" role="status"></p>
+</main>
+<script src="visionneuse/hd.js"></script>
+<script>
+"use strict";
+const FIGHTERS = ["goku", "vegeta", "gohan", "gotenks", "vegetto", "piccolo", "freezer", "cell", "mr_buu", "buu"];
+const COLORS = { corps: "#5aa9ff", attaque: "#ff5a5a", garde: "#ffd84d", touchable: "#63e08a" };
+const RATE = 60.0988, WAIT = 12, IDLE = 0x60;
+const W = 398, H = 224, CLASSIC = 256, SIDE = (W - CLASSIC) / 2, FLOOR = 200, SCALE = 4;
+const BEAMS = [["#0e6f86", "#23b5b5", "#7df2dc", "#ffffff"], ["#8a1f6d", "#dd3f8f", "#ff93bd", "#ffffff"]];
+const $ = id => document.getElementById(id);
+const surface = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h }).getContext("2d");
+const drawings = window.HD?.hd ?? {};
+
+const loaded = {}, pictures = {};
+const load = name => loaded[name] ??= new Promise((done, fail) =>
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: `visionneuse/${name}.js`, onload: () => done(window.HD[name]), onerror: () => fail(new Error(name)) })));
+const picture = src => pictures[src] ??= Object.assign(new Image(), { src });
+const ready = p => p.complete && p.naturalWidth > 0;
+
+/* État du dessin à chaque commande qui dure ; « rayon » reste actif jusqu'à la commande de rayon suivante. */
+function timeline(commands) {
+  const steps = [], state = { image: null, x: 0, y: 0, flip: 0, beam: null };
+  for (const c of commands) {
+    if (c.type === "decalage") Object.assign(state, { x: c.x, y: c.y });
+    else if (c.type === "retournement") state.flip = c.valeur;
+    else if (c.type === "rayon") state.beam = c.genre ? c : null;
+    else if (c.type === "image" || c.type === "attente") {
+      if (c.image !== null && c.image !== 0xEEEE) state.image = c.image;
+      steps.push({ ...state, length: Math.max(1, c.duree ?? WAIT) });
+    }
+  }
+  return steps;
+}
+const hasBeam = commands => timeline(commands).some(s => s.beam);
+
+const players = [0, 1].map(side => ({ side, face: side ? -1 : 1, steps: [], position: 0, clock: 0 }));
+let stages = [], frame = 0, running = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function setState(p, state) {
+  $(`state${p.side}`).value = state;
+  Object.assign(p, { steps: timeline(p.data.animations[state]), position: 0, clock: 0 });
+}
+async function setFighter(p, name) {
+  const data = await load(name);
+  Object.assign(p, { name, data });
+  $(`state${p.side}`).replaceChildren(...data.animations.map((c, i) => new Option(
+    `État $${i.toString(16).toUpperCase().padStart(2, "0")}${hasBeam(c) ? " (rayon)" : ""}`, i)));
+  setState(p, IDLE);
+}
+function advance(p, ticks) {
+  p.clock += ticks;
+  while (p.steps.length && p.clock >= p.steps[p.position].length) {
+    p.clock -= p.steps[p.position].length;
+    p.position = (p.position + 1) % p.steps.length;
+  }
+}
+
+const scenes = [1, SCALE].map(scale => ({ scale, g: surface(W * scale, H * scale), sprite: surface(W * scale, H * scale) }));
+const place = p => W / 2 - p.face * $("gap").value / 2;
+
+function drawStage(g) {
+  const stage = stages[$("stage").value], camera = Number($("camera").value);
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, W, H);
+  // Le plan 2 est derrière. Le rapport de défilement 1/2 est un choix de l'aperçu, pas une valeur lue dans le jeu.
+  for (const [key, speed] of [["plan2", .5], ["plan1", 1]]) {
+    const bitmap = stage?.plans[key] && picture(`decors/${stage.plans[key]}`);
+    if (!bitmap || !ready(bitmap)) continue;
+    const width = bitmap.naturalWidth;
+    for (let x = -Math.round(camera * speed); x < W; x += width) g.drawImage(bitmap, x, 0);
+  }
+}
+
+/* Dessin HD s'il existe, sinon l'image d'origine : les deux sont calés sur la même ancre. */
+function drawFighter(scene, p, beams) {
+  const step = p.steps[p.position], image = p.data?.images[step?.image];
+  if (!image?.fichier) return false;
+  const { scale, g, sprite } = scene, hd = scale > 1 && drawings[p.name]?.[image.fichier];
+  const file = `combattants/${p.name}/images/${image.fichier}`;
+  let bitmap = picture(hd ? `../hd/${file}` : file), anchor = hd ? hd.ancre : image.ancre, size = hd ? 1 / SCALE : 1;
+  if (!ready(bitmap)) return false;
+  sprite.setTransform(1, 0, 0, 1, 0, 0);
+  sprite.clearRect(0, 0, W * scale, H * scale);
+  sprite.imageSmoothingEnabled = false;
+  sprite.setTransform(scale * p.face, 0, 0, scale, place(p) * scale, FLOOR * scale);
+  sprite.save();
+  sprite.translate(step.x, step.y);
+  sprite.scale(step.flip & 0x40 ? -size : size, step.flip & 0x80 ? -size : size);
+  sprite.drawImage(bitmap, -anchor[0], -anchor[1]);
+  sprite.restore();
+  if (scale > 1 && $("light").checked) for (const b of beams) {
+    // La lumière ne touche que les pixels du combattant ; chaque rayon éclaire d'abord celui qui le tire.
+    sprite.setTransform(scale, 0, 0, scale, 0, 0);
+    sprite.globalCompositeOperation = "source-atop";
+    const glow = sprite.createRadialGradient(b.x, b.y, 2, b.x, b.y, 60);
+    glow.addColorStop(0, BEAMS[b.side][2] + "b0");
+    glow.addColorStop(1, BEAMS[b.side][2] + "00");
+    sprite.fillStyle = glow;
+    sprite.fillRect(0, 0, W, H);
+    sprite.globalCompositeOperation = "source-over";
+  }
+  g.drawImage(sprite.canvas, 0, 0, W, H);
+  return Boolean(hd);
+}
+
+function disk(g, scale, color, x, y, rx, ry) {
+  g.fillStyle = color;
+  for (let dy = -ry; dy < ry; dy += 1 / scale) {
+    const w = Math.round(rx * Math.sqrt(1 - (dy / ry) ** 2) * scale) / scale;
+    g.fillRect(Math.round((x - w) * scale) / scale, Math.round((y + dy) * scale) / scale, w * 2, 1 / scale);
+  }
+}
+function activeBeams() {
+  const list = players.flatMap(p => {
+    // Départ au bord avant de l'image : choix de l'aperçu, le sens exact de « a » et « b » n'est pas établi.
+    const step = p.steps[p.position], image = p.data?.images[step?.image];
+    return step?.beam && image?.fichier ? [{ side: p.side, face: p.face, x: place(p) + p.face * (step.x + image.taille[0] - image.ancre[0] + 4), y: FLOOR + step.beam.y }] : [];
+  });
+  const meeting = W / 2 + Math.sin(frame / 40) * 8;
+  for (const b of list) b.end = list.length > 1 ? meeting : b.face > 0 ? W : 0;
+  return list.filter(b => (b.end - b.x) * b.face > 0);
+}
+function drawBeams({ g, scale }, beams) {
+  const tones = scale > 1 ? [0, 1, 2, 3] : [1, 3], step = 1 / scale;
+  for (const b of beams) {
+    const from = Math.min(b.x, b.end), to = Math.max(b.x, b.end);
+    tones.forEach((tone, i) => {
+      g.fillStyle = BEAMS[b.side][tone];
+      for (let x = Math.round(from); x < to; x += step) {
+        const wave = scale > 1 ? Math.sin(x * .3 - b.face * frame * .5) * 1.2 : 0;
+        const half = Math.round((9 + wave) * (1 - i / tones.length * .9) * scale) / scale;
+        g.fillRect(x, b.y - half, step, half * 2);
+      }
+    });
+    tones.forEach((tone, i) => disk(g, scale, BEAMS[b.side][tone], b.x, b.y, 11 - i * 11 / tones.length, 11 - i * 11 / tones.length));
+  }
+  if (beams.length > 1) ["#ffb347", "#ffe486", "#ffffff"].forEach((color, i) =>
+    disk(g, scale, color, beams[0].end, beams[0].y, 15 - i * 4, 22 - i * 6));
+}
+function drawParticles({ g, scale }, beams) {
+  const dot = (color, x, y, size) => { g.fillStyle = color; g.fillRect(Math.round(x * scale) / scale, Math.round(y * scale) / scale, size, size); };
+  for (let i = 0; i < 40; i++) dot(i % 2 ? "#ffd27a" : "#ff9a6c", (i * 83.7 + frame * (.1 + i % 5 * .05)) % W, FLOOR - (i * 37 + frame * (.1 + i % 4 * .06)) % 170, i % 3 ? .5 : .75);
+  for (const b of beams) for (let i = 0; i < 18; i++) {
+    const t = (frame + i * 7) % 40;
+    g.globalAlpha = .6 * (1 - t / 40);
+    dot("#e8d3b0", place(players[b.side]) - b.face * (8 + t * (.4 + i % 4 * .2)), FLOOR - t * (i % 5) * .1, 1.5);
+  }
+  g.globalAlpha = 1;
+}
+function drawBoxes({ g }) {
+  const e = .75;
+  for (const p of players) for (const [role, left, top, right, bottom] of p.data?.images[p.steps[p.position]?.image]?.rectangles ?? []) {
+    const x = place(p) + (p.face > 0 ? left : -right), y = FLOOR + top, w = right - left, h = bottom - top;
+    g.fillStyle = COLORS[role];
+    g.fillRect(x, y, w, e); g.fillRect(x, y + h - e, w, e); g.fillRect(x, y, e, h); g.fillRect(x + w - e, y, e, h);
+  }
+}
+
+function draw() {
+  const beams = activeBeams();
+  let replaced = [];
+  for (const scene of scenes) {
+    const { g, scale } = scene, rich = scale > 1 && $("light").checked;
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    g.imageSmoothingEnabled = false;
+    drawStage(g);
+    if (rich) {
+      if (beams.length) { g.fillStyle = "#0a061860"; g.fillRect(0, 0, W, H); }
+      for (const b of beams) { g.globalAlpha = .2; disk(g, scale, BEAMS[b.side][2], b.x + b.face * 15, FLOOR + 3, 55, 7); }
+      g.globalAlpha = .4;
+      for (const p of players) disk(g, scale, "#000000", place(p), FLOOR, 24, 3);
+      g.globalAlpha = 1;
+    }
+    replaced = players.map(p => drawFighter(scene, p, beams));
+    drawBeams(scene, beams);
+    if (rich) drawParticles(scene, beams);
+    if ($("boxes").checked) drawBoxes(scene);
+  }
+  const view = $("view"), out = view.getContext("2d"), cut = Math.round(view.width * $("cut").value / 100);
+  out.imageSmoothingEnabled = false;
+  out.drawImage(scenes[1].g.canvas, 0, 0);
+  out.save();
+  out.beginPath(); out.rect(0, 0, cut, view.height); out.clip();
+  out.fillStyle = "#000"; out.fillRect(0, 0, view.width, view.height);
+  out.drawImage(scenes[0].g.canvas, SIDE, 0, CLASSIC, H, SIDE * SCALE, 0, CLASSIC * SCALE, H * SCALE);
+  out.restore();
+  out.fillStyle = "#fff"; out.fillRect(cut - 2, 0, 4, view.height);
+  const text = players.map((p, i) => `Joueur ${i + 1} : image ${p.steps[p.position]?.image ?? "aucune"}, ${replaced[i] ? "dessin HD" : "dessin d'origine"}.`).join(" ");
+  if ($("info").textContent !== text) $("info").textContent = text;
+}
+
+for (const p of players) {
+  $(`name${p.side}`).append(...FIGHTERS.map(n => new Option(n, n)));
+  $(`name${p.side}`).onchange = e => setFighter(p, e.target.value).catch(missing);
+  $(`state${p.side}`).onchange = e => setState(p, e.target.value);
+}
+$("guard").onclick = () => players.forEach(p => setState(p, IDLE));
+$("duel").onclick = () => players.forEach(p => {
+  const state = p.data.animations.findIndex(hasBeam);
+  if (state >= 0) setState(p, state);
+});
+$("play").onclick = () => { running = !running; $("play").textContent = running ? "Pause" : "Lecture"; };
+$("view").onpointerdown = e => { e.target.setPointerCapture(e.pointerId); slide(e); };
+$("view").onpointermove = e => { if (e.target.hasPointerCapture(e.pointerId)) slide(e); };
+function slide(e) { const r = e.target.getBoundingClientRect(); $("cut").value = (e.clientX - r.left) / r.width * 100; }
+function missing() { $("info").textContent = "Données absentes : relancez l'extraction."; }
+
+let before = 0;
+function loop(now) {
+  const ticks = Math.min(6, (now - before) * RATE / 1000);
+  before = now;
+  if (running) { frame += ticks; players.forEach(p => advance(p, ticks)); }
+  draw();
+  requestAnimationFrame(loop);
+}
+(async () => {
+  // Mode 7 (décors 6 à 8) : le sol en perspective n'est pas reproduit ici.
+  stages = (await load("decors")).filter(d => d.mode !== 7);
+  $("stage").append(...stages.map((d, i) => new Option(d.numero, i)));
+  $("name1").value = FIGHTERS[1];
+  await Promise.all(players.map(p => setFighter(p, $(`name${p.side}`).value)));
+  $("play").textContent = running ? "Pause" : "Lecture";
+  requestAnimationFrame(loop);
+})().catch(missing);
+</script>
+</html>

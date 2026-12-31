@@ -88,7 +88,7 @@ tools/gamedata          tables du jeu : coups, images, animations, objets, déco
 tools/rom_analyzer      ligne de commande et rapports                             -> tous les précédents
 tools/tracing           scénarios, traces, comparaison de l'analyse et des ressources avec le jeu en marche
                                                                                   -> tous les précédents
-tools/animation_editor  visionneuse des ressources ; l'édition viendra avec le mode HD   (aucune dépendance interne)
+tools/animation_editor  visionneuse des ressources, aperçu HD et contrôle des dessins HD   (aucune dépendance interne)
 tools/asset_extractor   écrit les ressources dans assets/classic   -> snes, disassembler, gamedata, rom_analyzer, animation_editor
 tools/decompiler        ébauche une fonction C à partir d'une routine ; relue et réécrite à la main ensuite
                                                                                   -> disassembler, rom_analyzer, snes

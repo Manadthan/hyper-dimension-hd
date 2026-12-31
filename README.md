@@ -27,6 +27,8 @@ Pour extraire et regarder les ressources, sur votre machine uniquement :
 ```bash
 PYTHONPATH=tools python3 -m asset_extractor      # quelques secondes ; écrit dans assets/classic, ignoré par Git
 xdg-open assets/classic/visionneuse.html         # animations, rectangles, décors, écrans, textes, sons
+xdg-open assets/classic/apercu_hd.html           # scène en écran large, Classic et HD côte à côte
+PYTHONPATH=tools python3 -m animation_editor     # après avoir déposé un dessin dans assets/hd
 ```
 
 Pour comparer l'analyse au jeu réel :

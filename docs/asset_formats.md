@@ -50,3 +50,23 @@ rectangles de collision, objets, décors, écrans, textes, sons.
 
 `ordre` est le rang d'un son ou d'un objet : il ne se déclenche qu'une fois par passage. La visionneuse montre une `attente`
 pendant 12 trames, faute de connaître le signal, et ne simule ni déplacement ni objets.
+
+## Aperçu HD
+
+`assets/classic/apercu_hd.html` montre vos ressources extraites dans une scène de 398 × 224 pixels d'origine, affichée en
+×4 : rendu Classic (256 × 224) à gauche du curseur, HD à droite. C'est un banc d'essai pour les dessins, pas le moteur du jeu.
+
+Pour essayer un dessin HD, déposez-le sous le nom de l'image d'origine, personnage tourné vers la droite :
+
+```
+assets/hd/combattants/<nom>/images/NNN.png
+assets/hd/combattants/<nom>/ancres.json      facultatif : {"NNN.png": [x, y]}, en pixels du dessin HD
+```
+
+Puis lancez `PYTHONPATH=tools python3 -m animation_editor` et rechargez la page. Sans ancre indiquée, le dessin doit
+mesurer exactement 4 fois l'original ; sinon la commande l'écarte, dit pourquoi et rend le code 1. Les rectangles restent
+ceux du jeu. Git ignore `assets/hd/`.
+
+Choix propres à l'aperçu, non relevés dans le jeu : échelle ×4, largeur 398, défilement du plan 2 à la moitié du plan 1, forme,
+couleurs et point de départ des rayons, lumière et particules. Absents : décors 6 à 8 (sol en mode 7), objets, sons, et
+palette de rechange du joueur 2.
