@@ -2,7 +2,9 @@
  *
  *   hd_check replay ROM ÉTAT TRAMES SORTIE       rejoue l'original et écrit les mémoires après chaque trame
  *   hd_check calls  ROM ÉTAT TRAMES EXÉCUTÉ N    compare chaque appel, puis N variantes au hasard par état retenu
- *   hd_check swap   ROM ÉTAT TRAMES              remplace l'original par le code reconstruit, et compare chaque trame
+ *   hd_check play   ROM ÉTAT N GRAINE TRAMES     joue N trames au plus, manettes et hasard tirés de GRAINE, et écrit TRAMES
+ *   hd_check swap   ROM ÉTAT TRAMES [NOM]        remplace l'original par le code reconstruit, et compare chaque trame ;
+ *                                                NOM limite le remplacement à une routine, pour chercher l'origine d'un écart
  *
  * ÉTAT : WRAM, I-RAM et BW-RAM à la fin d'une image en mode combat (début d'un vidage de hd_trace).
  * TRAMES : par trame, trois mots de 16 bits : graine du hasard ($62), manette 1, manette 2.
@@ -329,6 +331,21 @@ static void change_bytes(hd_console *c)
 /* Une variante doit rester dans les tables du jeu : personnage, décor, puis conditions propres à la routine. */
 static bool possible(const hd_console *c, const hd_routine *r)
 {
+    for (uint32_t at = PLAYER_1; at <= PLAYER_2; at += 0x100) {
+        uint32_t boxes = hd_r16(&c->m, 0x2A9AA5 + hd_r8(&c->m, at) * 3u) + hd_r16(&c->m, at + FT_IMAGE) * 32u;
+        if (!(boxes & 0x8000) || (boxes & 0xFFFF) > 0xFFE0)
+            return false;
+        if ((hd_r8(&c->m, at + FT_FLAGS_25) & 0x80) && !routine_move_exists(&c->m, hd_r8(&c->m, at), hd_r8(&c->m, at + FT_STATE)))
+            return false;
+    }
+    for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
+        uint32_t type = hd_r8(&c->m, at), bank = 0x2A0000;
+        uint32_t numbers = bank | hd_r16(&c->m, 0x2A9AE3 + (type & 15) * 2);
+        uint32_t images = bank | hd_r16(&c->m, numbers + hd_r8(&c->m, at + OB_NUMBER) * 2u);
+        uint32_t box = hd_r16(&c->m, images + hd_r8(&c->m, at + OB_IMAGE) * 2u);
+        if ((type & 15) > 10 || !(numbers & 0x8000) || !(images & 0x8000) || !(box & 0x8000) || box > 0xFFF0 || (images & 0xFFFF) > 0xF000)
+            return false;
+    }
     return hd_r8(&c->m, PLAYER_1) < 10 && hd_r8(&c->m, PLAYER_2) < 10 && hd_r8(&c->m, G_STAGE) < 18 &&
            (!r->domain || r->domain(&c->m, &c->cpu[r->cpu]));
 }
@@ -527,6 +544,39 @@ static int run_frames(hd_console *c, const uint8_t *frames, size_t count, FILE *
     return 0;
 }
 
+/* Manettes au hasard : une direction et des boutons tenus quelques trames, parfois une manipulation connue. */
+static uint16_t random_pad(uint16_t previous)
+{
+    uint32_t r = next_random();
+    if (r % 6)
+        return previous;
+    uint16_t direction = (uint16_t)((r >> 8 & 15) << 8), buttons = (uint16_t)(r >> 12 & 0xC0F0);
+    return (uint16_t)((direction & 0x300) == 0x300 || (direction & 0xC00) == 0xC00 ? buttons : r & 0x40 ? direction : direction | buttons);
+}
+
+static int play(hd_console *c, int count, uint32_t seed, FILE *out)
+{
+    uint16_t pads[2] = { 0, 0 };
+    random_state ^= (uint64_t)seed * 0x9E3779B97F4A7C15u;
+    for (int i = 0; i < count && hd_r8(&c->m, G_MODE) == hd_r8(&c->m, 0x36); i++) {
+        uint16_t frame[3] = { (uint16_t)next_random() };
+        for (int k = 0; k < 2; k++)
+            frame[1 + k] = pads[k] = random_pad(pads[k]);
+        hd_w16(&c->m, 0x62, frame[0]);
+        c->pads[0] = frame[1];
+        c->pads[1] = frame[2];
+        c->steps = 0;
+        c->limit = 400000;
+        if (!console_frame(c, 0))
+            break;
+        for (int k = 0; k < 3; k++) {
+            fputc(frame[k] & 0xFF, out);
+            fputc(frame[k] >> 8, out);
+        }
+    }
+    return 0;
+}
+
 static void print_results(void)
 {
     for (int i = 0; i < HD_ROUTINE_COUNT; i++) {
@@ -556,12 +606,21 @@ int main(int argc, char **argv)
     uint8_t *rom = read_file(argv[2], &rom_size);
     console_init(&console, rom, (uint32_t)rom_size, &video);
     load_state(&console, argv[3]);
+    if (!strcmp(argv[1], "play") && argc == 7) {
+        FILE *f = fopen(argv[6], "wb");
+        if (!f)
+            return 2;
+        play(&console, atoi(argv[4]), (uint32_t)atoi(argv[5]), f);
+        return fclose(f);
+    }
     uint8_t *frames = read_file(argv[4], &size);
     size_t count = size / 6;
     results = allocate((size_t)HD_ROUTINE_COUNT + 1, sizeof *results);
     for (int id = 0; id < 2; id++)
         routine_at[id] = allocate(rom_size, sizeof **routine_at);
     for (int i = 0; i < HD_ROUTINE_COUNT; i++) {
+        if (!strcmp(argv[1], "swap") && argc == 6 && strcmp(argv[5], HD_ROUTINES[i].name))
+            continue;
         console.cpu[HD_ROUTINES[i].cpu].pc = (uint16_t)HD_ROUTINES[i].address;
         console.cpu[HD_ROUTINES[i].cpu].pb = (uint8_t)(HD_ROUTINES[i].address >> 16);
         routine_at[HD_ROUTINES[i].cpu][console_rom_offset(&console, HD_ROUTINES[i].cpu)] = (uint16_t)(i + 1);

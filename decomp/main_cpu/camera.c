@@ -4,7 +4,7 @@
 /* Position du décor, puis positions de ses plans, qui avancent chacun à leur vitesse. */
 enum { PLANE_A = 0x055C, POSITION = 0x0560, PLANE_B = 0x0566, PLANE_C = 0x056A, SCROLL = 0x7A };
 
-/* Sinus et cosinus d'un angle, en 8.8 signé sur 24 bits. Angle complet : 256. */
+/* Sinus et cosinus d'un angle, sur 24 bits : 16 bits de fraction, 8 bits entiers signés. Angle complet : 256. */
 enum { SINE = 0x35EC, COSINE = 0x35EF, SINE_TABLE = 0x00A0D3 };
 
 static void set_ratio(hd_machine *m, uint32_t to, int fraction, int whole)

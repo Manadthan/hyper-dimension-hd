@@ -267,7 +267,31 @@ static void hardware_sa1(hd_machine *m, uint8_t command)
     console_sa1((hd_console *)m);
 }
 
-static const hd_hardware HARDWARE = { hardware_write, hardware_sa1 };
+static void hardware_original(hd_machine *m, uint32_t address, hd_call *call)
+{
+    hd_console *c = (hd_console *)m;
+    int id = call->sa1 ? CPU_SA1 : CPU_MAIN;
+    hd_regs *r = &c->cpu[id], before = *r;
+    for (int i = call->near ? 2 : 3; i; i--)
+        bus_write(c, id, r->s--, 0xFF);             /* adresse de retour : jamais atteinte */
+    r->a = call->a;
+    r->x = call->x;
+    r->y = call->y;
+    r->db = 0;
+    r->p = (uint8_t)((call->wide ? 0 : F_M) | (call->carry ? F_C : 0) | F_I);
+    r->pc = (uint16_t)address;
+    r->pb = (uint8_t)(address >> 16);
+    if (c->hook)
+        c->hook(c, id, 0);
+    while (r->s != before.s && console_step(c, id)) { }
+    call->a = r->a;
+    call->x = r->x;
+    call->y = r->y;
+    call->carry = r->p & F_C;
+    *r = before;
+}
+
+static const hd_hardware HARDWARE = { hardware_write, hardware_sa1, hardware_original };
 
 /* --- Exécution */
 

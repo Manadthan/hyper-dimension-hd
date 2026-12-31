@@ -65,6 +65,44 @@ enum {
     FT_HELD = 0xEE
 };
 
+/* Projectiles et effets : 10 places de 16 octets, alternées entre les deux combattants ($3300 et $3310 à l'origine). */
+enum {
+    OBJECTS = 0x3300,
+    OBJECTS_END = 0x33A0,
+    OBJECT_SIZE = 0x10,
+    OB_TYPE = 0x00,            /* bits 0 à 3 : famille ; 4 et 5 : force ; 6 : touche ; 7 : actif */
+    OB_NUMBER = 0x01,
+    OB_IMAGE = 0x02,
+    OB_TILES = 0x03,
+    OB_FLAGS = 0x04,           /* attributs des sprites ; bit 6 : retourné */
+    OB_X = 0x06,
+    OB_Y = 0x09,
+    OB_TIME = 0x0B,
+    OB_SPEED_X = 0x0C,
+    OB_SPEED_Y = 0x0E
+};
+
+/* Variables de la I-RAM, partagées par les deux processeurs. */
+enum {
+    I_ARGUMENT = 0x3000,       /* arguments des commandes, puis page directe du SA-1 */
+    I_OAM_NEXT = 0x3024,       /* prochaine place libre dans la table des sprites */
+    I_OAM_END = 0x35C0,
+    I_BOXES_1 = 0x3080,        /* rectangles comparés : x1, x2, y1, y2, deux par côté */
+    I_BOXES_2 = 0x3088,
+    I_STAGE = 0x30A6,
+    I_FLIGHT = 0x30A8,
+    I_CAMERA_X = 0x30AA,       /* copies de G_CAMERA_X et G_CAMERA_Y */
+    I_CAMERA_X_INT = 0x30AB,
+    I_CAMERA_Y_INT = 0x30AE,
+    I_FLAGS = 0x30B0,          /* bit 0 : joueur 2 devant ; 1 : fin du round ; 6 : deux coups simultanés */
+    I_FREEZE = 0x30B2,         /* arrêt sur image après un coup : bit 7 et type, puis durée en I_FREEZE_TIME */
+    I_FREEZE_TIME = 0x30B3,
+    I_SOUND = 0x30B9,          /* son demandé ; bit 7 : aucun */
+    I_BEAM_1 = 0x30BA,         /* rayons : 16 octets par combattant */
+    I_BEAM_2 = 0x30CA,
+    I_OVERLAP = 0x30DC         /* paire de rectangles qui se touche, de 0 à 3 */
+};
+
 /* Variables communes. */
 enum {
     G_NEW_PADS = 0x70,         /* deux mots, comme G_HELD_PADS */

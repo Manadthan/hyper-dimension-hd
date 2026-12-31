@@ -30,6 +30,9 @@ typedef struct {
     bool (*domain)(const hd_machine *m, const hd_regs *r);
 } hd_routine;
 
+/* Vrai si la table des coups a une liste pour cet état : les attaques commencent à $90. */
+bool routine_move_exists(const hd_machine *m, int character, int state);
+
 extern const hd_routine HD_ROUTINES[];
 extern const int HD_ROUTINE_COUNT;
 

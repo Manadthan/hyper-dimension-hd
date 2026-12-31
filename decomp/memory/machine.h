@@ -16,10 +16,20 @@
 
 typedef struct hd_machine hd_machine;
 
+/* Appel d'une routine d'origine qui n'est pas encore reconstruite : registres à l'entrée, puis à la sortie. */
+typedef struct {
+    uint16_t a, x, y;
+    bool wide;             /* A sur 16 bits à l'entrée ($M = 0) */
+    bool carry;
+    bool sa1;              /* exécutée par le SA-1 */
+    bool near;             /* se termine par RTS */
+} hd_call;
+
 /* Ce que les routines demandent au matériel. */
 typedef struct {
     void (*write)(hd_machine *m, uint16_t reg, uint8_t value); /* écriture d'un registre $2100-$43FF */
     void (*sa1)(hd_machine *m, uint8_t command);               /* commande exécutée par le SA-1, jusqu'à sa fin */
+    void (*original)(hd_machine *m, uint32_t address, hd_call *call); /* fourni par la console de contrôle seulement */
 } hd_hardware;
 
 struct hd_machine {

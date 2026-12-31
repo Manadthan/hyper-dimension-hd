@@ -47,10 +47,10 @@ void fighter_palette_load(hd_machine *m, uint16_t fighter, uint16_t number)
 }
 
 /* $01:8563 — S-CPU. Efface le bit 6 de +$28, sauf dans les états où l'on subit un coup. */
-static void clear_hit_flag(hd_machine *m, uint16_t fighter)
+static void clear_hit_flag(hd_machine *m, uint16_t fighter, uint8_t flight)
 {
     int state = hd_r8(m, fighter + FT_STATE);
-    bool kept = hd_r8(m, G_FLIGHT) ? (state >= 0x74 && state < 0x78) || state == 0x84
+    bool kept = flight ? (state >= 0x74 && state < 0x78) || state == 0x84
                                    : (state >= 0x13 && state < 0x21) || state == 0x40 || state == 0x42 || state == 0x43;
     if (!kept)
         hd_clear8(m, fighter + FT_FLAGS_28, 0x40);
@@ -58,6 +58,11 @@ static void clear_hit_flag(hd_machine *m, uint16_t fighter)
 
 /* $01:8518 — S-CPU. Change l'état : phase et minuteries à zéro, attaque et enchaînement annulés. */
 void fighter_set_state(hd_machine *m, uint16_t fighter, uint8_t state)
+{
+    fighter_set_state_in(m, fighter, state, hd_r8(m, G_FLIGHT));
+}
+
+void fighter_set_state_in(hd_machine *m, uint16_t fighter, uint8_t state, uint8_t flight)
 {
     hd_add8(m, fighter + FT_STATE_COUNT, 1);
     hd_w8(m, fighter + FT_STATE, state);
@@ -70,7 +75,7 @@ void fighter_set_state(hd_machine *m, uint16_t fighter, uint8_t state)
     hd_w16(m, fighter + 0x94u, 0);
     hd_w16(m, fighter + 0x6Cu, 0);                 /* effets et sons déjà joués par l'animation */
     hd_w16(m, fighter + 0x6Eu, 0);
-    clear_hit_flag(m, fighter);
+    clear_hit_flag(m, fighter, flight);
     hd_clear8(m, fighter + FT_FLAGS_25, 0x80);
     hd_w16(m, fighter + FT_IMAGE_SHOWN, 0xFFFF);
     hd_w16(m, fighter + FT_STATE_TIME, 0);

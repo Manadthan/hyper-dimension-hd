@@ -10,6 +10,7 @@ void fighter_stop_speed(hd_machine *m, uint16_t fighter);
 void stun_gauge_recover(hd_machine *m, uint16_t fighter);
 bool fighter_turn_check(hd_machine *m, uint16_t fighter, bool facing_only);
 void fighter_set_state(hd_machine *m, uint16_t fighter, uint8_t state);
+void fighter_set_state_in(hd_machine *m, uint16_t fighter, uint8_t state, uint8_t flight); /* combat en vol si non nul */
 void fighter_palette_load(hd_machine *m, uint16_t fighter, uint16_t number);
 
 #endif
