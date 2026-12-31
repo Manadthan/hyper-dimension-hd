@@ -20,9 +20,10 @@ target_link_libraries(hd_memory PRIVATE hd_warnings)
 add_library(hd_decomp STATIC
   decomp/audio/sound.c
   decomp/data/entries.c decomp/data/objects.c
-  decomp/graphics/compression.c
+  decomp/graphics/compression.c decomp/graphics/graphics.c decomp/graphics/hud.c
   decomp/main_cpu/animation.c decomp/main_cpu/camera.c decomp/main_cpu/commands.c decomp/main_cpu/damage.c
-  decomp/main_cpu/fighter.c decomp/main_cpu/movement.c decomp/main_cpu/situation.c
+  decomp/main_cpu/fight.c decomp/main_cpu/fighter.c decomp/main_cpu/movement.c decomp/main_cpu/situation.c
+  decomp/main_cpu/states.c decomp/main_cpu/walk.c
   decomp/sa1_cpu/collisions.c decomp/sa1_cpu/sprites.c)
 target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/main_cpu decomp/sa1_cpu)
 target_link_libraries(hd_decomp PUBLIC hd_memory PRIVATE hd_warnings)

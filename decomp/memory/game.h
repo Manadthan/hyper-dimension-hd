@@ -100,6 +100,7 @@ enum {
     I_SOUND = 0x30B9,          /* son demandé ; bit 7 : aucun */
     I_BEAM_1 = 0x30BA,         /* rayons : 16 octets par combattant */
     I_BEAM_2 = 0x30CA,
+    I_PAUSE = 0x30DE,
     I_OVERLAP = 0x30DC         /* paire de rectangles qui se touche, de 0 à 3 */
 };
 
@@ -133,6 +134,7 @@ enum {
     G_CAMERA_X_INT = 0x0571,
     G_CAMERA_Y = 0x0573,
     G_CAMERA_Y_INT = 0x0574,
+    G_BRIGHTNESS = 0x0580,     /* deux octets nuls quand le fondu au noir est fini */
     G_GAME_TYPE = 0x1A02,
     G_DEMO = 0x1B15,
     G_DECODED = 0x7E8000

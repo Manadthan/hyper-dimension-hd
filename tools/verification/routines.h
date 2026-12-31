@@ -9,7 +9,7 @@ typedef struct {
     uint16_t first, last;
 } hd_range;
 
-enum { EXIT_RTL, EXIT_RTS };
+enum { EXIT_RTL, EXIT_RTS, EXIT_PLP };   /* EXIT_PLP : PLP puis RTL, P ayant été empilé par l'appelant */
 
 typedef struct {
     int cpu;                    /* CPU_MAIN ou CPU_SA1 */
@@ -22,7 +22,7 @@ typedef struct {
     const char *outputs;
     /* Temporaires que la fonction C ne reproduit pas, jusqu'à une plage nulle. */
     hd_range scratch[6];
-    uint16_t exit;              /* adresse où la routine saute pour finir, ou bien RTS ou RTL */
+    uint16_t exit;              /* adresse où la routine saute pour finir, ou bien EXIT_… */
     int wide;                   /* 1 : utilise la WRAM au-delà de $2000 */
     /* Pour les variantes : tire des arguments au hasard (les registres et la page directe viennent d'un appel observé, ou de
      * nulle part si la routine n'a jamais été atteinte), et dit si le jeu peut produire ces entrées. NULL si inutile. */

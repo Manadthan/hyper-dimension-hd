@@ -3,6 +3,7 @@
 #include "game.h"
 #include "objects.h"
 #include "sound.h"
+#include "states.h"
 
 static int mirrored(const hd_machine *m, uint32_t at, int flip)
 {
@@ -56,11 +57,12 @@ static void next_image(hd_machine *m, uint16_t fighter)
 
 /* $01:85FD — S-CPU. Relit depuis le début le programme d'animation de l'état et choisit l'image du moment. Une image tient
  * 3 octets, durée puis numéro ; les commandes, à partir de $80, changent les attributs ou lancent une fois objets et sons.
- * L'état $30 n'a pas d'animation. */
-void animation_step(hd_machine *m, uint16_t fighter)
+ * L'état $30 n'a pas d'animation. Rend la position où la lecture s'arrête : l'original la laisse dans Y, et un état au moins
+ * ($20:E56F) s'en sert ensuite sans avoir fixé Y. */
+uint16_t animation_step(hd_machine *m, uint16_t fighter)
 {
     if (hd_r8(m, fighter + FT_STATE) == 0x30)
-        return;
+        return 0;
     int now = hd_r16(m, fighter + FT_STATE_TIME);
     if (!now)
         hd_w8(m, fighter + FT_DRAW_FLIP, 0);
@@ -72,13 +74,13 @@ void animation_step(hd_machine *m, uint16_t fighter)
         int op = hd_r8(m, at);
         if (op == 0x00) {
             hd_w16(m, fighter + FT_STATE_TIME, 0);
-            return;
+            return (uint16_t)(at - script);
         }
         if (op >= 0xF0) {                          /* image tenue jusqu'à ce que +$4B dépasse ce numéro */
             hd_w8(m, fighter + FT_FRAME_TIME, op);
             if (op >= hd_r8(m, fighter + FT_FRAME_TIME + 1u)) {
                 hd_w16(m, fighter + FT_IMAGE, hd_r16(m, at + 1));
-                return;
+                return (uint16_t)(at - script + 1);
             }
             hd_w8(m, fighter + FT_FRAME_TIME, 0);
             next_image(m, fighter);
@@ -93,7 +95,7 @@ void animation_step(hd_machine *m, uint16_t fighter)
             continue;
         }
         case 0x90:
-            return;
+            return (uint16_t)(at - script);
         case 0xA0:
             if (hd_r8(m, at + 1) == hd_r8(m, fighter + 0x6Cu)) {
                 hd_add16(m, fighter + 0x6Cu, 1);
@@ -148,12 +150,15 @@ void animation_step(hd_machine *m, uint16_t fighter)
         }
         hd_w16(m, fighter + FT_STATE_TIME, over ? 0 : now + 1);
         int image = hd_r16(m, at + 1);
+        uint16_t place = (uint16_t)(at - script + 1);
         if (image == 0xEEEE)
-            return;
+            return place;
         hd_w16(m, fighter + FT_IMAGE, image);
-        if (thrown)
-            hd_w16(m, fighter_opponent(fighter) + FT_IMAGE, hd_r16(m, (bank | thrown) + (uint16_t)(at - script + 1 - 0x15)));
-        return;
+        if (!thrown)
+            return place;
+        uint16_t other = fighter_opponent(fighter);
+        hd_w16(m, other + FT_IMAGE, hd_r16(m, (bank | thrown) + (uint16_t)(place - 0x15)));
+        return other;
     }
 }
 
@@ -179,8 +184,7 @@ void fighter_animate(hd_machine *m, uint16_t fighter)
     int step = hd_r8(m, G_FIGHT_STEP) & 0x3F;
     if (((step >= 5 && step < 8) || (step >= 12 && step < 15)) && (fighter & 0x100) != hd_r16(m, 0x0500))
         return;
-    animation_step(m, fighter);
-    hd_call call = { .x = fighter };
-    m->hardware->original(m, 0x0F8004, &call);     /* fighter_run_state : PAS ENCORE RECONSTRUIT */
+    uint16_t place = animation_step(m, fighter);
+    fighter_run_state(m, fighter, place);
     fighter_counter_check(m, fighter);
 }

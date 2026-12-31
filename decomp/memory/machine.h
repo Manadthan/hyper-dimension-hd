@@ -23,6 +23,8 @@ typedef struct {
     bool carry;
     bool sa1;              /* exécutée par le SA-1 */
     bool near;             /* se termine par RTS */
+    bool status;           /* se termine par PLP puis RTL : l'appelant a empilé P */
+    uint32_t until;        /* si non nul, adresse où la routine saute pour finir au lieu de revenir */
 } hd_call;
 
 /* Ce que les routines demandent au matériel. */

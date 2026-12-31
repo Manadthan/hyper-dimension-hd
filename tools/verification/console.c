@@ -274,7 +274,7 @@ static void hardware_original(hd_machine *m, uint32_t address, hd_call *call)
     hd_console *c = (hd_console *)m;
     int id = call->sa1 ? CPU_SA1 : CPU_MAIN;
     hd_regs *r = &c->cpu[id], before = *r;
-    for (int i = call->near ? 2 : 3; i; i--)
+    for (int i = call->until ? 0 : call->near ? 2 : 3; i; i--)
         bus_write(c, id, r->s--, 0xFF);             /* adresse de retour : jamais atteinte */
     r->a = call->a;
     r->x = call->x;
@@ -283,9 +283,11 @@ static void hardware_original(hd_machine *m, uint32_t address, hd_call *call)
     r->p = (uint8_t)((call->wide ? 0 : F_M) | (call->carry ? F_C : 0) | F_I);
     r->pc = (uint16_t)address;
     r->pb = (uint8_t)(address >> 16);
+    if (call->status)
+        bus_write(c, id, r->s--, r->p);
     if (c->hook)
         c->hook(c, id, 0);
-    while (r->s != before.s && console_step(c, id)) { }
+    while ((call->until ? (uint32_t)(r->pb << 16 | r->pc) != call->until : r->s != before.s) && console_step(c, id)) { }
     call->a = r->a;
     call->x = r->x;
     call->y = r->y;

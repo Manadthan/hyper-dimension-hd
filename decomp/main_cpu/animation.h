@@ -4,7 +4,7 @@
 
 #include "machine.h"
 
-void animation_step(hd_machine *m, uint16_t fighter);
+uint16_t animation_step(hd_machine *m, uint16_t fighter);
 void fighter_animate(hd_machine *m, uint16_t fighter);
 
 #endif

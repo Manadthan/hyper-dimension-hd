@@ -1,0 +1,137 @@
+#include "states.h"
+#include "commands.h"
+#include "damage.h"
+#include "fighter.h"
+#include "game.h"
+#include "movement.h"
+#include "sound.h"
+#include "walk.h"
+
+/* --- Fins communes */
+
+/* $0F:9EB1 — S-CPU. Manipulation, sinon attaque simple ; rien pendant que le combattant encaisse un coup. */
+bool state_try_attack(hd_machine *m, uint16_t fighter)
+{
+    if (hd_r8(m, fighter + FT_FLAGS_25) & 8)
+        return false;
+    return command_match(m, fighter) || fighter_try_attack(m, fighter);
+}
+
+/* $0F:9FA3 — S-CPU. Retour au repos, au sol ou en vol. */
+void state_rest(hd_machine *m, uint16_t fighter)
+{
+    fighter_set_state(m, fighter, hd_r8(m, G_FLIGHT) ? 0x60 : 0x00);
+    fighter_stop(m, fighter);
+}
+
+/* $0F:9FB8 — S-CPU. Réception au sol, sans bruit pour le personnage 6. */
+void state_land(hd_machine *m, uint16_t fighter)
+{
+    fighter_set_state(m, fighter, 0x3B);
+    if (hd_r8(m, fighter) != 6)
+        fighter_sound(m, fighter, 0x0C);
+    fighter_stop(m, fighter);
+}
+
+/* --- États libres */
+
+/* $0F:9EC6, $0F:9F35 — S-CPU. Se retourner, attaquer, charger, ou bien suivre la croix. */
+void state_walking(hd_machine *m, uint16_t fighter)
+{
+    if (!fighter_turn_check(m, fighter, false) && !state_try_attack(m, fighter) && !fighter_try_charge(m, fighter))
+        fighter_try_walk(m, fighter);
+}
+
+/* $0F:9E94 — S-CPU. Les mêmes, avec le flottement sur place. */
+void state_standing(hd_machine *m, uint16_t fighter)
+{
+    fighter_hover(m, fighter);
+    state_walking(m, fighter);
+}
+
+/* $0F:9F35 est une copie de $0F:9EC6. */
+void state_crouching(hd_machine *m, uint16_t fighter) { state_walking(m, fighter); }
+
+/* $0F:9F4E — S-CPU. Se relever : le repos revient quand l'animation, à sa fin, a remis le temps à 0. */
+void state_rising(hd_machine *m, uint16_t fighter)
+{
+    if (!state_try_attack(m, fighter) && !hd_r16(m, fighter + FT_STATE_TIME))
+        state_rest(m, fighter);
+}
+
+/* $0F:9F60 — S-CPU. Saut : l'élan est donné à la trame 2 ; attaques permises en l'air, manipulations seulement avant. */
+void state_jumping(hd_machine *m, uint16_t fighter)
+{
+    if (!hd_r8(m, fighter + FT_PHASE)) {
+        if (hd_r8(m, fighter + FT_STATE_TIME) == 2) {
+            hd_w16(m, fighter + FT_SPEED_Y, hd_r16(m, fighter + 0x84u));
+            hd_w16(m, fighter + FT_SPEED_X, hd_r16(m, fighter + 0xF0u));
+        }
+        command_match(m, fighter);
+        return;
+    }
+    if (!fighter_landed(m, fighter)) {
+        state_try_attack(m, fighter);
+        return;
+    }
+    state_land(m, fighter);
+    if (state_try_attack(m, fighter) && fighter_turn_check(m, fighter, true))
+        hd_w8(m, fighter + FT_FACING, hd_r8(m, fighter + FT_FACING) ^ 0x40);
+}
+
+/* --- Enchaînement */
+
+/* $0D:EC98 — S-CPU. Un combattant dont le bit 7 de +$26 est mis change de palette ($0180 à $018E) un passage sur deux. */
+void fighter_palette_cycle(hd_machine *m, uint16_t fighter)
+{
+    if (!(hd_r8(m, fighter + FT_FLAGS_26) & 0x80))
+        return;
+    hd_add8(m, 0x30E0, 1);
+    if (!(hd_r8(m, 0x30E0) & 1))
+        return;
+    hd_add8(m, 0x30E1, 1);
+    if (hd_r8(m, 0x30E1) >= 15)
+        hd_w8(m, 0x30E1, 0);
+    fighter_palette_load(m, fighter, (uint16_t)(0x180 + hd_r8(m, 0x30E1)));
+}
+
+typedef void state_function(hd_machine *m, uint16_t fighter);
+
+static state_function *reconstructed(uint32_t address)
+{
+    static const struct { uint32_t address; state_function *run; } STATES[] = {
+        { 0x0F9E94, state_standing }, { 0x0F9EC6, state_walking }, { 0x0F9F35, state_crouching }, { 0x0F9F4E, state_rising },
+        { 0x0F9F60, state_jumping },
+    };
+    for (unsigned i = 0; i < sizeof STATES / sizeof *STATES; i++) {
+        if (STATES[i].address == address)
+            return STATES[i].run;
+    }
+    return 0;
+}
+
+/* $0F:8004 — S-CPU. Suites d'un coup, compteurs, puis routine de l'état. En démonstration, l'ordinateur tient les deux
+ * combattants. `left_in_y` est ce que la lecture de l'animation a laissé dans Y : l'état $D3 du personnage 5 ($20:E56F) s'en
+ * sert comme de l'adresse de l'adversaire. L'original peut ainsi modifier deux octets quelconques de la page directe. */
+void fighter_run_state(hd_machine *m, uint16_t fighter, uint16_t left_in_y)
+{
+    if (hd_r8(m, G_DEMO))
+        hd_set8(m, fighter + FT_FLAGS_26, 0x10);
+    fighter_guard_result(m, fighter);
+    fighter_hit_result(m, fighter);
+    stun_gauge_recover(m, fighter);
+    fighter_palette_cycle(m, fighter);
+    if (hd_r8(m, fighter + 0x32u))
+        hd_add8(m, fighter + 0x32u, -1);
+    if (hd_r16(m, fighter + 0x35u))
+        hd_add16(m, fighter + 0x35u, -1);
+    uint32_t states = 0x0F0000 | hd_r16(m, 0x0F8061 + hd_r8(m, fighter) * 2u);
+    uint32_t address = hd_r24(m, states + hd_r8(m, fighter + FT_STATE) * 3u);
+    state_function *run = reconstructed(address);
+    if (run) {
+        run(m, fighter);
+        return;
+    }
+    hd_call call = { .x = fighter, .y = left_in_y, .status = true };
+    m->hardware->original(m, address, &call);      /* état PAS ENCORE RECONSTRUIT */
+}

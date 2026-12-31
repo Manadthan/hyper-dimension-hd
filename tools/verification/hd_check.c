@@ -173,6 +173,8 @@ static bool judge(const hd_console *original, hd_console *entry, int number, int
     entry->lowest[1] = high[1];
     current = r->name;
     r->run(&entry->m, &entry->cpu[id]);
+    if (r->exit == EXIT_PLP)
+        entry->cpu[id].p = hd_r8(&entry->m, entry->cpu[id].s + 1u);
     uint16_t lowest[2];
     for (int i = 0; i < 2; i++)
         lowest[i] = low[i] < entry->lowest[i] ? low[i] : entry->lowest[i];
@@ -207,7 +209,7 @@ static void copy_console(hd_console *to, const hd_console *from, bool wide)
 
 static bool finished(const hd_console *c, int id, uint16_t entry_stack, const hd_routine *r, int return_op)
 {
-    if (r->exit > EXIT_RTS)
+    if (r->exit > EXIT_PLP)
         return !return_op && c->cpu[id].pc == r->exit && c->cpu[id].s == entry_stack;
     return return_op && c->cpu[id].s > entry_stack;
 }
@@ -460,6 +462,8 @@ static void swap_hook(hd_console *c, int id, int return_op)
         current = r->name;
         r->run(&c->m, regs);
         results[number].calls++;
+        if (regs->pc != before.pc)
+            return;                                /* la fonction a demandé un autre mode : elle ne revient pas */
         for (int i = 0; i < 6 && r->scratch[i].last; i++) {
             for (uint32_t a = r->scratch[i].first; a <= r->scratch[i].last; a++)
                 *(a >= 0x3000 ? &stale[1][a - 0x3000] : &stale[0][a]) = (uint16_t)(number + 1);
@@ -477,14 +481,21 @@ static void swap_hook(hd_console *c, int id, int return_op)
             if (!strchr(r->outputs, "czn"[i]))
                 regs->p ^= (uint8_t[]){ F_C, F_Z, F_N }[i];
         }
-        if (r->exit > EXIT_RTS) {
+        if (r->exit > EXIT_PLP) {
             regs->pc = r->exit;
         } else {
             uint8_t bytes[3];
             uint32_t at = id == CPU_SA1 ? 0x3000 : 0;
             for (int i = 0; i < 3; i++)
                 bytes[i] = hd_r8(&c->m, at + regs->s + 1u + (uint32_t)i);
-            bool far = r->exit == EXIT_RTL;
+            if (r->exit == EXIT_PLP) {
+                regs->p = bytes[0];
+                regs->s++;
+                bytes[0] = bytes[1];
+                bytes[1] = bytes[2];
+                bytes[2] = hd_r8(&c->m, at + regs->s + 3u);
+            }
+            bool far = r->exit != EXIT_RTS;
             regs->pc = (uint16_t)(le16(bytes) + 1);
             if (far)
                 regs->pb = bytes[2];
