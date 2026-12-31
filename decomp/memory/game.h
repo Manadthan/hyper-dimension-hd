@@ -21,6 +21,7 @@ enum {
     FT_DRAW_Y = 0x10,
     FT_FACING = 0x12,          /* bit 6 : regarde à gauche */
     FT_DRAW_FLIP = 0x14,
+    FT_SPRITE_PALETTE = 0x15,  /* attributs des sprites : palette dans les bits 1 à 3 */
     FT_HOVER_TIME = 0x16,
     FT_PALETTE = 0x17,
     FT_ANIMATIONS = 0x19,      /* adresse sur 24 bits de la table des animations */
@@ -33,7 +34,10 @@ enum {
     FT_FLAGS_27 = 0x27,
     FT_FLAGS_28 = 0x28,
     FT_COMMAND = 0x30,         /* numéro de la dernière manipulation examinée */
+    FT_JUMP_ATTACKS = 0x31,    /* attaques déjà faites pendant ce saut */
+    FT_NO_THROW_TIME = 0x32,   /* trames pendant lesquelles l'ordinateur ne tente pas de prise */
     FT_LANDING_SPEED = 0x33,
+    FT_COMMAND_DELAY = 0x35,   /* trames avant qu'une technique puisse resservir */
     FT_STATE = 0x40,
     FT_ANIMATION_SET = 0x41,
     FT_STATE_TIME = 0x44,
@@ -48,9 +52,18 @@ enum {
     FT_STUN = 0x68,
     FT_ATTACK_BONUS = 0x6A,
     FT_DEFENSE_BONUS = 0x6B,
+    FT_SOUNDS_DONE = 0x6C,     /* rang du prochain son de l'animation, puis des voix, objets et rayons */
+    FT_VOICES_DONE = 0x6D,
+    FT_OBJECTS_DONE = 0x6E,
+    FT_BEAMS_DONE = 0x6F,
+    FT_KO_TIME = 0x70,
     FT_DAMAGE = 0x78,
+    FT_WAKE_TIME = 0x7A,       /* comme +$32, écrit en se relevant */
+    FT_JUGGLES = 0x7B,         /* coups reçus en l'air dans l'état $1E */
     FT_SPEED_X = 0x7C,         /* 8.8 signé */
     FT_SPEED_Y = 0x7E,
+    FT_COMMAND_SPEED_X = 0x80, /* vitesse au moment où la technique a commencé */
+    FT_COMMAND_SPEED_Y = 0x82,
     FT_GRAVITY = 0x86,
     FT_RECOIL_X = 0x88,
     FT_RECOIL_Y = 0x8A,
@@ -59,12 +72,30 @@ enum {
     FT_GRAPHICS = 0x90,
     FT_HIT_STATE = 0x92,
     FT_HIT_PHASE = 0x93,
+    FT_LATE_CHARGE = 0x94,     /* trames où un coup simple peut encore devenir une charge, puis une prise */
+    FT_LATE_COMMAND = 0x95,
     FT_CONTACTS = 0x96,        /* mot : le bit 7 de +$97 indique que les corps se touchent */
     FT_BOXES = 0xA0,
     FT_NEW_RAW = 0xE8,         /* boutons nouveaux, puis les mêmes orientés selon le côté regardé */
     FT_NEW = 0xEA,
     FT_HELD_RAW = 0xEC,
-    FT_HELD = 0xEE
+    FT_HELD = 0xEE,
+    FT_WORK_0 = 0xF0,          /* seize octets dont le rôle change avec chaque état */
+    FT_WORK_1 = 0xF1,
+    FT_WORK_2 = 0xF2,
+    FT_WORK_3 = 0xF3,
+    FT_WORK_4 = 0xF4,
+    FT_WORK_5 = 0xF5,
+    FT_WORK_6 = 0xF6,
+    FT_WORK_7 = 0xF7,
+    FT_WORK_8 = 0xF8,
+    FT_WORK_9 = 0xF9,
+    FT_WORK_A = 0xFA,
+    FT_WORK_B = 0xFB,
+    FT_WORK_C = 0xFC,
+    FT_WORK_D = 0xFD,
+    FT_WORK_E = 0xFE,
+    FT_WORK_F = 0xFF
 };
 
 /* Projectiles et effets : 10 places de 16 octets, alternées entre les deux combattants ($3300 et $3310 à l'origine). */
@@ -106,7 +137,9 @@ enum {
     I_OVERLAP = 0x30DC         /* paire de rectangles qui se touche, de 0 à 3 */
 };
 
-/* Zone de 16 octets du rayon d'un combattant. */
+/* Zone de 16 octets du rayon d'un combattant : sorte, puis un ou deux points et une épaisseur, selon la sorte. */
+enum { BM_X = 2, BM_Y = 4, BM_X2 = 6, BM_Y2 = 8, BM_SIZE = 0x0A };
+
 static inline uint32_t beam_of(uint16_t fighter) { return fighter == PLAYER_1 ? I_BEAM_1 : I_BEAM_2; }
 
 /* Variables communes. */
@@ -118,6 +151,7 @@ enum {
     G_HISTORY_2 = 0x600E,
     G_HISTORY_HELD = 0x6010,
     G_HISTORY_NEW = 0x63D0,
+    G_RANDOM = 0x62,
     G_NEW_PADS = 0x70,         /* deux mots, comme G_HELD_PADS */
     G_HELD_PADS = 0x6C,
     /* Combattant dont l'historique est lu, fixé par les recherches de manipulation. Les déplacements s'en servent aussi pour

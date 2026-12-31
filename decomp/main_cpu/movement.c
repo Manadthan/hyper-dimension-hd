@@ -226,7 +226,7 @@ bool fighter_landed(hd_machine *m, uint16_t fighter)
     if (hd_rs16(m, fighter + FT_SPEED_Y) < 0 || hd_rs16(m, fighter + FT_Y_INT) < 200)
         return false;
     hd_clear8(m, fighter + FT_FLAGS_27, 1);
-    hd_w8(m, fighter + 0x31u, 0);
+    hd_w8(m, fighter + FT_JUMP_ATTACKS, 0);
     if (hd_r8(m, fighter + FT_FLAGS_26) & 0x80) {
         hd_clear8(m, fighter + FT_FLAGS_26, 0x80);
         fighter_palette_load(m, fighter, hd_r16(m, fighter + FT_PALETTE));

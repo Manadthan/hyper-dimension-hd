@@ -23,9 +23,15 @@ add_library(hd_decomp STATIC
   decomp/graphics/compression.c decomp/graphics/graphics.c decomp/graphics/hud.c
   decomp/main_cpu/animation.c decomp/main_cpu/camera.c decomp/main_cpu/commands.c decomp/main_cpu/damage.c
   decomp/main_cpu/fight.c decomp/main_cpu/fighter.c decomp/main_cpu/movement.c decomp/main_cpu/situation.c
-  decomp/main_cpu/reactions.c decomp/main_cpu/scenes.c decomp/main_cpu/states.c decomp/main_cpu/walk.c
+  decomp/main_cpu/reactions.c decomp/main_cpu/scenes.c decomp/main_cpu/states.c decomp/main_cpu/techniques.c
+  decomp/main_cpu/walk.c
+  decomp/main_cpu/characters/buu.c decomp/main_cpu/characters/cell.c decomp/main_cpu/characters/freezer.c
+  decomp/main_cpu/characters/gohan.c decomp/main_cpu/characters/goku.c decomp/main_cpu/characters/gotenks.c
+  decomp/main_cpu/characters/mr_buu.c decomp/main_cpu/characters/piccolo.c decomp/main_cpu/characters/shared.c
+  decomp/main_cpu/characters/vegeta.c decomp/main_cpu/characters/vegetto.c
   decomp/sa1_cpu/collisions.c decomp/sa1_cpu/sprites.c)
-target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/main_cpu decomp/sa1_cpu)
+target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/main_cpu decomp/main_cpu/characters
+                                            decomp/sa1_cpu)
 target_link_libraries(hd_decomp PUBLIC hd_memory PRIVATE hd_warnings)
 
 # Outil de comparaison avec l'original : il connaît le code reconstruit, jamais l'inverse.
@@ -49,7 +55,7 @@ add_custom_target(analyze COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m rom_analyze
 
 # Un test CTest par fichier : « ctest -j » les exécute en parallèle.
 enable_testing()
-foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus cpu/test_tracing sa1/test_tracer sa1/test_reference_roms
+foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus cpu/test_tracing cpu/test_decompiler sa1/test_tracer sa1/test_reference_roms
              sa1/test_compression gameplay/test_facts graphics/test_formats graphics/test_assets
              regression/test_repository regression/test_local_rom regression/test_execution regression/test_rendering
              regression/test_decomp)

@@ -29,6 +29,13 @@ uint16_t object_free_slot(const hd_machine *m, uint16_t owner)
     return 0;
 }
 
+/* La même recherche, pour les appelants qui ne vérifient pas qu'une place est libre : ils écrivent alors après la dernière. */
+uint16_t object_free_slot_or_end(const hd_machine *m, uint16_t owner)
+{
+    uint16_t at = object_free_slot(m, owner);
+    return at ? at : (uint16_t)(first_slot(owner) + (OBJECTS_END - OBJECTS));
+}
+
 /* $0D:D932 — SA-1. À défaut de place libre, celle d'un simple effet, qu'un nouveau peut remplacer. */
 uint16_t object_effect_slot(const hd_machine *m, uint16_t owner)
 {
@@ -66,6 +73,14 @@ void object_spawn(hd_machine *m, uint16_t object, uint16_t type_number, uint16_t
     hd_w16(m, object + OB_X, x);
     hd_w16(m, object + OB_Y, y);
     hd_w16(m, object + OB_TIME, 0);
+}
+
+/* Le même fragment, écrit octet par octet : le second octet des drapeaux reste celui de l'objet précédent. */
+void object_spawn_over(hd_machine *m, uint16_t object, uint16_t type_number, uint16_t x, uint16_t y)
+{
+    uint8_t left = hd_r8(m, object + OB_FLAGS + 1u);
+    object_spawn(m, object, type_number, x, y);
+    hd_w8(m, object + OB_FLAGS + 1u, left);
 }
 
 /* $0D:DE6C — S-CPU. Poussière sous un combattant qui touche le sol, s'il reste une place. */

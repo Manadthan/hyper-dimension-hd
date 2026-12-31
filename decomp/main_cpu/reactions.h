@@ -4,6 +4,7 @@
 
 #include "machine.h"
 
+void fighter_turn_around(hd_machine *m, uint16_t fighter);
 void fighter_turn_if_behind(hd_machine *m, uint16_t fighter);
 void fighter_advance(hd_machine *m, uint16_t fighter);
 void fighter_palette_restore(hd_machine *m, uint16_t fighter);

@@ -22,8 +22,8 @@ static uint8_t bump(hd_machine *m, uint16_t fighter, int which)
 /* $0D:EBCC — S-CPU. Compte $0130 trames dans +$70, puis annonce la fin du fondu. */
 void ko_fade(hd_machine *m, uint16_t fighter)
 {
-    hd_add16(m, fighter + 0x70u, 1);
-    if (hd_r16(m, fighter + 0x70u) >= 0x130) {
+    hd_add16(m, fighter + FT_KO_TIME, 1);
+    if (hd_r16(m, fighter + FT_KO_TIME) >= 0x130) {
         hd_w16(m, G_BRIGHTNESS, 0);
         hd_w16(m, G_BRIGHTNESS + 1, 0);
     }
@@ -142,7 +142,7 @@ void state_carried(hd_machine *m, uint16_t fighter, uint16_t left_in_y)
         hd_w16(m, fighter + V0, hd_r16(m, fighter + FT_SPEED_X));
         hd_w16(m, fighter + V2, hd_r16(m, fighter + FT_SPEED_Y));
         fighter_stop(m, fighter);
-        hd_set8(m, left_in_y + 0x28u, 8);
+        hd_set8(m, left_in_y + FT_FLAGS_28, 8);
         fighter_advance(m, fighter);
         bump(m, other, V0);
         hd_w8(m, G_FIGHT_STEP, 0x1C);
@@ -431,7 +431,7 @@ void state_duel_deflect(hd_machine *m, uint16_t fighter)
         return;
     }
     if (time == 0x40 || time == 0x54 || time == 0x68) {
-        uint32_t vector = 0x0FAC71 + (hd_r8(m, 0x62) & 15) * 4u;
+        uint32_t vector = 0x0FAC71 + (hd_r8(m, G_RANDOM) & 15) * 4u;
         uint32_t shot = shot_at(fighter, (time - 0x40) / 0x14);
         hd_w16(m, shot + OB_SPEED_X, hd_r16(m, vector));
         hd_w16(m, shot + OB_SPEED_Y, hd_r16(m, vector + 2));
@@ -595,8 +595,8 @@ void state_clash(hd_machine *m, uint16_t fighter)
     if (again) {
         bump(m, fighter, V0);
         hd_w8(m, fighter + FT_STATE_TIME, 1);
-        hd_w8(m, fighter + 0x6Cu, 0);
-        hd_w16(m, fighter + 0x6Eu, 0);
+        hd_w8(m, fighter + FT_SOUNDS_DONE, 0);
+        hd_w16(m, fighter + FT_OBJECTS_DONE, 0);
     } else if (time == 1 && fighter == PLAYER_2) { /* face à face, à $1C pixels du milieu */
         uint16_t x1 = hd_r16(m, PLAYER_1 + FT_X_INT), x2 = hd_r16(m, PLAYER_2 + FT_X_INT);
         uint16_t middle = (uint16_t)(x1 + x2) >> 1, right = x1 >= x2 ? PLAYER_1 : PLAYER_2;
@@ -607,7 +607,7 @@ void state_clash(hd_machine *m, uint16_t fighter)
         hd_w8(m, beam_of(fighter), 0);
     if (v(m, fighter, V0) < 4) {
         clash_watch_buttons(m, fighter);
-        if (fighter != PLAYER_2 || v(m, fighter, V0) < 2 || (hd_r8(m, 0x62) & 7))
+        if (fighter != PLAYER_2 || v(m, fighter, V0) < 2 || (hd_r8(m, G_RANDOM) & 7))
             return;
         for (uint32_t each = PLAYER_1; each <= PLAYER_2; each += 0x100) {
             hd_w8(m, each + FT_STATE_TIME, 0x3F);
@@ -674,7 +674,7 @@ void state_round_over(hd_machine *m, uint16_t fighter)
         }
         uint16_t winner = ki2 ? PLAYER_2 : PLAYER_1;
         fighter_set_state(m, winner, hd_r8(m, G_FLIGHT) ? 0x82 : 0x3E);
-        hd_w16(m, winner + 0x70u, 0);
+        hd_w16(m, winner + FT_KO_TIME, 0);
         hd_clear8(m, I_FLAGS, 0x20);
     }
 }

@@ -86,7 +86,7 @@ bool sa1_fighter_shadow(hd_machine *m, uint16_t fighter)
     uint32_t images = 0x090000 | hd_r16(m, 0x09B26E + character);
     hd_sprite shadow = {
         .image = hd_r24(m, images + size * 3),
-        .flags = (uint8_t)(hd_r8(m, fighter + 0x15u) | priority(m)),
+        .flags = (uint8_t)(hd_r8(m, fighter + FT_SPRITE_PALETTE) | priority(m)),
         .tiles = fighter == PLAYER_1 ? 0x080 : 0x180,
         .x = hd_r16(m, fighter + FT_SCREEN_X + 1u),
         .y = (uint16_t)(0xC8 - camera)
@@ -104,7 +104,7 @@ void sa1_fighter_draw(hd_machine *m, uint16_t fighter)
     int offset = hd_r16(m, fighter + FT_DRAW_X), x = hd_r16(m, fighter + FT_SCREEN_X + 1u);
     hd_sprite sprite = {
         .image = hd_r24(m, hd_r24(m, fighter + FT_ANIMATIONS) + (uint16_t)(image * 3)),
-        .flags = (uint8_t)((hd_r8(m, fighter + FT_FACING) ^ hd_r8(m, fighter + FT_DRAW_FLIP)) | hd_r8(m, fighter + 0x15u) | priority(m)),
+        .flags = (uint8_t)((hd_r8(m, fighter + FT_FACING) ^ hd_r8(m, fighter + FT_DRAW_FLIP)) | hd_r8(m, fighter + FT_SPRITE_PALETTE) | priority(m)),
         .tiles = fighter == PLAYER_1 ? 0 : 0x100,
         .x = (uint16_t)(x + offset),
         .y = (uint16_t)(hd_r16(m, fighter + FT_SCREEN_Y + 1u) + hd_r16(m, fighter + FT_DRAW_Y))

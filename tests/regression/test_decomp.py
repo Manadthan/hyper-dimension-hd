@@ -41,9 +41,9 @@ def test_knockouts_are_covered(results):
 
 
 def test_registry_is_documented():
-    """Chaque routine du registre a un nom unique par processeur, et un commentaire du code C donne son adresse."""
+    """Chaque adresse n'est inscrite qu'une fois, et un commentaire du code C la donne. Un nom répété est une copie dans l'original."""
     rows = decomp.registry()
-    assert len({(r.cpu, r.address) for r in rows}) == len({(r.cpu, r.name) for r in rows}) == len(rows)
+    assert len({(r.cpu, r.address) for r in rows}) == len(rows)
     where = decomp.described(decomp.sources())
     assert not [r.name for r in rows if decomp._address(r.address) not in where]
 
@@ -57,6 +57,6 @@ def test_table_is_current():
 
 def test_reconstructed_code_depends_on_nothing_else():
     """decomp/ n'inclut ni les outils, ni le moteur, ni la couche Android."""
-    own = {p.name for p in (decomp.REPO / "decomp").glob("*/*.h")}
+    own = {p.name for p in (decomp.REPO / "decomp").rglob("*.h")}
     for path, text in decomp.sources().items():
         assert set(re.findall(r'#include "([^"]+)"', text)) <= own, path

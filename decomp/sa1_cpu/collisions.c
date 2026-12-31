@@ -334,10 +334,10 @@ bool sa1_fighter_protected(hd_machine *m, uint16_t fighter)
     if (state >= 0x90 && state < 0xFA && !hd_r8(m, fighter + FT_STATE_TIME))
         return true;
     if (state != 0x1E) {
-        if (!hd_r8(m, fighter + 0x7Au))
+        if (!hd_r8(m, fighter + FT_WAKE_TIME))
             return false;
-        hd_add8(m, fighter + 0x7Au, -1);
-        if (!hd_r8(m, fighter + 0x7Au))
+        hd_add8(m, fighter + FT_WAKE_TIME, -1);
+        if (!hd_r8(m, fighter + FT_WAKE_TIME))
             return true;
     }
     return hd_r8(m, fighter + FT_PHASE) >= 2 || hd_r16(m, fighter + FT_Y_INT) >= 0xB8;
@@ -471,8 +471,8 @@ static void clash_state(hd_machine *m, uint16_t fighter, uint8_t state)
 {
     sa1_fighter_set_state(m, fighter, state);
     fighter_stop(m, fighter);
-    hd_w16(m, fighter + 0xF0u, 0);
-    hd_w16(m, fighter + 0xF2u, 0);
+    hd_w16(m, fighter + FT_WORK_0, 0);
+    hd_w16(m, fighter + FT_WORK_2, 0);
 }
 
 /* $2A:86A0 — SA-1. Attaques, table $2A:86D1 par personnage, que la parade ci-dessous n'arrête pas. */

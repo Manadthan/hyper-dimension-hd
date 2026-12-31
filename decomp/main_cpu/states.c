@@ -1,4 +1,5 @@
 #include "states.h"
+#include "characters.h"
 #include "commands.h"
 #include "damage.h"
 #include "fighter.h"
@@ -67,7 +68,7 @@ void state_jumping(hd_machine *m, uint16_t fighter)
     if (!hd_r8(m, fighter + FT_PHASE)) {
         if (hd_r8(m, fighter + FT_STATE_TIME) == 2) {
             hd_w16(m, fighter + FT_SPEED_Y, hd_r16(m, fighter + 0x84u));
-            hd_w16(m, fighter + FT_SPEED_X, hd_r16(m, fighter + 0xF0u));
+            hd_w16(m, fighter + FT_SPEED_X, hd_r16(m, fighter + FT_WORK_0));
         }
         command_match(m, fighter);
         return;
@@ -122,6 +123,9 @@ static state_function *reconstructed(uint32_t address)
         { 0x0FB21E, state_reload }, { 0x0FB263, state_round_over }, { 0x0FB31B, state_victory },
         { 0x10AEB6, state_knocked_back_6 }, { 0x10AF8E, state_knocked_down_6 }, { 0x20BABA, state_ending_jump },
         { 0x20BDF8, state_ending }, { 0x20BE04, state_ending },
+#define CHARACTER_STATE(address, function) { address, function },
+        HD_CHARACTER_STATES(CHARACTER_STATE)
+#undef CHARACTER_STATE
     };
     for (unsigned i = 0; i < sizeof STATES / sizeof *STATES; i++) {
         if (STATES[i].address == address)
@@ -131,8 +135,9 @@ static state_function *reconstructed(uint32_t address)
 }
 
 /* $0F:8004 — S-CPU. Suites d'un coup, compteurs, puis routine de l'état. En démonstration, l'ordinateur tient les deux
- * combattants. `left_in_y` est ce que la lecture de l'animation a laissé dans Y : l'état $53 et l'état $D3 du personnage 5
- * ($20:E56F) s'en servent comme de l'adresse de l'adversaire. L'original modifie ainsi des octets quelconques. */
+ * combattants. `left_in_y` est ce que la lecture de l'animation a laissé dans Y : l'état $53, et les états $BA et $D3 du
+ * personnage 5 ($20:E4EB et $20:E56F), s'en servent comme de l'adresse de l'adversaire. L'original modifie ainsi des octets
+ * quelconques. */
 void fighter_run_state(hd_machine *m, uint16_t fighter, uint16_t left_in_y)
 {
     if (hd_r8(m, G_DEMO))
@@ -141,10 +146,10 @@ void fighter_run_state(hd_machine *m, uint16_t fighter, uint16_t left_in_y)
     fighter_hit_result(m, fighter);
     stun_gauge_recover(m, fighter);
     fighter_palette_cycle(m, fighter);
-    if (hd_r8(m, fighter + 0x32u))
-        hd_add8(m, fighter + 0x32u, -1);
-    if (hd_r16(m, fighter + 0x35u))
-        hd_add16(m, fighter + 0x35u, -1);
+    if (hd_r8(m, fighter + FT_NO_THROW_TIME))
+        hd_add8(m, fighter + FT_NO_THROW_TIME, -1);
+    if (hd_r16(m, fighter + FT_COMMAND_DELAY))
+        hd_add16(m, fighter + FT_COMMAND_DELAY, -1);
     uint32_t states = 0x0F0000 | hd_r16(m, 0x0F8061 + hd_r8(m, fighter) * 2u);
     uint32_t address = hd_r24(m, states + hd_r8(m, fighter + FT_STATE) * 3u);
     state_function *run = reconstructed(address);
@@ -154,6 +159,14 @@ void fighter_run_state(hd_machine *m, uint16_t fighter, uint16_t left_in_y)
     }
     if (address == 0x0FA5A8) {
         state_carried(m, fighter, left_in_y);
+        return;
+    }
+    if (address == 0x20E4EB) {
+        piccolo_state_ba(m, fighter, left_in_y);
+        return;
+    }
+    if (address == 0x20E56F) {
+        piccolo_state_d3(m, fighter, left_in_y);
         return;
     }
     hd_call call = { .x = fighter, .y = left_in_y, .status = true };

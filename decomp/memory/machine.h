@@ -51,6 +51,9 @@ int hd_rs16(const hd_machine *m, uint32_t address); /* mot signé */
 void hd_w8(hd_machine *m, uint32_t address, int value); /* seuls les 8 ou 16 bits bas sont écrits */
 void hd_w16(hd_machine *m, uint32_t address, int value);
 
+/* Écart entre deux positions : |a − b| sur 16 bits signés. */
+uint16_t hd_distance(uint16_t a, uint16_t b);
+
 /* Modifie en place, comme INC, DEC, TSB et TRB. */
 void hd_add8(hd_machine *m, uint32_t address, int delta);
 void hd_add16(hd_machine *m, uint32_t address, int delta);

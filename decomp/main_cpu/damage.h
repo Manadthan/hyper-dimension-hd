@@ -8,7 +8,7 @@
 typedef struct {
     uint16_t damage, state;     /* état pris par la victime */
     uint16_t facing;            /* bit 6 : elle part vers la gauche */
-    uint16_t speed_x, speed_y;
+    int speed_x, speed_y;       /* 16 bits bas */
     uint16_t stun;
 } hd_scripted_hit;
 

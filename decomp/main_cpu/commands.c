@@ -238,9 +238,9 @@ static bool command_cooling(hd_machine *m, uint16_t fighter)
 {
     if (hd_r8(m, fighter) != 6 || hd_r8(m, fighter + FT_COMMAND) != 0x0E)
         return false;
-    if (hd_r16(m, fighter + 0x35u))
+    if (hd_r16(m, fighter + FT_COMMAND_DELAY))
         return true;
-    hd_w16(m, fighter + 0x35u, 0x1E0);
+    hd_w16(m, fighter + FT_COMMAND_DELAY, 0x1E0);
     return false;
 }
 
@@ -270,8 +270,8 @@ static void opponent_caught(hd_machine *m, uint16_t other, uint8_t state)
 static void command_start(hd_machine *m, uint16_t fighter, uint32_t entry)
 {
     fighter_set_state(m, fighter, command_state(m, fighter, hd_r8(m, entry + 5)));
-    hd_w16(m, fighter + 0x80u, hd_r16(m, fighter + FT_SPEED_X));
-    hd_w16(m, fighter + 0x82u, hd_r16(m, fighter + FT_SPEED_Y));
+    hd_w16(m, fighter + FT_COMMAND_SPEED_X, hd_r16(m, fighter + FT_SPEED_X));
+    hd_w16(m, fighter + FT_COMMAND_SPEED_Y, hd_r16(m, fighter + FT_SPEED_Y));
     if (hd_r16(m, fighter + FT_STATE) != 0x09A9)
         fighter_attack_start(m, fighter);
     fighter_stop(m, fighter);
@@ -287,7 +287,7 @@ static void command_start(hd_machine *m, uint16_t fighter, uint32_t entry)
         opponent_caught(m, fighter_opponent(fighter), (uint8_t)caught);
     }
     if (hd_r8(m, fighter) != 6 || hd_r8(m, fighter + FT_COMMAND) != 0x0C)
-        hd_w8(m, fighter + 0x95u, 2);
+        hd_w8(m, fighter + FT_LATE_COMMAND, 2);
 }
 
 /* $0D:EDF8 — S-CPU. Cherche, de la dernière à la première, une manipulation possible et terminée dans les 5 dernières
@@ -339,7 +339,7 @@ bool command_follow_up(hd_machine *m, uint16_t fighter)
         fighter_set_state(m, fighter, hd_r8(m, entry + 5));
         fighter_stop(m, fighter);
         fighter_attack_start(m, fighter);
-        hd_w16(m, fighter + 0x94u, 0);
+        hd_w16(m, fighter + FT_LATE_CHARGE, 0);
         int caught = hd_r8(m, entry + 6);
         if (caught)
             opponent_caught(m, fighter_opponent(fighter), (uint8_t)caught);
@@ -387,7 +387,7 @@ bool fighter_try_charge(hd_machine *m, uint16_t fighter)
     fighter_set_state(m, fighter, flight ? 0x71 : 0x0C);
     hd_w16(m, fighter + FT_SPEED_X, 0);
     hd_w16(m, fighter + FT_SPEED_Y, 0);
-    hd_w8(m, fighter + 0xF0u, 0);
+    hd_w8(m, fighter + FT_WORK_0, 0);
     return true;
 }
 
@@ -400,7 +400,7 @@ static bool attack_start(hd_machine *m, uint16_t fighter, int state, bool stop)
     }
     fighter_set_state(m, fighter, (uint8_t)state);
     fighter_attack_start(m, fighter);
-    hd_w16(m, fighter + 0x94u, 0x0202);
+    hd_w16(m, fighter + FT_LATE_CHARGE, 0x0202);
     return true;
 }
 
@@ -421,7 +421,7 @@ bool fighter_try_attack(hd_machine *m, uint16_t fighter)
     if (flight)
         return attack_start(m, fighter, ((pad & 15) == (second ? 4 : 8) ? 0xC2 : 0xC0) + second, true);
     if (!ground) {
-        if (hd_r8(m, fighter + 0x31u))
+        if (hd_r8(m, fighter + FT_JUMP_ATTACKS))
             return false;                          /* une seule attaque par saut */
         return attack_start(m, fighter, (hd_r8(m, fighter + FT_SPEED_X + 1u) ? 0x98 : 0x96) + second, false);
     }
@@ -435,9 +435,9 @@ bool fighter_try_attack(hd_machine *m, uint16_t fighter)
 /* $0D:DCC2 — S-CPU. Pendant 2 trames après un coup simple, le second bouton transforme encore l'attaque en charge. */
 void fighter_late_charge(hd_machine *m, uint16_t fighter)
 {
-    if (!hd_r8(m, fighter + 0x94u))
+    if (!hd_r8(m, fighter + FT_LATE_CHARGE))
         return;
-    hd_add8(m, fighter + 0x94u, -1);
+    hd_add8(m, fighter + FT_LATE_CHARGE, -1);
     if (hd_r8(m, G_FLIGHT) || hd_rs16(m, fighter + FT_Y_INT) >= 0xC8)
         fighter_try_charge(m, fighter);
 }
@@ -445,9 +445,9 @@ void fighter_late_charge(hd_machine *m, uint16_t fighter)
 /* $0D:DCDF — S-CPU. De même pour une prise. */
 void fighter_late_command(hd_machine *m, uint16_t fighter)
 {
-    if (!hd_r8(m, fighter + 0x95u))
+    if (!hd_r8(m, fighter + FT_LATE_COMMAND))
         return;
-    hd_add8(m, fighter + 0x95u, -1);
+    hd_add8(m, fighter + FT_LATE_COMMAND, -1);
     if (hd_r8(m, fighter + FT_STATE) >= 0x90 && hd_r16(m, fighter + FT_STATE_TIME) < 2)
         command_follow_up(m, fighter);
 }
@@ -478,7 +478,7 @@ static void freeze_attack(hd_machine *m, uint16_t fighter, int mask)
     if (s == 0xFF || pressed_lately(m, fighter, mask))
         return;
     if (fighter_try_attack(m, fighter))
-        hd_w16(m, fighter + 0x94u, 0);
+        hd_w16(m, fighter + FT_LATE_CHARGE, 0);
 }
 
 /* $0D:DD39 — S-CPU. Pendant l'arrêt sur image : riposte après une garde, attaque à deux boutons ou enchaînement. Quand le

@@ -240,8 +240,8 @@ static void hit_apply(hd_machine *m, uint16_t victim, uint32_t data)
         hd_w16(m, victim + FT_STUN, 0x20);
     }
     if (hd_r8(m, victim + FT_STATE) == 0x1E) {     /* déjà projeté en l'air : trois coups au plus */
-        hd_add16(m, victim + 0x7Bu, 1);
-        if (hd_r8(m, victim + 0x7Bu) < 3)
+        hd_add16(m, victim + FT_JUGGLES, 1);
+        if (hd_r8(m, victim + FT_JUGGLES) < 3)
             react_juggled(m, victim);
         else
             react(m, victim, 4, 0x1B);
@@ -313,10 +313,10 @@ static void fall_defeated(hd_machine *m, uint16_t victim)
     bool flight = hd_r8(m, G_FLIGHT);
     if (flight) {
         int recoil = hd_r16(m, victim + FT_RECOIL_Y);
-        hd_w16(m, victim + 0xF0u, recoil ? recoil : 0xFFFF);
+        hd_w16(m, victim + FT_WORK_0, recoil ? recoil : 0xFFFF);
         hd_w16(m, victim + FT_RECOIL_Y, 0);
-        hd_w16(m, victim + 0xF2u, 0);
-        hd_w16(m, victim + 0xF3u, 0);
+        hd_w16(m, victim + FT_WORK_2, 0);
+        hd_w16(m, victim + FT_WORK_3, 0);
     }
     fighter_set_state(m, victim, flight ? 0x7E : 0x1C);
     hd_add8(m, victim + FT_STATE_TIME, 1);
@@ -332,7 +332,7 @@ void fighter_hit_result(hd_machine *m, uint16_t victim)
     hd_w8(m, I_FREEZE, 0x88);
     hd_w8(m, I_FREEZE_TIME, 5);
     if (hd_r8(m, victim + FT_STATE) == 0xFE) {
-        hd_w16(m, victim + 0xF0u, 0x1770);
+        hd_w16(m, victim + FT_WORK_0, 0x1770);
         fighter_set_state(m, victim, 0x40);
         fighter_sound(m, victim, 0x0A);
         fighter_sound(m, victim, 0x30);
@@ -384,7 +384,7 @@ void fighter_guard_result(hd_machine *m, uint16_t victim)
         return;
     }
     fighter_set_reaction(m, victim, hd_r16(m, data) & 0x2088 ? 0x0D : 0x0E);
-    hd_w16(m, victim + 0xF0u, hd_r16(m, victim + FT_RECOIL_X_TIME));
+    hd_w16(m, victim + FT_WORK_0, hd_r16(m, victim + FT_RECOIL_X_TIME));
     int state = 0x0E;
     if (hd_r16(m, G_FLIGHT))
         state = 0x73;
@@ -408,10 +408,10 @@ uint16_t fighter_scripted_damage(hd_machine *m, uint16_t attacker, const hd_scri
     if (ki <= 0) {
         if (flight) {
             int recoil = hd_r16(m, victim + FT_RECOIL_Y);
-            hd_w16(m, victim + 0xF0u, recoil ? recoil : 0xFFFF);
+            hd_w16(m, victim + FT_WORK_0, recoil ? recoil : 0xFFFF);
             hd_w16(m, victim + FT_RECOIL_Y, 0);
-            hd_w16(m, victim + 0xF2u, 0);
-            hd_w16(m, victim + 0xF3u, 0);
+            hd_w16(m, victim + FT_WORK_2, 0);
+            hd_w16(m, victim + FT_WORK_3, 0);
         }
         fighter_set_state(m, victim, flight ? 0x7E : 0x1C);
         fighter_knocked_out(m, victim);

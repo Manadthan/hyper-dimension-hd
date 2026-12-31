@@ -82,3 +82,9 @@ void hd_clear8(hd_machine *m, uint32_t address, int bits)
 {
     hd_w8(m, address, hd_r8(m, address) & ~bits);
 }
+
+uint16_t hd_distance(uint16_t a, uint16_t b)
+{
+    uint16_t gap = (uint16_t)(a - b);
+    return gap & 0x8000 ? (uint16_t)(b - a) : gap;
+}

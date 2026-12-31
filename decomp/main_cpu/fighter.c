@@ -67,14 +67,14 @@ void fighter_set_state_in(hd_machine *m, uint16_t fighter, uint8_t state, uint8_
     hd_add8(m, fighter + FT_STATE_COUNT, 1);
     hd_w8(m, fighter + FT_STATE, state);
     if (state != 0x1E && state != 0x30)
-        hd_w8(m, fighter + 0x7Bu, 0);
+        hd_w8(m, fighter + FT_JUGGLES, 0);
     hd_w8(m, fighter + FT_HOVER_TIME, 0);
     hd_w8(m, fighter + FT_FLAGS_26, (hd_r8(m, fighter + FT_FLAGS_26) & ~0x22) | 4);
     hd_clear8(m, fighter + FT_FLAGS_27, 0x21);
     hd_clear8(m, fighter + FT_FLAGS_28, 0x18);
-    hd_w16(m, fighter + 0x94u, 0);
-    hd_w16(m, fighter + 0x6Cu, 0);                 /* effets et sons déjà joués par l'animation */
-    hd_w16(m, fighter + 0x6Eu, 0);
+    hd_w16(m, fighter + FT_LATE_CHARGE, 0);
+    hd_w16(m, fighter + FT_SOUNDS_DONE, 0);                 /* effets et sons déjà joués par l'animation */
+    hd_w16(m, fighter + FT_OBJECTS_DONE, 0);
     clear_hit_flag(m, fighter, flight);
     hd_clear8(m, fighter + FT_FLAGS_25, 0x80);
     hd_w16(m, fighter + FT_IMAGE_SHOWN, 0xFFFF);

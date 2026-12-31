@@ -40,8 +40,9 @@ TRACED = {
 PAIRS = ((0, 1, 0), (2, 3, 1), (4, 5, 2), (6, 7, 0), (8, 9, 1))
 STARTS = {f"sol_{a}_{b}": (versus, a, b, s, (2700,)) for a, b, s in PAIRS}
 STARTS |= {f"vol_{a}_{b}": (flight, a, b, s, (3000, 3300, 3600, 3900)) for a, b, s in PAIRS}
-# Suffixe : (joueurs confiés à l'ordinateur, ki de départ imposé, trames).
-PLAYS = {"manettes": ((), None, 2500), "ordinateur": ((0x3100, 0x3200), None, 2500), "ko": ((0x3200,), 25, 900)}
+# Suffixe : (joueurs confiés à l'ordinateur, ki de départ imposé, trames, genre de manettes).
+PLAYS = {"manettes": ((), None, 2500), "ordinateur": ((0x3100, 0x3200), None, 2500),
+         "ko": ((0x3200,), 25, 900)}
 
 
 class CheckError(Exception):
@@ -278,7 +279,7 @@ def _address(a: int) -> str:
 
 
 def sources() -> dict[str, str]:
-    return {str(p.relative_to(REPO)): p.read_text(encoding="utf-8") for p in sorted((REPO / "decomp").glob("*/*.c"))}
+    return {str(p.relative_to(REPO)): p.read_text(encoding="utf-8") for p in sorted((REPO / "decomp").rglob("*.c"))}
 
 
 def described(files: dict[str, str]) -> dict[str, str]:

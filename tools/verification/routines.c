@@ -5,6 +5,7 @@
 #include "animation.h"
 #include "camera.h"
 #include "collisions.h"
+#include "characters.h"
 #include "commands.h"
 #include "compression.h"
 #include "console.h"
@@ -23,6 +24,7 @@
 #include "sound.h"
 #include "sprites.h"
 #include "states.h"
+#include "techniques.h"
 #include "walk.h"
 
 #define ADAPT(name) static void run_##name(hd_machine *m, hd_regs *r)
@@ -331,6 +333,59 @@ ON_X(fighter_charge_palette)
 ON_X(state_rest_crouched)
 ON_X(ko_fade)
 ON_X(fighter_extra_restore)
+/* Outils des techniques */
+static void find(hd_regs *r, uint16_t slot)
+{
+    carry(r, slot != 0);
+    r->y = slot ? slot : (uint16_t)(0x33A0 + ((r->x & 0x200) >> 5));
+}
+ON_X(fighter_hit_palette_end)
+ADAPT(fighter_hit_palette_end_on_y) { fighter_hit_palette_end(m, r->y); }
+ON_X(fighter_ignore_hit)
+ON_X(fighter_technique_palette)
+ON_X(fighter_technique_graphics)
+ADAPT(fighter_body_palette_load) { fighter_body_palette_load(m, r->x, r->a); }
+ON_X(fighter_jump_attack_count)
+ON_X(fighter_leap_to_opponent)
+ADAPT(fighter_hold_opponent) { fighter_hold_opponent(m, r->x, hd_r24(m, 0x00)); }
+ADAPT(fighter_carry_opponent) { fighter_carry_opponent(m, r->x, hd_r24(m, 0x00)); }
+ADAPT(fighter_pose_opponent) { fighter_pose_opponent(m, r->x, hd_r24(m, 0x00)); }
+ADAPT(fighter_pose_opponent_first) { fighter_pose_opponent_first(m, r->x, hd_r24(m, 0x00)); }
+ADAPT(object_of_kind)
+{
+    find(r, object_of_kind(m, r->x, r->y & 0xFF0F));
+    r->p ^= F_C;
+}
+ADAPT(object_1506) { find(r, object_of_kind(m, r->x, 0x1506)); }
+ADAPT(object_0403) { find(r, object_of_kind(m, r->x, 0x0403)); }
+ADAPT(object_0C05) { find(r, object_of_kind(m, r->x, 0x0C05)); }
+ADAPT(object_0F08_to_1108) { find(r, object_of_kinds(m, r->x, 0x0F08, 0x1108)); }
+ADAPT(object_1208_to_1308) { find(r, object_of_kinds(m, r->x, 0x1208, 0x1308)); }
+ADAPT(object_0204) { r->y = object_of_kind_or_end(m, r->x, 0x0204); }
+ADAPT(object_0404) { r->y = object_of_kind_or_end(m, r->x, 0x0404); }
+ADAPT(object_shield)
+{
+    uint16_t slot = object_shield(m, r->x);
+    carry(r, !slot);
+    r->y = slot ? slot : (uint16_t)(0x3340 + ((r->x & 0x200) >> 5));
+}
+ADAPT(beam_place)
+{
+    beam_place(m, r->x, r->y);
+    r->y = (uint16_t)beam_of(r->x);
+}
+ADAPT(beam_widen) { beam_widen(m, r->x, r->a); }
+ADAPT(beam_grow) { carry(r, beam_grow(m, r->x)); }
+ADAPT(beam_shrink) { carry(r, beam_shrink(m, r->x)); }
+ADAPT(beam_narrow) { carry(r, beam_narrow(m, r->x)); }
+ON_X(screen_beam_start)
+ADAPT(screen_beam_grow) { carry(r, screen_beam_grow(m, r->x)); }
+ON_X(screen_sparks)
+
+ADAPT(piccolo_state_ba) { piccolo_state_ba(m, r->x, r->y); }
+ADAPT(piccolo_state_d3) { piccolo_state_d3(m, r->x, r->y); }
+#define CHARACTER_ADAPT(at, function) static void run_##at(hd_machine *m, hd_regs *r) { function(m, r->x); }
+HD_CHARACTER_STATES(CHARACTER_ADAPT)
 ADAPT(state_carried) { state_carried(m, r->x, r->y); }
 ADAPT(object_spawn_on_screen) { (void)r; object_spawn_on_screen(m, (uint8_t)r->a); }
 ADAPT(fighter_extra_graphics_load) { fighter_extra_graphics_load(m, r->x, r->a, r->y); }
@@ -503,30 +558,62 @@ static bool domain_state(const hd_machine *m, const hd_regs *r)
     return domain_commands(m, r) && domain_animation(m, r);
 }
 static bool domain_flash(const hd_machine *m, const hd_regs *r) { (void)m; return (r->x == PLAYER_1 || r->x == PLAYER_2) && r->y <= 0x180; }
-/* Tables de routines indexées par un octet du combattant, propres à un état : au-delà, l'original saute n'importe où. */
+/* Tables de routines indexées par un octet du combattant, propres à un état : au-delà, l'original saute n'importe où. Sans place
+ * libre, $10:D5BB revient en laissant un mot sur la pile. */
 static bool domain_steps(const hd_machine *m, const hd_regs *r)
 {
     static const struct { uint32_t address; uint8_t at, count; } STEPS[] = {
-        { 0x0FA190, FT_PHASE, 3 }, { 0x10AEB6, FT_PHASE, 5 }, { 0x0FA203, FT_PHASE, 5 }, { 0x0FA217, FT_PHASE, 5 },
-        { 0x0FA297, FT_PHASE, 8 }, { 0x10AF8E, FT_PHASE, 9 }, { 0x0FA67F, 0xF0, 9 }, { 0x0FAA84, 0xF0, 4 }, { 0x0FAB60, 0xF0, 4 },
+        { 0x0FA190, FT_PHASE, 3 }, { 0x0FA203, FT_PHASE, 5 }, { 0x0FA217, FT_PHASE, 5 }, { 0x0FA297, FT_PHASE, 8 },
+        { 0x0FA67F, FT_WORK_0, 9 }, { 0x0FAA84, FT_WORK_0, 4 }, { 0x0FAB60, FT_WORK_0, 4 }, { 0x0FE913, FT_PHASE, 4 },
+        { 0x0FE965, FT_PHASE, 6 }, { 0x0FE9E7, FT_PHASE, 9 }, { 0x0FEBFC, FT_PHASE, 7 }, { 0x0FEE42, FT_PHASE, 6 },
+        { 0x0FEEBB, FT_PHASE, 6 }, { 0x0FEF88, FT_WORK_0, 11 }, { 0x0FF336, FT_PHASE, 9 }, { 0x0FF3E8, FT_PHASE, 7 },
+        { 0x0FF4DF, FT_PHASE, 12 }, { 0x0FF6D0, FT_PHASE, 8 }, { 0x10AEB6, FT_PHASE, 5 }, { 0x10AF0A, FT_PHASE, 7 },
+        { 0x10AF8E, FT_PHASE, 9 }, { 0x10B06C, FT_PHASE, 19 }, { 0x10B10A, FT_PHASE, 6 }, { 0x10B15A, FT_PHASE, 9 },
+        { 0x10B1B0, FT_PHASE, 7 }, { 0x10B4A3, FT_PHASE, 5 }, { 0x10B51B, FT_PHASE, 8 }, { 0x10B599, FT_PHASE, 7 },
+        { 0x10B61D, FT_PHASE, 11 }, { 0x10BA2B, FT_PHASE, 3 }, { 0x10BB55, FT_PHASE, 14 }, { 0x10BDC4, FT_PHASE, 7 },
+        { 0x10BFBA, FT_PHASE, 3 }, { 0x10C4E5, FT_PHASE, 8 }, { 0x10CB1A, FT_WORK_0, 11 }, { 0x10D46C, FT_PHASE, 4 },
+        { 0x10D5B7, FT_PHASE, 4 }, { 0x10D5BB, FT_PHASE, 4 }, { 0x10D8EB, FT_PHASE, 25 }, { 0x10D9A1, FT_PHASE, 9 },
+        { 0x10DA49, FT_WORK_0, 4 }, { 0x2083BB, FT_PHASE, 7 }, { 0x2092DF, FT_PHASE, 9 }, { 0x2095B1, FT_PHASE, 6 },
+        { 0x20967F, FT_PHASE, 5 }, { 0x209739, FT_PHASE, 8 }, { 0x209D29, FT_PHASE, 38 }, { 0x209DB6, FT_PHASE, 45 },
+        { 0x20A200, FT_PHASE, 6 }, { 0x20A3F4, FT_PHASE, 7 }, { 0x20A4E3, FT_PHASE, 13 }, { 0x20A8D9, FT_PHASE, 5 },
+        { 0x20B9AE, FT_PHASE, 7 }, { 0x20BA00, FT_PHASE, 7 }, { 0x20BA6A, FT_PHASE, 6 }, { 0x20BB09, FT_PHASE, 6 },
+        { 0x20BC5E, FT_PHASE, 5 }, { 0x20C155, FT_PHASE, 9 }, { 0x20C6E0, FT_PHASE, 3 }, { 0x20C758, FT_PHASE, 11 },
+        { 0x208A29, FT_WORK_0, 5 }, { 0x208A29, FT_WORK_1, 7 },
+        { 0x20B38C, FT_WORK_1, 5 }, { 0x20B38C, FT_WORK_7, 3 }, { 0x20D28E, FT_WORK_0, 20 }, { 0x20DC1B, FT_PHASE, 7 }, { 0x20DCEC, FT_WORK_0, 17 },
     };
     uint32_t states = 0x0F0000 | hd_r16(m, 0x0F8061 + hd_r8(m, r->x) * 2u);
     uint32_t address = hd_r24(m, states + hd_r8(m, r->x + FT_STATE + 0u) * 3u);
     for (unsigned i = 0; i < sizeof STEPS / sizeof *STEPS; i++) {
-        if (STEPS[i].address == address)
-            return hd_r8(m, r->x + STEPS[i].at + 0u) < STEPS[i].count;
+        if (STEPS[i].address == address && hd_r8(m, r->x + STEPS[i].at + 0u) >= STEPS[i].count)
+            return false;
     }
-    return true;
+    return (address != 0x10D5B7 && address != 0x10D5BB) || object_free_slot(m, r->x);
 }
 static bool domain_resource(const hd_machine *m, const hd_regs *r) { (void)m; return r->a < 4000; }
 static bool domain_palette(const hd_machine *m, const hd_regs *r) { (void)m; return r->a < 400; }
 static bool domain_fighter_palette(const hd_machine *m, const hd_regs *r) { return hd_r16(m, r->x + FT_PALETTE + 0u) < 390; }
 static bool domain_fighter_palette_other(const hd_machine *m, const hd_regs *r) { return hd_r16(m, fighter_opponent(r->x) + FT_PALETTE + 0u) < 390; }
+static bool domain_technique(const hd_machine *m, const hd_regs *r)
+{
+    return (r->x == PLAYER_1 || r->x == PLAYER_2) && !hd_r8(m, PLAYER_1 + FT_PALETTE + 1) && !hd_r8(m, PLAYER_2 + FT_PALETTE + 1);
+}
+/* $00-$02 mène à une table de prise : une adresse de la ROM par personnage. */
+static bool domain_hold(const hd_machine *m, const hd_regs *r)
+{
+    uint32_t table = hd_r24(m, 0x00);
+    if (r->x != PLAYER_1 && r->x != PLAYER_2)
+        return false;
+    uint32_t list = hd_r16(m, table + hd_r8(m, fighter_opponent(r->x)) * 2u);
+    return rom_address(table) && (table & 0xFFFF) < 0xFF00 && list >= 0x8000 && list < 0xFC00;
+}
+/* Octet +$41, nul en jeu, qui change le chemin de $20:A6F2. */
+static bool domain_state_byte(const hd_machine *m, const hd_regs *r) { return domain_hold(m, r) && !(hd_r8(m, r->y + FT_STATE + 1u) & 0x80); }
 /* La phase indexe parfois une table propre à l'état ; aucune animation n'en compte autant. */
 static bool domain_run_state(const hd_machine *m, const hd_regs *r)
 {
     bool hit = hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 8, guard = hd_r8(m, r->x + FT_FLAGS_26 + 0u) & 1;
-    return domain_state(m, r) && (!(hit || guard) || domain_hit(m, r)) && hd_r16(m, r->x + FT_PHASE + 0u) < 0x40 && domain_steps(m, r);
+    return domain_state(m, r) && (!(hit || guard) || domain_hit(m, r)) && hd_r16(m, r->x + FT_PHASE + 0u) < 0x40 && domain_steps(m, r) &&
+           !hd_r8(m, PLAYER_1 + FT_PALETTE + 1) && !hd_r8(m, PLAYER_2 + FT_PALETTE + 1) && domain_objects(m, r);
 }
 static bool domain_graphics(const hd_machine *m, const hd_regs *r)
 {
@@ -548,6 +635,7 @@ static bool object_image_exists(const hd_machine *m, uint32_t object)
     uint32_t images = bank | hd_r16(m, numbers + hd_r8(m, object + OB_NUMBER) * 2u);
     return object_exists(m, object) && rom_address(hd_r24(m, images + hd_r8(m, object + OB_IMAGE) * 3u));
 }
+static bool domain_object_box(const hd_machine *m, const hd_regs *r) { return object_image_exists(m, r->x); }
 static bool domain_object_draw(const hd_machine *m, const hd_regs *r)
 {
     return domain_oam(m, r) && (!(hd_r8(m, r->x) & 0x80) || object_image_exists(m, r->x));
@@ -576,11 +664,11 @@ static void any_state(hd_machine *m, hd_regs *r, uint32_t random)
     r->a = (uint16_t)(random >> 8);
 }
 /* Un état commandé par le temps, la phase ou les variables +$F0 à +$F3 : l'arbitre vise les valeurs que son code compare
- * (`cmp #n`), lues dans la ROM à partir de l'adresse de la routine. */
+ * (`cmp #n`, `cpy #n`), lues dans la ROM à partir de l'adresse de la routine. */
 typedef struct {
     uint32_t seed;
     unsigned count;
-    uint8_t values[64];
+    uint16_t values[64];
 } hd_picker;
 
 static uint32_t next(hd_picker *p)
@@ -596,8 +684,11 @@ static int pick(hd_picker *p)
 static void read_compared_values(const hd_machine *m, hd_picker *p, uint32_t address)
 {
     for (uint32_t at = address; p->count < 64 && at < address + 0x180 && (at & 0xFFFF) < 0xFFF0; at++) {
-        if (hd_r8(m, at) == 0xC9)
+        uint8_t code = hd_r8(m, at), high = hd_r8(m, at + 2);
+        if (code == 0xC9)
             p->values[p->count++] = hd_r8(m, at + 1);
+        if ((code == 0xC9 || code == 0xC0) && (high == 1 || high == 2) && p->count < 64)
+            p->values[p->count++] = hd_r16(m, at + 1);
     }
 }
 /* Un personnage, celui qui est là si possible, et un de ses états qui emploie cette routine. */
@@ -610,11 +701,34 @@ static void choose_state(hd_machine *m, hd_picker *p, uint16_t fighter, uint32_t
             uint32_t state = (first + n) & 255;
             if (hd_r24(m, states + state * 3) == address) {
                 hd_w8(m, fighter, (int)character);
+                hd_w16(m, fighter + FT_PALETTE, (int)(0x40 + character * 16 + (hd_r8(m, fighter + FT_PALETTE) & 15u)));
                 hd_w8(m, fighter + (uint32_t)FT_STATE, (int)state);
                 return;
             }
         }
     }
+}
+/* Un des projectiles que les états du personnage recherchent, chez lui ou chez l'adversaire. */
+static void any_projectile(hd_machine *m, hd_picker *p, uint16_t fighter)
+{
+    static const uint16_t KINDS[10][8] = {
+        { 0x130A, 0x140A, 0x150A }, { 0x0B01, 0x0C01, 0x0D01 }, { 0x130A, 0x140A, 0x150A, 0x000A }, { 0x0403 },
+        { 0x130A, 0x140A, 0x150A, 0x0204, 0x0404 }, { 0x0505, 0x0506, 0x0507, 0x0C05 }, { 0x1506, 0x0806, 0x0906 },
+        { 0x130A, 0x140A, 0x150A, 0x0407 }, { 0x0F08, 0x1008, 0x1108, 0x1208, 0x1308 }, { 0x1709, 0x1809, 0x1909, 0x210A },
+    };
+    const uint16_t *kinds = KINDS[hd_r8(m, fighter) % 10];
+    uint32_t count = 0, small = next(p);
+    while (count < 8 && kinds[count])
+        count++;
+    uint16_t kind = kinds[next(p) % count];
+    uint16_t owner = kind == 0x000A ? fighter_opponent(fighter) : fighter, at = (uint16_t)(OBJECTS + ((owner & 0x200) >> 5));
+    if (small & 0x60)
+        at = (uint16_t)(at + (small >> 8) % 5 * 2 * OBJECT_SIZE);
+    hd_w16(m, at, kind | 0x80);
+    hd_w8(m, at + OB_IMAGE, 0);
+    hd_w16(m, at + OB_TIME, (int)(small % 5));
+    hd_w16(m, at + OB_X, hd_r16(m, fighter + FT_X_INT) + (int)(next(p) % 128) - 64);
+    hd_w16(m, at + OB_Y, hd_r16(m, fighter + FT_Y_INT) - (int)(next(p) % 128));
 }
 static void any_running(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -628,7 +742,7 @@ static void any_running(hd_machine *m, hd_regs *r, uint32_t random)
     if (what & 1)
         hd_w16(m, fighter + FT_STATE_TIME, pick(&p));
     if (what & 2)
-        hd_w16(m, fighter + FT_PHASE, (int)(small % 12));
+        hd_w16(m, fighter + FT_PHASE, small & 0x100 ? (pick(&p) & 0x3F) : (int)(small % 12));
     if (what & 4)
         hd_w8(m, fighter + FT_FRAME_TIME, pick(&p));
     if (what & 8)
@@ -656,7 +770,75 @@ static void any_running(hd_machine *m, hd_regs *r, uint32_t random)
         hd_w8(m, other + 0xF0, pick(&p));
     if (what & 0x2000)
         hd_w8(m, fighter + FT_FLAGS_26, (int)(small >> 7));
+    if (what & 0x4000)
+        any_projectile(m, &p, r->x);
+    small = next(&p);
+    if (small & 1)
+        hd_w8(m, fighter + FT_FLAGS_25, (int)(small >> 7));
+    if (small & 2)
+        hd_w8(m, fighter + FT_HELD_RAW, (int)(small >> 7));
+    if (!(small & 12))
+        hd_w16(m, fighter + 0xF7, pick(&p));
+    if (!(small & 0x30))
+        hd_w16(m, other + FT_X_INT, hd_r16(m, fighter + FT_X_INT) + (int)(small >> 7) - 128);
     r->y = (uint16_t)(small & 0x7F);
+}
+/* Un combattant, un projectile qu'il recherche, un rayon, une étape et une table de prise. */
+static void any_technique(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint32_t TABLES[] = { 
+        0x10B327, 0x10B89C, 0x10C3D6, 0x10D3E1, 0x10DB18, 0x2082A5, 0x208AE3, 0x209435, 0x209C4D, 0x20A6CE, 0x20BC0E,
+        0x20CAA2, 0x20CBD5, 0x20D00A, 0x20D357, 0x20DB77, 0x20E0D6, 0x20E101, 0x20E12C, 0x20E1D1, 0x20E1FC,
+        0x20E227, 0xFED3E, 0x208C7E, 0x208C92, 0x20A716, 0x20AA72, 0x20AA86, 0x20CAF9, 0x20CB0D, 0x20E79E,
+        0x20E7B2
+     };
+    hd_picker p = { .seed = random };
+    any_fighter(m, r, random >> 3);
+    r->p |= F_M;
+    if (next(&p) & 1)
+        any_projectile(m, &p, r->x);
+    uint32_t table = TABLES[next(&p) % (sizeof TABLES / sizeof *TABLES)], beam = beam_of(r->x), small = next(&p);
+    hd_w16(m, 0x00, (int)(table & 0xFFFF));
+    hd_w8(m, 0x02, (int)(table >> 16));
+    hd_w16(m, r->x + FT_PHASE + 0u, (int)(small % 12));
+    hd_w16(m, r->x + FT_WORK_2 + 0u, (int)(next(&p) % 40));
+    hd_w16(m, beam + BM_SIZE, (int)(next(&p) & 0xFF));
+    hd_w16(m, I_BEAM_1 + BM_X, hd_r16(m, G_CAMERA_X_INT) + (int)(next(&p) & 0x1F) - 16);
+    if (small & 0x100)
+        hd_w8(m, fighter_opponent(r->x) + FT_STATE + 0u, 0x30);
+    if (small & 0x200)
+        hd_set8(m, r->x + FT_FLAGS_26 + 0u, 0x80);
+    r->a = (uint16_t)(next(&p) & 0x3F);
+}
+static void any_technique_opponent(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_technique(m, r, random);
+    r->y = fighter_opponent(r->x);
+}
+static void any_technique_wide(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_technique_opponent(m, r, random);
+    r->p &= (uint8_t)~F_M;
+}
+static void any_technique_beam(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_technique(m, r, random);
+    r->y = (uint16_t)beam_of(r->x);
+}
+static void any_technique_kind(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_technique(m, r, random);
+    r->y = (uint16_t)(random & 0x100 ? hd_r16(m, OBJECTS + (random >> 9) % 10 * OBJECT_SIZE) : random >> 16);
+}
+static void any_technique_palette(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_technique(m, r, random);
+    r->a = (uint16_t)((random >> 8) % 390);
+}
+static void any_technique_distance(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_technique(m, r, random);
+    r->y = (uint16_t)((random >> 8) % 128 - 32);
 }
 static void any_reaction(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -731,10 +913,17 @@ static void any_sa1_source(hd_machine *m, hd_regs *r, uint32_t random)
 #define ROUTINE(processor, at, function, ...) \
     { .cpu = processor, .address = at, .name = #function, .run = run_##function, __VA_ARGS__ } /* suit : outputs */
 #define MAIN(...) ROUTINE(CPU_MAIN, __VA_ARGS__)
+/* Copie d'une routine dans l'original, ou variante dont une donnée est fixée : même fonction C, autre adaptateur. */
+#define COPY(at, function, adapter, ...) { .cpu = CPU_MAIN, .address = at, .name = #function, .run = run_##adapter, __VA_ARGS__ }
+#define TECHNIQUE .arguments = any_technique
 #define SA1(...) ROUTINE(CPU_SA1, __VA_ARGS__)
 #define SCRATCH(...) .scratch = { __VA_ARGS__ }
 #define STATE_SCRATCH SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH)
 #define STATE(at, function) MAIN(at, function, "Y", STATE_SCRATCH, .exit = EXIT_PLP, .wide = 1, .domain = domain_run_state, .arguments = any_running)
+/* États des personnages : une ligne par adresse de HD_CHARACTER_STATES. */
+#define CHARACTER_STATE(at, function) \
+    { .address = at, .name = #function, .run = run_##at, .cpu = CPU_MAIN, .outputs = "Y", STATE_SCRATCH, .exit = EXIT_PLP, .wide = 1, \
+      .domain = domain_run_state, .arguments = any_running },
 #define LZSS_SCRATCH { 0xBD, 0xC4 }
 #define SA1_DONE 0x80BA            /* fin commune des commandes du SA-1 */
 
@@ -910,6 +1099,51 @@ const hd_routine HD_ROUTINES[] = {
     STATE(0x0FB31B, state_victory),
     STATE(0x20BABA, state_ending_jump),
     STATE(0x0FA5A8, state_carried),
+    MAIN(0x10C0CA, fighter_hit_palette_end, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_technique, TECHNIQUE),
+    COPY(0x10C0DF, fighter_hit_palette_end, fighter_hit_palette_end_on_y, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_technique,
+         .arguments = any_technique_opponent),
+    MAIN(0x10C0FD, fighter_ignore_hit, "", TECHNIQUE),
+    MAIN(0x10C0BE, fighter_technique_palette, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_technique, TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x20A386, fighter_technique_graphics, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_technique, TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x0189DE, fighter_body_palette_load, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_technique, .arguments = any_technique_palette),
+    MAIN(0x0FB16D, fighter_jump_attack_count, "", TECHNIQUE),
+    MAIN(0x0FF542, fighter_leap_to_opponent, "Y", SCRATCH({ 0x00, 0x01 }), TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x10B67E, fighter_leap_to_opponent, "Y", SCRATCH({ 0x00, 0x01 }), TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x10C534, fighter_leap_to_opponent, "Y", SCRATCH({ 0x00, 0x01 }), TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x10D95A, fighter_leap_to_opponent, "Y", SCRATCH({ 0x00, 0x01 }), TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x208400, fighter_leap_to_opponent, "Y", SCRATCH({ 0x00, 0x01 }), TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x209780, fighter_leap_to_opponent, "Y", SCRATCH({ 0x00, 0x01 }), TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x20A56C, fighter_leap_to_opponent, "Y", SCRATCH({ 0x00, 0x01 }), TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x20C1B2, fighter_leap_to_opponent, "Y", SCRATCH({ 0x00, 0x01 }), TECHNIQUE, .exit = EXIT_RTS),
+    MAIN(0x0DDE9A, fighter_hold_opponent, "Y", SCRATCH({ 0x00, 0x05 }), TECHNIQUE, .domain = domain_hold),
+    MAIN(0x0FB3DA, fighter_carry_opponent, "Y", SCRATCH({ 0x00, 0x05 }), TECHNIQUE, .domain = domain_hold),
+    MAIN(0x208C5F, fighter_pose_opponent, "m", SCRATCH({ 0x00, 0x01 }), .arguments = any_technique_opponent, .domain = domain_hold),
+    MAIN(0x20AA53, fighter_pose_opponent, "m", SCRATCH({ 0x00, 0x01 }), .arguments = any_technique_opponent, .domain = domain_hold),
+    MAIN(0x20CADA, fighter_pose_opponent, "m", SCRATCH({ 0x00, 0x01 }), .arguments = any_technique_opponent, .domain = domain_hold),
+    MAIN(0x20E77F, fighter_pose_opponent, "m", SCRATCH({ 0x00, 0x01 }), .arguments = any_technique_opponent, .domain = domain_hold),
+    MAIN(0x20A6F2, fighter_pose_opponent_first, "m", SCRATCH({ 0x00, 0x01 }), .arguments = any_technique_wide,
+         .domain = domain_state_byte),
+    MAIN(0x0DEBE0, object_of_kind, "c", SCRATCH({ 0x00, 0x01 }), .arguments = any_technique_kind),
+    COPY(0x10BA00, object_of_kind, object_1506, "c", TECHNIQUE, .exit = EXIT_RTS),
+    COPY(0x20C123, object_of_kind, object_0403, "c", TECHNIQUE),
+    COPY(0x20E03C, object_of_kind, object_0C05, "c", TECHNIQUE),
+    COPY(0x0FF7F2, object_of_kinds, object_0F08_to_1108, "c", TECHNIQUE, .exit = EXIT_RTS),
+    COPY(0x0FF884, object_of_kinds, object_1208_to_1308, "c", TECHNIQUE, .exit = EXIT_RTS),
+    COPY(0x20D1AC, object_of_kind_or_end, object_0204, "", TECHNIQUE),
+    COPY(0x20D1D7, object_of_kind_or_end, object_0404, "", TECHNIQUE),
+    MAIN(0x10BEB8, object_shield, "c", SCRATCH({ 0x00, 0x01 }), TECHNIQUE),
+    MAIN(0x0DEC38, beam_place, "", SCRATCH({ 0x00, 0x01 }), .arguments = any_technique_distance),
+    MAIN(0x10CD44, beam_widen, "", SCRATCH({ 0x00, 0x01 }), .arguments = any_technique_beam, .exit = EXIT_RTS),
+    MAIN(0x10CD7C, beam_grow, "c", .arguments = any_technique_beam, .exit = EXIT_RTS),
+    MAIN(0x10CD9E, beam_shrink, "c", .arguments = any_technique_beam, .exit = EXIT_RTS),
+    MAIN(0x10CDB5, beam_narrow, "c", .arguments = any_technique_beam, .exit = EXIT_RTS),
+    MAIN(0x0FF1BC, screen_beam_start, "Y", TECHNIQUE),
+    MAIN(0x0FF1F3, screen_beam_grow, "cY", TECHNIQUE),
+    MAIN(0x0FF241, screen_sparks, "Y", SCRATCH({ 0x00, 0x05 }), TECHNIQUE),
+
+    STATE(0x20E4EB, piccolo_state_ba),
+    STATE(0x20E56F, piccolo_state_d3),
+    HD_CHARACTER_STATES(CHARACTER_STATE)
 
     MAIN(0x018382, fighter_graphics_load, "Y", SCRATCH({ 0x00, 0x05 }), .wide = 1, .domain = domain_graphics),
     MAIN(0x018369, fighter_graphics_update, "Y", SCRATCH({ 0x00, 0x05 }), .wide = 1, .domain = domain_graphics),
@@ -939,7 +1173,7 @@ const hd_routine HD_ROUTINES[] = {
     SA1(0x2A8004, sa1_fighter_boxes, "Y", SCRATCH({ 0x3000, 0x3003 }, { 0x300E, 0x3019 })),
     SA1(0x2A87DE, sa1_boxes_world_1, "", .exit = EXIT_RTS),
     SA1(0x2A886A, sa1_boxes_world_2, "", .exit = EXIT_RTS),
-    SA1(0x2A88F6, sa1_boxes_world_object, "Y", SCRATCH({ 0x3000, 0x3007 }), .exit = EXIT_RTS, .domain = domain_object),
+    SA1(0x2A88F6, sa1_boxes_world_object, "Y", SCRATCH({ 0x3000, 0x3007 }), .exit = EXIT_RTS, .domain = domain_object_box),
     SA1(0x2A89D0, sa1_boxes_overlap, "Yn", SCRATCH({ 0x3019, 0x301F }), .exit = EXIT_RTS),
     SA1(0x2A80ED, sa1_bodies_touch, "XY", SCRATCH({ 0x3000, 0x301F })),
     SA1(0x2A8A66, sa1_bodies_separate, "", SCRATCH({ 0x3000, 0x3005 }), .exit = EXIT_RTS),

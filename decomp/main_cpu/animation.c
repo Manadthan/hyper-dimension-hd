@@ -16,7 +16,7 @@ static void animation_object(hd_machine *m, uint16_t fighter, uint32_t from)
     uint16_t object = object_free_slot(m, fighter);
     if (!object)
         return;
-    hd_add16(m, fighter + 0x6Eu, 1);
+    hd_add16(m, fighter + FT_OBJECTS_DONE, 1);
     bool second = fighter != PLAYER_1;
     int flip = hd_r16(m, fighter + FT_FACING) & 0x40, image = hd_r16(m, from + 2), flags = hd_r16(m, from + 4);
     if (image & 0x8000)
@@ -39,7 +39,7 @@ static void animation_beam(hd_machine *m, uint16_t fighter, uint32_t from)
     uint32_t beam = fighter == PLAYER_1 ? I_BEAM_1 : I_BEAM_2;
     int x = mirrored(m, from + 1, hd_r16(m, fighter + FT_FACING) & 0x40) + hd_r16(m, fighter + FT_X_INT);
     int y = hd_r16(m, from + 3) + hd_r16(m, fighter + FT_Y_INT);
-    hd_add16(m, fighter + 0x6Fu, 1);
+    hd_add16(m, fighter + FT_BEAMS_DONE, 1);
     hd_w16(m, beam, hd_r8(m, from));
     hd_w16(m, beam + 2, x);
     hd_w16(m, beam + 6, x);
@@ -97,26 +97,26 @@ uint16_t animation_step(hd_machine *m, uint16_t fighter)
         case 0x90:
             return (uint16_t)(at - script);
         case 0xA0:
-            if (hd_r8(m, at + 1) == hd_r8(m, fighter + 0x6Cu)) {
-                hd_add16(m, fighter + 0x6Cu, 1);
+            if (hd_r8(m, at + 1) == hd_r8(m, fighter + FT_SOUNDS_DONE)) {
+                hd_add16(m, fighter + FT_SOUNDS_DONE, 1);
                 fighter_sound(m, fighter, hd_r8(m, at + 2));
             }
             at += 3;
             continue;
         case 0xA1:
-            if (hd_r8(m, at + 1) == hd_r8(m, fighter + 0x6Du)) {
-                hd_add16(m, fighter + 0x6Du, 1);
+            if (hd_r8(m, at + 1) == hd_r8(m, fighter + FT_VOICES_DONE)) {
+                hd_add16(m, fighter + FT_VOICES_DONE, 1);
                 voice_play(m, fighter, hd_r8(m, at + 2));
             }
             at += 3;
             continue;
         case 0xB0:
-            if (hd_r8(m, at + 1) == hd_r8(m, fighter + 0x6Eu))
+            if (hd_r8(m, at + 1) == hd_r8(m, fighter + FT_OBJECTS_DONE))
                 animation_object(m, fighter, at + 2);
             at += 16;
             continue;
         case 0xB1:
-            if (hd_r8(m, at + 1) == hd_r8(m, fighter + 0x6Fu))
+            if (hd_r8(m, at + 1) == hd_r8(m, fighter + FT_BEAMS_DONE))
                 animation_beam(m, fighter, at + 2);
             at += 9;
             continue;

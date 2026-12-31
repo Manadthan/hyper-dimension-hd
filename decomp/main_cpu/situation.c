@@ -47,7 +47,7 @@ void fighter_situation(hd_machine *m, uint16_t fighter)
         uint16_t y = hd_r16(m, fighter + FT_Y_INT), their_y = hd_r16(m, other + FT_Y_INT);
         if (y == GROUND)
             flags[0] |= 0x01;
-        else if (!hd_r8(m, fighter + 0x31u))
+        else if (!hd_r8(m, fighter + FT_JUMP_ATTACKS))
             flags[0] |= 0x02;
         flags[0] |= their_y == GROUND ? 0x04 : 0x08;
         if (theirs != 0x0E && theirs != 0x10 && !between(theirs, 0x19, 0x24) && !between(theirs, 0x31, 0x3B))
@@ -74,7 +74,7 @@ void fighter_situation(hd_machine *m, uint16_t fighter)
         if (!(hd_r8(m, other + FT_FLAGS_25) & 8) && (theirs == 0 || theirs == 3))
             flags[2] |= 0x10;
         /* À portée de prise, si l'autre peut être saisi. */
-        if (!hd_r8(m, other + 0x7Au) && !hd_r8(m, other + 0x32u) && !state_listed(m, 0x0DF931, other, theirs)) {
+        if (!hd_r8(m, other + FT_WAKE_TIME) && !hd_r8(m, other + FT_NO_THROW_TIME) && !state_listed(m, 0x0DF931, other, theirs)) {
             int16_t d = (int16_t)(hd_r16(m, fighter + FT_X_INT) - hd_r16(m, other + FT_X_INT));
             uint16_t distance = (uint16_t)(d < 0 ? -d : d);
             uint32_t character = hd_r8(m, fighter) * 2u;

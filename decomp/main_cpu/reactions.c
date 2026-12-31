@@ -13,11 +13,14 @@ enum { GROUND_LOW = 0xC8 };        /* octet bas de la hauteur du sol */
 
 /* --- Outils */
 
+/* Fragment répété dans l'original, par exemple en $0F:A0E0 — S-CPU. */
+void fighter_turn_around(hd_machine *m, uint16_t fighter) { hd_w8(m, fighter + FT_FACING, hd_r8(m, fighter + FT_FACING) ^ 0x40); }
+
 /* Fragment répété dans l'original, par exemple en $0F:A0D5 — S-CPU. Se retourne aussitôt, sans animation. */
 void fighter_turn_if_behind(hd_machine *m, uint16_t fighter)
 {
     if (fighter_turn_check(m, fighter, true))
-        hd_w8(m, fighter + FT_FACING, hd_r8(m, fighter + FT_FACING) ^ 0x40);
+        fighter_turn_around(m, fighter);
 }
 
 /* Fragment répété dans l'original, par exemple en $0F:A547 — S-CPU. L'animation passe à l'étape suivante : les durées $F0 et
@@ -151,7 +154,7 @@ void state_ending_jump(hd_machine *m, uint16_t fighter)
     if (fighter_landed(m, fighter)) {
         state_land(m, fighter);
     } else if (state_over(m, fighter)) {
-        hd_add8(m, fighter + 0x31u, 1);            /* $0F:B16D */
+        hd_add8(m, fighter + FT_JUMP_ATTACKS, 1);            /* $0F:B16D */
         state_jump_begin(m, fighter);
     }
 }
@@ -175,7 +178,7 @@ static void guard_start(hd_machine *m, uint16_t fighter, uint8_t next)
         fighter_guard_clear(m, fighter);
         fighter_set_state(m, fighter, next);
         fighter_stop(m, fighter);
-        hd_w8(m, fighter + 0x32u, 4);
+        hd_w8(m, fighter + FT_NO_THROW_TIME, 4);
     }
     fighter_turn_if_behind(m, fighter);
 }
@@ -239,7 +242,7 @@ void state_hit_flying(hd_machine *m, uint16_t fighter)
     if (!state_over(m, fighter))
         return;
     fighter_stop(m, fighter);
-    hd_w16(m, fighter + 0xF0u, 300);
+    hd_w16(m, fighter + FT_WORK_0, 300);
     fighter_set_state(m, fighter, 0x84);
     hd_set8(m, fighter + FT_FLAGS_28, 0x40);
     hit_palette_end(m, fighter);
@@ -266,7 +269,7 @@ static void get_up(hd_machine *m, uint16_t fighter, uint8_t stunned)
 {
     if (hd_r8(m, fighter + FT_STATE_TIME))
         return;
-    hd_w8(m, fighter + 0xF0u, stunned);
+    hd_w8(m, fighter + FT_WORK_0, stunned);
     fighter_set_state(m, fighter, 0x1F);
 }
 
@@ -393,10 +396,10 @@ void state_knocked_down_6(hd_machine *m, uint16_t fighter) { knocked_down(m, fig
  * Avant l'étourdissement, l'original écrit 4 dans $7A et non dans +$7A comme pour l'autre cas : un index oublié. */
 void state_getting_up(hd_machine *m, uint16_t fighter)
 {
-    if (hd_r8(m, fighter + 0xF0u)) {
+    if (hd_r8(m, fighter + FT_WORK_0)) {
         if (hd_r8(m, fighter + FT_STATE_TIME))
             return;
-        hd_w16(m, fighter + 0xF0u, 300);
+        hd_w16(m, fighter + FT_WORK_0, 300);
         fighter_set_state(m, fighter, 0x40);
         hd_set8(m, fighter + FT_FLAGS_28, 0x40);
         hd_w8(m, 0x7A, 4);
@@ -412,8 +415,8 @@ void state_getting_up(hd_machine *m, uint16_t fighter)
             return;
         state_rest(m, fighter);
     }
-    hd_w8(m, fighter + 0x7Au, 4);
-    hd_w8(m, fighter + 0x32u, 4);
+    hd_w8(m, fighter + FT_WAKE_TIME, 4);
+    hd_w8(m, fighter + FT_NO_THROW_TIME, 4);
 }
 
 /* $0F:A3C0 — S-CPU. L'image descend d'un pixel après la première phase. */
@@ -437,8 +440,8 @@ void state_landing(hd_machine *m, uint16_t fighter)
 /* $0F:A47F — S-CPU. Étourdi : +$F0 trames, deux de moins pour chaque trame où un bouton est enfoncé. */
 void state_stunned(hd_machine *m, uint16_t fighter)
 {
-    hd_add16(m, fighter + 0xF0u, hd_r16(m, fighter + FT_NEW_RAW) ? -3 : -1);
-    if ((int16_t)hd_r16(m, fighter + 0xF0u) <= 0)
+    hd_add16(m, fighter + FT_WORK_0, hd_r16(m, fighter + FT_NEW_RAW) ? -3 : -1);
+    if ((int16_t)hd_r16(m, fighter + FT_WORK_0) <= 0)
         state_rest(m, fighter);
 }
 
@@ -464,30 +467,30 @@ void state_turning(hd_machine *m, uint16_t fighter)
 static void sink(hd_machine *m, uint16_t fighter, uint16_t weight)
 {
     enum { DEPTH = 0x180 };
-    uint16_t speed = hd_r16(m, fighter + 0xF0u);
+    uint16_t speed = hd_r16(m, fighter + FT_WORK_0);
     if (!speed) {
-        if (hd_r16(m, fighter + 0xF3u) < DEPTH)
-            hd_w16(m, fighter + 0xF0u, 1);
+        if (hd_r16(m, fighter + FT_WORK_3) < DEPTH)
+            hd_w16(m, fighter + FT_WORK_0, 1);
         return;
     }
-    uint32_t sum = (uint32_t)speed + hd_r16(m, fighter + 0xF2u);
+    uint32_t sum = (uint32_t)speed + hd_r16(m, fighter + FT_WORK_2);
     if (speed & 0x8000) {
         if (sum < 0x10000)
-            hd_add16(m, fighter + 0xF4u, -1);
+            hd_add16(m, fighter + FT_WORK_4, -1);
     } else if (sum >= 0x10000) {
-        hd_add16(m, fighter + 0xF4u, 1);
+        hd_add16(m, fighter + FT_WORK_4, 1);
     }
-    hd_w16(m, fighter + 0xF2u, (int)(sum & 0xFFFF));
-    uint16_t depth = hd_r16(m, fighter + 0xF3u);
+    hd_w16(m, fighter + FT_WORK_2, (int)(sum & 0xFFFF));
+    uint16_t depth = hd_r16(m, fighter + FT_WORK_3);
     hd_w16(m, fighter + FT_DRAW_Y, depth);
     if ((depth & 0x8000) || depth < DEPTH) {
         speed = (uint16_t)(speed + weight);
-        hd_w16(m, fighter + 0xF0u, speed ? speed : 1);
+        hd_w16(m, fighter + FT_WORK_0, speed ? speed : 1);
         return;
     }
-    hd_w16(m, fighter + 0xF3u, DEPTH);
+    hd_w16(m, fighter + FT_WORK_3, DEPTH);
     hd_w16(m, fighter + FT_DRAW_Y, DEPTH);
-    hd_w16(m, fighter + 0xF0u, 0);
+    hd_w16(m, fighter + FT_WORK_0, 0);
     hd_w16(m, fighter + FT_SPEED_X, 0);
     hd_w16(m, fighter + FT_RECOIL_X, 0);
     fighter_down(m, fighter);
