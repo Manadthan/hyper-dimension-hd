@@ -6,7 +6,7 @@
 #include "modes.h"
 
 enum { /* boutons, en mots, dans G_NEW_PADS et G_HELD_PADS */
-    BUTTON_A = 0x0080, BUTTON_X = 0x0040, BUTTON_B = 0x8000, BUTTON_START = 0x1000,
+    BUTTON_A = 0x0080, BUTTON_X = 0x0040, BUTTON_B = 0x8000, BUTTON_START = 0x1000, BUTTON_Y = 0x4000, BUTTON_SELECT = 0x2000,
     BUTTON_UP = 0x0800, BUTTON_DOWN = 0x0400, BUTTON_LEFT = 0x0200, BUTTON_RIGHT = 0x0100
 };
 
@@ -59,14 +59,22 @@ void music_change(hd_machine *m, uint8_t music);
 void tiles_load(hd_machine *m, uint32_t source, uint16_t to);
 
 typedef struct { uint16_t palette, to; } palette_place;
+void palettes_ask(hd_machine *m, const palette_place *places, unsigned count);   /* chargées, puis envoyées à la prochaine trame */
 void palettes_setup(hd_machine *m, const palette_place *places, unsigned count); /* chargées, puis envoyées aussitôt */
 
+void light_raise(hd_machine *m);                    /* d'un cran, ou étape suivante */
+void light_lower(hd_machine *m);
 void light_up(hd_machine *m);                       /* la luminosité monte d'un cran quand M_TIME atteint M_FADE_PERIOD */
 void light_down(hd_machine *m);
 void light_up_every(hd_machine *m, uint16_t period);
 void light_down_every(hd_machine *m, uint16_t period);
+void step_wait(hd_machine *m);
+void step_after(hd_machine *m, uint16_t frames);    /* étape suivante après une attente */
 int leave_to(hd_machine *m, int mode);              /* s'éteint avec la musique, puis rend le mode à lancer */
 void mosaic_grow(hd_machine *m);                    /* étape suivante une fois la mosaïque au plus gros */
 void mosaic_shrink(hd_machine *m);
+void backdrop_start(hd_machine *m);                 /* dégradé du fond, par le canal HDMA 1 ; à autoriser par P_HDMA */
+void text_layers_clear(hd_machine *m, uint32_t size);
+void screen_off(hd_machine *m);
 
 #endif

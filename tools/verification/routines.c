@@ -12,6 +12,7 @@
 #include "compression.h"
 #include "console.h"
 #include "damage.h"
+#include "dialogue.h"
 #include "display.h"
 #include "entries.h"
 #include "fight.h"
@@ -33,6 +34,7 @@
 #include "objects.h"
 #include "options.h"
 #include "palettes.h"
+#include "quote.h"
 #include "reactions.h"
 #include "scenes.h"
 #include "select.h"
@@ -47,6 +49,7 @@
 #include "techniques.h"
 #include "text_map.h"
 #include "title.h"
+#include "tournament.h"
 #include "walk.h"
 
 #define ADAPT(name) static void run_##name(hd_machine *m, hd_regs *r)
@@ -631,6 +634,66 @@ PLAIN(stage_choose)
 PLAIN(stage_cursor_show)
 PLAIN(presentation_step)
 FRAME(select_frame)
+MENU(light_raise)
+MENU(light_lower)
+MENU(step_wait)
+PLAIN(backdrop_start)
+
+MENU(line_map_send)
+MENU(dialogue_page_send)
+PLAIN(dialogue_page_clear)
+PLAIN(dialogue_font_load)
+MENU(dialogue_advance)
+MENU(dialogue_step)
+MENU(dialogue_arrow_draw)
+ADAPT(dialogue_box_draw) { dialogue_box_draw(m, r->a & 31u); }
+ADAPT(dialogue_tiles_draw) { dialogue_tiles_draw(m, r->y, r->x); }
+ADAPT(dialogue_glyph_draw) { dialogue_glyph_draw(m, r->x, hd_r16(m, 0x02)); }
+ADAPT(dialogue_code) { hd_w16(m, 0x06, dialogue_code(m)); width_8(r); }
+ADAPT(dialogue_code_apply) { dialogue_code_apply(m, hd_r16(m, 0x06)); width_8(r); }
+
+PLAIN(entry_setup)
+FRAME(entry_frame)
+PLAIN(portraits_load)
+ADAPT(entrant_frame_draw) { entrant_frame_draw(m, hd_r16(m, 0x00)); width_8(r); }
+ADAPT(entrant_name_draw) { entrant_name_draw(m, hd_r16(m, 0x00)); width_8(r); }
+MENU(entrants_map_send)
+MENU(entrant_tiles_send)
+MENU(entrant_palette_load)
+ADAPT(entrant_face_draw) { entrant_face_draw(m, hd_r8(m, T_CURRENT)); width_8(r); }
+MENU(entrant_step)
+MENU(entrant_cursor_draw)
+MENU(entrants_labels_draw)
+ADAPT(entrant_label_draw) { entrant_label_draw(m, r->a & 15u, r->a & 0x80); width_8(r); }
+PLAIN(table_setup)
+FRAME(table_frame)
+MENU(match_prepare)
+MENU(match_text_draw)
+MENU(match_lines_draw)
+MENU(match_wait)
+ADAPT(number_place) { number_place(m, r->x, r->a & 0x7Fu, r->a & 0x80); width_8(r); }
+#define LINE(match) \
+    ADAPT(match_line_draw_##match) { match_line_draw(m, match); width_16(r); } \
+    ADAPT(match_line_at_##match) \
+    { \
+        line_point point = match_line_at(m, match, hd_r16(m, T_LINE)); \
+        hd_w16(m, 0x00, point.tile); \
+        r->a = point.cell; \
+        width_16(r); \
+    }
+LINE(1) LINE(2) LINE(3) LINE(4) LINE(5) LINE(6)
+ADAPT(match_line_at_7)
+{
+    line_point point = match_line_at(m, 7, hd_r16(m, T_LINE));
+    hd_w16(m, 0x00, point.tile);
+    r->a = point.tile;
+    r->x = point.cell;
+    width_16(r);
+}
+
+PLAIN(quote_setup)
+FRAME(quote_frame)
+MENU(results_draw)
 
 /* --- Son */
 PLAIN(sound_reset)
@@ -2199,6 +2262,164 @@ static void any_map(hd_machine *m, hd_regs *r, uint32_t random)
 
 static bool domain_story(const hd_machine *m, const hd_regs *r) { (void)r; return hd_r16(m, 0x1B28) < 16; }
 
+/* --- Tournoi et répliques */
+enum { TEXT_COUNT = 0x7A };                            /* textes de la table $06:8386 */
+
+static void any_dialogue_part(hd_machine *m, hd_picker *p)
+{
+    static const uint8_t STATES[] = { DIALOGUE_WRITES, DIALOGUE_WRITES, DIALOGUE_DONE, DIALOGUE_TURNED, DIALOGUE_WAITS };
+    hd_w16(m, D_TEXT, (int)(next(p) % TEXT_COUNT));
+    hd_w16(m, D_STATE, STATES[next(p) % 5]);
+    hd_w16(m, D_NEXT, (int)(next(p) % 40) - 1);
+    hd_w16(m, D_COLUMN, (int)(next(p) % 60) - 1);
+    hd_w16(m, D_DELAY, (int)(next(p) % 7));
+    hd_w16(m, D_FAST, next(p) & 1);
+    hd_w16(m, D_SECOND_PAGE, next(p) & 1);
+    hd_w16(m, D_BLINK, (int)(next(p) % 24));
+}
+static void any_dialogue(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    any_buttons(m, &p);
+    any_dialogue_part(m, &p);
+    r->p = (uint8_t)((r->p | F_M) & ~F_X);
+}
+static void any_bracket(hd_machine *m, hd_picker *p)
+{
+    for (unsigned i = 0; i < ENTRANTS; i++) {
+        hd_w16(m, T_ENTRANT + i * 2, (int)(next(p) % 10) | (next(p) & 1 ? T_COMPUTER : 0));
+        hd_w8(m, T_BRACKET + i, (int)i);
+    }
+    for (uint32_t match = 0; match < MATCHES; match++)
+        hd_w8(m, T_WINNERS + match, hd_r8(m, T_BRACKET + match * 2 + (next(p) & 1)));
+}
+static void any_entry(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint16_t BUTTONS[] = { BUTTON_Y, BUTTON_UP, BUTTON_DOWN, BUTTON_X };
+    hd_picker p = { .seed = random };
+    in_mode(m, r, MODE_ENTRY, next(&p) % 8 ? 2 : (int)(next(&p) % 6));
+    any_buttons(m, &p);
+    if (next(&p) & 1)
+        hd_w16(m, G_NEW_PADS + (next(&p) & 2), BUTTONS[next(&p) % 4]);
+    any_bracket(m, &p);
+    hd_w16(m, T_CURRENT, (int)(next(&p) % ENTRANTS));
+    hd_w16(m, T_COUNT, next(&p) % 3 ? 0 : (int)(next(&p) % (next(&p) & 1 ? 3 : 0x41)));
+    hd_w16(m, T_ROULETTE, next(&p) % 3 ? 0 : 0x30);
+    hd_w16(m, T_ROULETTE_TIME, 1 + (int)(next(&p) % 3));
+    hd_w16(m, T_CURSOR_AGE, (int)(next(&p) % 16));
+    hd_w16(m, T_AUTO, next(&p) % 4 == 0);
+    static const uint8_t TIMES[] = { 0, 1, 14, 15, 16, 0xDE, 0xDF };
+    hd_w16(m, T_AUTO_TIME, TIMES[next(&p) % 7]);
+}
+static void any_match(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint8_t ENDS[] = { 0x3F, 0x3F, 0x37, 0x3F, 0x37, 0x3C, 0x3C, 7 };
+    hd_picker p = { .seed = random };
+    in_mode(m, r, MODE_TABLE, (int)(next(&p) % 16));
+    any_buttons(m, &p);
+    if (next(&p) % 4 == 0)
+        hd_w16(m, G_NEW_PADS + (next(&p) & 2), BUTTON_SELECT);
+    any_bracket(m, &p);
+    any_dialogue_part(m, &p);
+    int match = (int)(next(&p) % 8), end = ENDS[match];
+    hd_w16(m, T_MATCH, match);
+    hd_w16(m, T_CURRENT, ENTRANTS);
+    hd_w16(m, T_LINE_END, end);
+    hd_w16(m, T_LINE, (int)next(&p) % (end + 1));
+    hd_w16(m, T_COUNT, hd_r16(m, T_LINE));
+    hd_w16(m, T_LINE_TIME, (int)(next(&p) % 4));
+    hd_w16(m, T_SWAPPED, next(&p) & 1);
+    hd_w16(m, T_WINNER, next(&p) & 1);
+    hd_w16(m, T_BLINK, next(&p) & 1);
+    hd_w16(m, T_BLINK_TIME, (int)(next(&p) % 15));
+    hd_w8(m, P_INIDISP, next(&p) & 1 ? 0 : (int)(next(&p) % 16));
+    if (next(&p) % 3 == 0)
+        hd_w8(m, G_FRAME, 0);
+    hd_w8(m, G_FADE_STEP, next(&p) & 1 ? 15 : (int)(next(&p) % 16));
+    hd_w16(m, PLAYER_1 + FT_KI, next(&p) & 1 ? 0 : 400);
+    hd_w16(m, PLAYER_2 + FT_KI, next(&p) & 1 ? 0 : 400);
+}
+static void any_result(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint16_t COUNTS[] = { Q_WINS_1, Q_WINS_2, Q_LOSSES_1, Q_LOSSES_2, Q_DRAWS_1, Q_DRAWS_2 };
+    hd_picker p = { .seed = random };
+    in_mode(m, r, MODE_QUOTE, (int)(next(&p) % 9));
+    any_buttons(m, &p);
+    any_dialogue_part(m, &p);
+    for (int i = 0; i < 6; i++)
+        hd_w16(m, COUNTS[i], next(&p) % 3 ? (int)(next(&p) % 100) : 99);
+    hd_w16(m, PLAYER_1 + FT_KI, next(&p) % 3 ? 0 : 400);
+    hd_w16(m, PLAYER_2 + FT_KI, next(&p) % 3 ? 0 : 400);
+    hd_w8(m, PLAYER_1, (int)(next(&p) % 10));
+    hd_w8(m, PLAYER_2, (int)(next(&p) % 10));
+    hd_w8(m, 0x1AFF, (int)(next(&p) % 10));
+    hd_w8(m, 0x1B01, (int)(next(&p) % 10));
+    hd_w16(m, M_ALONE_1, next(&p) & 1);
+    hd_w16(m, M_ALONE_2, next(&p) & 1);
+}
+static bool domain_frame_at(const hd_machine *m, const hd_regs *r) { (void)r; return hd_r16(m, 0x10) == 0x20C4 && hd_r16(m, 0x00) < 0x0800; }
+static bool domain_name_at(const hd_machine *m, const hd_regs *r) { (void)r; return hd_r16(m, 0x00) < 0x0800; }
+static bool domain_label(const hd_machine *m, const hd_regs *r) { return !(r->a & 0x78) && domain_oam(m, r); }
+static bool domain_number(const hd_machine *m, const hd_regs *r) { (void)m; return ((r->a & 0x80) || (r->a & 0x7F) < 9) && r->x < 0x0600; }
+static bool domain_match_joined(const hd_machine *m, const hd_regs *r) { (void)r; return hd_r8(m, T_MATCH) < MATCHES; }
+static bool domain_text_code(const hd_machine *m, const hd_regs *r) { (void)r; return (hd_r16(m, 0x06) < 0x0800 || hd_r16(m, 0x06) >= 0xFFF0) && (uint16_t)(hd_r16(m, D_COLUMN) + 1) < 71; }
+static bool domain_glyph(const hd_machine *m, const hd_regs *r) { return (r->x < 0x0800 || r->x == 0xFFF1) && hd_r16(m, 0x02) < 70 * 64; }
+static bool domain_box(const hd_machine *m, const hd_regs *r) { (void)m; return (r->a & 31) < 10 || (r->a & 31) == 15; }
+static bool domain_box_tiles(const hd_machine *m, const hd_regs *r) { return hd_r16(m, 0x1ADD) < 14 && hd_r16(m, 0x1ADF) < 14 && r->x < 0x1800 && hd_r16(m, 0x1AE1) < 0x80; }
+
+/* Inscrits, et vainqueurs des `matches` premiers combats. */
+static bool bracket_possible(const hd_machine *m, uint32_t matches)
+{
+    for (uint32_t i = 0; i < ENTRANTS; i++) {
+        if ((hd_r16(m, T_ENTRANT + i * 2) & 0x7FFF) > 9 || hd_r8(m, T_BRACKET + i) != i)
+            return false;
+    }
+    for (uint32_t i = 0; i < matches; i++) {
+        int winner = hd_r8(m, T_WINNERS + i);
+        if (winner != hd_r8(m, T_BRACKET + i * 2) && winner != hd_r8(m, T_BRACKET + i * 2 + 1))
+            return false;
+    }
+    return true;
+}
+/* Au début du tableau, le vainqueur du dernier combat n'est pas encore inscrit. */
+static bool domain_table(const hd_machine *m, const hd_regs *r)
+{
+    int matches = hd_r16(m, T_MATCH);
+    return domain_story(m, r) && matches <= MATCHES && hd_r16(m, T_SWAPPED) <= 1 && bracket_possible(m, matches ? (uint32_t)matches - 1 : 0);
+}
+static bool domain_mode_start(const hd_machine *m, const hd_regs *r) { return (r->a & 0x7F) == MODE_TABLE ? domain_table(m, r) : domain_story(m, r); }
+static bool domain_line(const hd_machine *m, const hd_regs *r) { (void)r; return bracket_possible(m, MATCHES); }
+static void any_table(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    any_leftovers(m, r, random);
+    any_bracket(m, &p);
+    hd_w16(m, T_MATCH, (int)(next(&p) % 8));
+    hd_w16(m, T_SWAPPED, next(&p) & 1);
+    hd_w16(m, PLAYER_1 + FT_KI, next(&p) & 1 ? 0 : 400);
+    hd_w16(m, PLAYER_2 + FT_KI, next(&p) & 1 ? 0 : 400);
+}
+
+/* Variables du tournoi et des répliques. */
+static bool tournament_possible(const hd_machine *m, int mode)
+{
+    unsigned step = hd_r8(m, M_STEP);
+    bool speaks = mode == MODE_QUOTE ? step > 0 : mode == MODE_TABLE && step >= 8 && step < 12;
+    if (speaks && (hd_r16(m, D_TEXT) >= TEXT_COUNT || (uint16_t)(hd_r16(m, D_COLUMN) + 1) > 69 || (uint16_t)(hd_r16(m, D_NEXT) + 1) > 200))
+        return false;
+    if (mode == MODE_QUOTE)
+        return hd_r8(m, PLAYER_1) < 10 && hd_r8(m, PLAYER_2) < 10 && hd_r8(m, 0x1AFF) < 10 && hd_r8(m, 0x1B01) < 10;
+    if (mode == MODE_ENTRY) {
+        for (uint32_t i = 0; i < ENTRANTS; i++) {
+            if ((hd_r16(m, T_ENTRANT + i * 2) & 0x7FFF) > 9)
+                return false;
+        }
+        return hd_r16(m, T_CURRENT) < ENTRANTS;
+    }
+    return hd_r16(m, T_CURRENT) <= ENTRANTS && hd_r16(m, T_MATCH) <= MATCHES && hd_r16(m, T_LINE) <= 0x3F && hd_r16(m, T_LINE_END) <= 0x3F &&
+           hd_r16(m, T_SWAPPED) <= 1 && bracket_possible(m, hd_r16(m, T_MATCH) - (step > 11 && hd_r16(m, T_MATCH) ? 1u : 0u));
+}
+
 /* Bornes que le code des menus fait respecter à ses propres variables. */
 bool routine_menu_possible(const hd_machine *m)
 {
@@ -2210,11 +2431,11 @@ bool routine_menu_possible(const hd_machine *m)
         { M_KI_2, 0, 910 }, { M_ATTACK_1, 0, 10 }, { M_ATTACK_2, 0, 10 }, { M_DEFENSE_1, 0, 5 }, { M_DEFENSE_2, 0, 5 },
         { M_LEVEL, 1, 4 }, { M_MUSIC, 0, 10 }
     };
-    static const uint8_t STEPS[] = { [4] = 17, [5] = 10, [6] = 19 };
+    static const uint8_t STEPS[] = { [4] = 17, [5] = 10, [6] = 19, [7] = 6, [8] = 16, [9] = 9 };
     int mode = hd_r8(m, G_FRAME_MODE);
     if (hd_r16(m, 0x1B28) > 15)
         return false;
-    if (mode < 4 || mode > 6 || hd_r8(m, M_STEP) >= STEPS[mode] || hd_r8(m, M_STEP + 1))
+    if (mode < 4 || mode > 9 || hd_r8(m, M_STEP) >= STEPS[mode] || hd_r8(m, M_STEP + 1))
         return false;
     if (hd_r8(m, G_GAME_TYPE) > 4 || hd_r8(m, O_LINE) > 6 || hd_r8(m, O_LINE_SHOWN) > 6)
         return false;
@@ -2222,6 +2443,8 @@ bool routine_menu_possible(const hd_machine *m)
         if (hd_r16(m, WORDS[i].at) < WORDS[i].low || hd_r16(m, WORDS[i].at) > WORDS[i].high)
             return false;
     }
+    if (mode >= MODE_ENTRY)
+        return tournament_possible(m, mode);
     if (mode != 6)
         return hd_r8(m, M_GAME_TYPE_SHOWN) <= 4;
     for (unsigned i = 0; i < sizeof SELECT_WORDS / sizeof *SELECT_WORDS && hd_r8(m, M_STEP); i++) {
@@ -2772,7 +2995,7 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x00BEF1, background_loop, "", SCRATCH({ 0x64, 0x65 })),
 
     MAIN(0x009342, frame_interrupt, "XY", SELECT_SCRATCH, .exit = EXIT_LOOP, .wide = 1, .domain = domain_any_frame, .menu = 1),
-    MAIN(0x0092B7, mode_start, "XY", SELECT_SCRATCH, .exit = EXIT_LOOP, .wide = 1, .domain = domain_story, .arguments = any_leftovers, .menu = 2),
+    MAIN(0x0092B7, mode_start, "XY", SELECT_SCRATCH, .exit = EXIT_LOOP, .wide = 1, .domain = domain_mode_start, .arguments = any_leftovers, .menu = 2),
     MAIN(0x0091F3, game_boot, "XY", MENU_SCRATCH, .exit = EXIT_LOOP, .wide = 1, .domain = domain_story, .arguments = any_leftovers, .menu = 2),
     MAIN(0x009430, mode_frame, "XY", SELECT_SCRATCH, .wide = 1, .domain = domain_any_frame, .menu = 1),
     MAIN(0x0096B2, pads_read, "", .menu = 1),
@@ -2881,5 +3104,58 @@ const hd_routine HD_ROUTINES[] = {
     COPY(0x02B328, spotlight_draw, spotlight_draw_1, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
     MAIN(0x02A7C5, presentation_step, "XY", SELECT_SCRATCH, .wide = 1, .domain = domain_presentation, .menu = 1),
     MAIN(0x02A0C6, select_frame, "XY", SELECT_SCRATCH, .wide = 1, .domain = domain_shown, .menu = 1),
+    MAIN(0x02881A, light_raise, "XY", .exit = EXIT_RTS, .menu = 1),
+    MAIN(0x028833, light_lower, "XY", .exit = EXIT_RTS, .menu = 1),
+    MAIN(0x02884A, step_wait, "XY", .exit = EXIT_RTS, .menu = 1),
+    MAIN(0x02BA1D, backdrop_start, "XY", .menu = 1),
+    MAIN(0x02D40E, portraits_load, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_leftovers, .domain = domain_story, .menu = 2),
+    MAIN(0x02EACC, line_map_send, "XY", .menu = 1),
+    MAIN(0x02EAE6, dialogue_page_send, "XY", .arguments = any_dialogue, .menu = 1),
+    MAIN(0x028A46, dialogue_page_clear, "XY", .wide = 1, .menu = 1),
+    MAIN(0x02EBCD, dialogue_font_load, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    MAIN(0x02EB90, dialogue_tiles_draw, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_box_tiles, .menu = 1),
+    MAIN(0x02EBF4, dialogue_box_draw, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_box, .menu = 1),
+    MAIN(0x028AAD, dialogue_glyph_draw, "", MENU_SCRATCH, .wide = 1, .domain = domain_glyph, .menu = 1),
+    MAIN(0x02ED8D, dialogue_code, "XY", MENU_SCRATCH, .exit = EXIT_RTS, .arguments = any_dialogue, .menu = 1),
+    MAIN(0x02EDAE, dialogue_code_apply, "XY", MENU_SCRATCH, .exit = EXIT_RTS, .wide = 1, .domain = domain_text_code, .menu = 1),
+    MAIN(0x02EC59, dialogue_advance, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_dialogue, .menu = 1),
+    MAIN(0x02EC43, dialogue_step, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_dialogue, .menu = 1),
+    MAIN(0x02ECBE, dialogue_arrow_draw, "XY", MENU_SCRATCH, .arguments = any_dialogue, .menu = 1),
+
+    MAIN(0x02BE74, entry_setup, "XY", MENU_SCRATCH, .exit = 0xC01A, .wide = 1, .domain = domain_story, .arguments = any_leftovers, .menu = 2),
+    MAIN(0x02C021, entry_frame, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_entry, .menu = 1),
+    MAIN(0x02CE5F, entrant_frame_draw, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_frame_at, .menu = 1),
+    MAIN(0x02CE88, entrant_name_draw, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_name_at, .menu = 1),
+    MAIN(0x02CECF, entrants_map_send, "XY", .menu = 1),
+    MAIN(0x02D000, entrant_tiles_send, "XY", .arguments = any_entry, .menu = 1),
+    MAIN(0x02D039, entrant_palette_load, "XY", .wide = 1, .arguments = any_entry, .menu = 1),
+    MAIN(0x02CEE9, entrant_face_draw, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_entry, .menu = 1),
+    MAIN(0x02D101, entrant_step, "XY", MENU_SCRATCH, .arguments = any_entry, .menu = 1),
+    MAIN(0x02D07F, entrant_cursor_draw, "XY", MENU_SCRATCH, .arguments = any_entry, .menu = 1),
+    MAIN(0x02D354, entrants_labels_draw, "XY", MENU_SCRATCH, .arguments = any_match, .menu = 1),
+    MAIN(0x02D3D5, entrant_label_draw, "XY", MENU_SCRATCH, .exit = EXIT_RTS, .domain = domain_label, .menu = 1),
+    MAIN(0x02C08E, table_setup, "XY", MENU_SCRATCH, .exit = 0xC2C2, .wide = 1, .domain = domain_table, .arguments = any_table, .menu = 2),
+    MAIN(0x02C2C9, table_frame, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_match, .menu = 1),
+    MAIN(0x02C2F6, match_prepare, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_match, .menu = 1),
+    MAIN(0x02D254, match_text_draw, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_match, .menu = 1),
+    MAIN(0x02D323, number_place, "XY", .exit = EXIT_RTS, .wide = 1, .domain = domain_number, .menu = 1),
+    MAIN(0x02CC2E, match_lines_draw, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_match, .menu = 1),
+    MAIN(0x02CF2B, match_wait, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_match_joined, .arguments = any_match, .menu = 1),
+    COPY(0x02C87D, match_line_at, match_line_at_1, "aXYm", .exit = EXIT_RTS, .domain = domain_line, .arguments = any_match, .menu = 1),
+    COPY(0x02CA1F, match_line_draw, match_line_draw_1, "XYm", .exit = EXIT_RTS, .domain = domain_line, .wide = 1, .arguments = any_match, .menu = 1),
+    COPY(0x02C8BC, match_line_at, match_line_at_2, "aXYm", .exit = EXIT_RTS, .domain = domain_line, .arguments = any_match, .menu = 1),
+    COPY(0x02CA74, match_line_draw, match_line_draw_2, "XYm", .exit = EXIT_RTS, .domain = domain_line, .wide = 1, .arguments = any_match, .menu = 1),
+    COPY(0x02C8FB, match_line_at, match_line_at_3, "aXYm", .exit = EXIT_RTS, .domain = domain_line, .arguments = any_match, .menu = 1),
+    COPY(0x02CACC, match_line_draw, match_line_draw_3, "XYm", .exit = EXIT_RTS, .domain = domain_line, .wide = 1, .arguments = any_match, .menu = 1),
+    COPY(0x02C93A, match_line_at, match_line_at_4, "aXYm", .exit = EXIT_RTS, .domain = domain_line, .arguments = any_match, .menu = 1),
+    COPY(0x02CB21, match_line_draw, match_line_draw_4, "XYm", .exit = EXIT_RTS, .domain = domain_line, .wide = 1, .arguments = any_match, .menu = 1),
+    COPY(0x02C979, match_line_at, match_line_at_5, "aXYm", .exit = EXIT_RTS, .domain = domain_line, .arguments = any_match, .menu = 1),
+    COPY(0x02CB76, match_line_draw, match_line_draw_5, "XYm", .exit = EXIT_RTS, .domain = domain_line, .wide = 1, .arguments = any_match, .menu = 1),
+    COPY(0x02C9B8, match_line_at, match_line_at_6, "aXYm", .exit = EXIT_RTS, .domain = domain_line, .arguments = any_match, .menu = 1),
+    COPY(0x02CBD2, match_line_draw, match_line_draw_6, "XYm", .exit = EXIT_RTS, .domain = domain_line, .wide = 1, .arguments = any_match, .menu = 1),
+    COPY(0x02C9F7, match_line_at, match_line_at_7, "axYm", .exit = EXIT_RTS, .domain = domain_line, .arguments = any_match, .menu = 1),
+    MAIN(0x02A503, quote_setup, "XY", MENU_SCRATCH, .exit = 0xA61C, .wide = 1, .domain = domain_story, .arguments = any_leftovers, .menu = 2),
+    MAIN(0x02A634, quote_frame, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_result, .menu = 1),
+    MAIN(0x02B8DC, results_draw, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_result, .menu = 1),
 };
 const int HD_ROUTINE_COUNT = sizeof HD_ROUTINES / sizeof *HD_ROUTINES;

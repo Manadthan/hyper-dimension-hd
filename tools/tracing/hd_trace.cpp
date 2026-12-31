@@ -9,7 +9,8 @@
 //   shot N                 capture d'écran shot_N.png
 //   dump N                 toutes les mémoires dans dump_N.bin (voir DUMPS)
 //   snap A B PAS           WRAM $0000-$1FFF, I-RAM et BW-RAM dans snap.bin, toutes les PAS images ; et, à chaque
-//                          interruption d'affichage du S-CPU, l'image et la graine aléatoire $62 dans nmi.bin
+//                          interruption d'affichage du S-CPU, l'image, la graine aléatoire $62 et l'octet
+//                          $3E, trame précédente pas finie, dans interruptions.bin
 //   watch A B              journal des écritures de A à B (adresses canoniques en hexadécimal) dans watch.bin
 //   poke N ADR VAL [C V]   force un octet à l'image N, seulement si l'octet C vaut V : expérience, pas une partie normale
 //   audio                  son du jeu dans audio.wav (32 kHz stéréo, sans traitement)
@@ -389,7 +390,7 @@ public:
 
 	Tracer(Emulator& emu, const Scenario& s, const string& dir) : _emu(emu), _s(s), _dir(dir)
 	{
-		if(!s.snaps.empty()) { _snap.open(dir + "/snap.bin", ios::binary); _nmi.open(dir + "/nmi.bin", ios::binary); }
+		if(!s.snaps.empty()) { _snap.open(dir + "/snap.bin", ios::binary); _nmi.open(dir + "/interruptions.bin", ios::binary); }
 	}
 
 	void Instruction(CpuType type) override
@@ -414,7 +415,7 @@ public:
 		(void)from;
 		_cpu[id].flow = false;
 		if(nmi && !id && _nmi.is_open()) {
-			uint32_t record[2] = { _frame, (uint32_t)(Ram(0x7E0062) | Ram(0x7E0063) << 8) };
+			uint32_t record[2] = { _frame, (uint32_t)(Ram(0x7E0062) | Ram(0x7E0063) << 8 | Ram(0x7E003E) << 16) };
 			_nmi.write((const char*)record, sizeof(record));
 		}
 		if(!_s.fast) { _edges.Add((uint64_t)(id + 1) << 60 | (uint64_t)(nmi ? 2 : 1) << 56 | to); }

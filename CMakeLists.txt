@@ -33,8 +33,9 @@ add_library(hd_decomp STATIC
   decomp/main_cpu/characters/mr_buu.c decomp/main_cpu/characters/piccolo.c decomp/main_cpu/characters/shared.c
   decomp/main_cpu/characters/vegeta.c decomp/main_cpu/characters/vegetto.c
   decomp/main_cpu/computer/actions.c decomp/main_cpu/computer/decisions.c
-  decomp/main_cpu/menus/intro.c decomp/main_cpu/menus/menu.c decomp/main_cpu/menus/options.c
-  decomp/main_cpu/menus/select.c decomp/main_cpu/menus/settings.c decomp/main_cpu/menus/title.c
+  decomp/main_cpu/menus/dialogue.c decomp/main_cpu/menus/intro.c decomp/main_cpu/menus/menu.c decomp/main_cpu/menus/options.c
+  decomp/main_cpu/menus/quote.c decomp/main_cpu/menus/select.c decomp/main_cpu/menus/settings.c decomp/main_cpu/menus/title.c
+  decomp/main_cpu/menus/tournament.c
   decomp/main_cpu/modes.c
   decomp/main_cpu/objects/object_table.c decomp/main_cpu/objects/object_tools.c
   decomp/main_cpu/objects/family_0.c decomp/main_cpu/objects/family_1.c decomp/main_cpu/objects/family_2.c

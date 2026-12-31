@@ -218,6 +218,16 @@ def tournament(seed: int, end: int) -> Callable[[], Script]:
     return build
 
 
+def tournament_computer() -> Script:
+    """Tournoi entre ordinateurs : Start inscrit les huit concurrents, et le jeu tire les vainqueurs sans jouer les combats."""
+    s = Script(11000)
+    t = menu(s, "tournament") + 400
+    s.pad(1, t, "Start")
+    for f in range(t + 2100, s.end, 90):
+        s.pad(1, f, "A", 4)
+    return s
+
+
 STAGE_FRAMES = tuple(780 + 90 * n for n in range(18))     # trame où chaque décor est affiché par stage_viewer
 
 
@@ -262,6 +272,7 @@ def options(end: int = 2600) -> Script:
 SCENARIOS: dict[str, Callable[[], Script]] = {
     "intro": intro, "controlled": controlled, "options": options, "practice": practice,
     "story": story(1, 12000), "tournament": tournament(2, 12000),
+    "tournament_computer": tournament_computer,
     "versus_cpu": versus(1, 7, seed=20, end=7000, cpu=True),
 }
 for _i, _name in enumerate(ROSTER):

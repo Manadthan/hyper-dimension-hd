@@ -22,7 +22,7 @@ enum { /* étapes */
 };
 enum { ROWS_OF = 5, PLACES = 10 };                     /* deux rangées de cinq personnages */
 enum { STAGE_MAP = 0x7E6800, MUSIC = 0x0D, TIME = 0x0BF4 };
-enum { CHARACTER_AT = 0x02AF74, WINDOWS = 0x7E2000, WINDOW_BANDS = 0x7E2400 };
+enum { WINDOWS = 0x7E2000, WINDOW_BANDS = 0x7E2400 };
 
 static uint32_t of(unsigned player, uint32_t variable) { return variable + player * 4; }
 static uint16_t cursor(const hd_machine *m, unsigned player) { return hd_r16(m, of(player, S_CURSOR)); }
@@ -30,12 +30,19 @@ static uint16_t fighter_of(unsigned player) { return player ? PLAYER_2 : PLAYER_
 static uint32_t alone(unsigned player) { return player ? M_ALONE_2 : M_ALONE_1; }
 
 /* Les numéros des personnages ne suivent pas leur ordre à l'écran. */
-static uint16_t character_chosen(const hd_machine *m, unsigned player)
-{
-    return hd_r16(m, CHARACTER_AT + (cursor(m, player) & 15u) * 2);
-}
+uint16_t character_at(const hd_machine *m, unsigned place) { return hd_r16(m, 0x02AF74 + (place & 15u) * 2); }
+
+static uint16_t character_chosen(const hd_machine *m, unsigned player) { return character_at(m, cursor(m, player)); }
 
 /* --- Préparation */
+
+/* Les dix portraits, dans le tampon en $7F:4000. */
+void portraits_tiles_load(hd_machine *m)
+{
+    tiles_load(m, 0x058000, 0x2000);
+    tiles_load(m, 0x05ACBC, 0x4000);
+    tiles_load(m, 0x05D42C, 0x6000);
+}
 
 /* $02:9D56 — S-CPU. L'original finit par une boucle sans fin, en $02:A0BF, qui tire des nombres au hasard. */
 void select_setup(hd_machine *m)
@@ -118,9 +125,7 @@ void select_setup(hd_machine *m)
     palettes_setup(m, PALETTES, sizeof PALETTES / sizeof *PALETTES);
     hd_copy(m, 0x7F0000, 0x038140, 0x0280);            /* palettes des dix portraits, puis leurs tuiles */
     hd_add8(m, G_UPLOAD_LATER, 1);
-    tiles_load(m, 0x058000, 0x2000);
-    tiles_load(m, 0x05ACBC, 0x4000);
-    tiles_load(m, 0x05D42C, 0x6000);
+    portraits_tiles_load(m);
     hd_copy(m, TEXT_MAP, 0x7F0800, 0x0800);
     hd_w8(m, G_UPLOAD_LATER, 0);
     portraits_update(m);
@@ -130,8 +135,7 @@ void select_setup(hd_machine *m)
 /* Effets de l'écran : couleur du fond, bandes et fenêtres des ronds de lumière. */
 static void effects_start(hd_machine *m)
 {
-    hdma_set_from(m, 1, 0x3101, 0x06D646, 2);
-    display_set(m, P_CGWSEL, 1);
+    backdrop_start(m);
     hdma_set_from(m, 2, 0x2C00, WINDOW_BANDS, 2);
     hdma_set_from(m, 3, 0x2E40, 0x02BDF3, 0);
     hdma_set_from(m, 0, 0x2644, 0x02BDEC, 0x7E);
@@ -289,16 +293,18 @@ void portrait_name_draw(hd_machine *m, unsigned player)
     portraits_map_send(m);
 }
 
-/* $02:B164 (joueur 1) et $02:B195 (joueur 2) — S-CPU. */
-void portrait_tiles_send(hd_machine *m, unsigned player)
+void portrait_ask(hd_machine *m, unsigned side, uint16_t character)
 {
-    uint32_t transfer = player ? 0x94 : 0x8D;
-    hd_w16(m, transfer, player ? 0x0800 : 0);
-    hd_w16(m, transfer + 2, hd_r16(m, 0x02AFAC + character_chosen(m, player) * 2u) + 0x4000);
+    uint32_t transfer = side ? 0x94 : 0x8D;
+    hd_w16(m, transfer, side ? 0x0800 : 0);
+    hd_w16(m, transfer + 2, hd_r16(m, 0x02AFAC + character * 2u) + 0x4000);
     hd_w8(m, transfer + 4, 0x7F);
     hd_w16(m, transfer + 5, 0x0C80);
-    hd_set8(m, G_TRANSFERS, player ? 2 : 1);
+    hd_set8(m, G_TRANSFERS, side ? 2 : 1);
 }
+
+/* $02:B164 (joueur 1) et $02:B195 (joueur 2) — S-CPU. */
+void portrait_tiles_send(hd_machine *m, unsigned player) { portrait_ask(m, player, character_chosen(m, player)); }
 
 /* $02:B1F5 (joueur 1) et $02:B224 (joueur 2) — S-CPU. */
 void portrait_palette_load(hd_machine *m, unsigned player)

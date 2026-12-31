@@ -341,6 +341,9 @@ uint32_t console_main_loop(int mode)
     case 4: return 0x02818E;
     case 5: return 0x028EC0;
     case 6: return 0x02A0BF;
+    case 7: return 0x02C01A;
+    case 8: return 0x02C2C2;
+    case 9: return 0x02A61C;
     default: return 0;
     }
 }

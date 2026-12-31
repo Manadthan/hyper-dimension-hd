@@ -43,7 +43,7 @@ TRACED = {
 }
 # Sessions relevées dans Mesen depuis la mise sous tension : (scénario, dernière image).
 TRACED_MENUS = {"mesen_menus": ("versus_cpu", 2400), "mesen_options": ("options", 2600), "mesen_essai": ("practice", 2400),
-                "mesen_intro": ("intro", 6700)}
+                "mesen_intro": ("intro", 6700), "mesen_tournoi": ("tournament_computer", 10200)}
 # États de départ relevés dans Mesen, d'où hd_check joue avec des manettes tirées au hasard.
 PAIRS = ((0, 1, 0), (2, 3, 1), (4, 5, 2), (6, 7, 0), (8, 9, 1))
 STARTS = {f"sol_{a}_{b}": (versus, a, b, s, (2700,)) for a, b, s in PAIRS}
@@ -114,14 +114,16 @@ def _settled(s: Snapshot) -> bool:
     return not s.byte(0x3E) and s.byte(0x32) == s.byte(0x36)
 
 
-def _aligned(folder: Path) -> list[tuple[int, Snapshot, Snapshot]]:
-    """Trames complètes d'un relevé de Mesen : (graine à l'entrée, image qui suit l'interruption, première image où tout est posé)."""
+def _aligned(folder: Path) -> list[tuple[int, Snapshot, Snapshot | None]]:
+    """Trames complètes d'un relevé de Mesen : (graine à l'entrée, image qui suit l'interruption, première image où tout est posé).
+    Celle-ci manque quand une préparation finit entre le relevé d'une image et l'interruption suivante : la trame est jouée, pas
+    comparée."""
     shots = {s.frame: s for s in snapshots(folder)}
+    starts = [(frame, seed) for frame, seed, busy in interruptions(folder) if not busy and frame in shots and frame - 1 in shots]
     out = []
-    for frame, seed in interruptions(folder):
-        ends = [shots[f] for f in range(frame, min(frame + 200, max(shots) + 1)) if f in shots and _settled(shots[f])][:1]
-        if frame - 1 in shots and _settled(shots[frame - 1]) and ends:
-            out.append((seed, shots[frame], ends[0]))
+    for (frame, seed), (following, _) in zip(starts, [*starts[1:], (max(shots) + 1, 0)]):
+        ends = [shots[f] for f in range(frame, following) if f in shots and _settled(shots[f])][:1]
+        out.append((seed, shots[frame], ends[0] if ends else None))
     return out
 
 
@@ -133,7 +135,7 @@ def _traced(rom: Path, name: str) -> str:
     else:
         build, end = SCENARIOS[TRACED_MENUS[name][0]], TRACED_MENUS[name][1]
         start, lines = 0, (f"snap 1 {end} 1",)
-    if not (folder / "nmi.bin").exists():
+    if not (folder / "interruptions.bin").exists():
         (folder / "scenario.txt").unlink(missing_ok=True)
     if _trace(rom, folder, build, end, *lines) or not (folder / "frames.bin").exists():
         (folder / "state.bin").write_bytes(_state(folder / f"dump_{start}.bin") if start else b"")
@@ -221,7 +223,9 @@ def replay(rom: Path, name: str) -> tuple[int, str]:
     for i, (_, _, s) in enumerate(_aligned(folder)):
         mine = ours[i * size:(i + 1) * size]
         if len(mine) < size:
-            return count, f"image {s.frame}, hors de la console"
+            return count, f"trame {i}, hors de la console"
+        if not s:
+            continue
         theirs = bytes(s.wram[:LOW]) + bytes(s.iram[:IRAM]) + bytes(s.bwram[:BWRAM])
         for a, b in parts:
             if mine[a:b] != theirs[a:b]:

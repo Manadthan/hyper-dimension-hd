@@ -36,6 +36,9 @@ void cursor_draw(hd_machine *m, unsigned player);
 void cursors_draw(hd_machine *m);
 void portrait_name_draw(hd_machine *m, unsigned player);
 void portrait_tiles_send(hd_machine *m, unsigned player);
+uint16_t character_at(const hd_machine *m, unsigned place);           /* place à l'écran, de 0 à 9 */
+void portraits_tiles_load(hd_machine *m);
+void portrait_ask(hd_machine *m, unsigned side, uint16_t character); /* `side` : 0 à gauche, 1 à droite */
 void portrait_palette_load(hd_machine *m, unsigned player);
 void portraits_update(hd_machine *m);
 void portraits_clear(hd_machine *m);

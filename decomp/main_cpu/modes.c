@@ -16,7 +16,10 @@ static const mode_routines MODES[MODE_COUNT] = {
     [MODE_FIGHT] = { fight_start, fight_frame },
     [MODE_TITLE] = { title_setup, title_frame },
     [MODE_INTRO] = { intro_setup, intro_frame },
-    [MODE_SELECT] = { select_setup, select_frame }
+    [MODE_SELECT] = { select_setup, select_frame },
+    [MODE_ENTRY] = { entry_setup, entry_frame },
+    [MODE_TABLE] = { table_setup, table_frame },
+    [MODE_QUOTE] = { quote_setup, quote_frame }
 };
 
 bool mode_known(int mode) { return mode >= 0 && mode < MODE_COUNT && MODES[mode].frame; }

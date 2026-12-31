@@ -125,12 +125,16 @@ void map_block_copy(hd_machine *m, uint16_t from, uint16_t to)
     }
 }
 
-/* Les attributs ajoutés sont toujours nuls dans le jeu. */
-void map_block_draw(hd_machine *m, uint16_t from, uint16_t to, uint16_t columns, uint16_t rows, uint16_t skip)
+void map_block_place(hd_machine *m, uint16_t attributes, uint16_t from, uint16_t to, uint16_t columns, uint16_t rows, uint16_t skip)
 {
-    hd_w16(m, BLOCK_ATTRIBUTES, 0);
+    hd_w16(m, BLOCK_ATTRIBUTES, attributes);
     map_block_size(m, columns, rows, skip);
     map_block_copy(m, from, to);
+}
+
+void map_block_draw(hd_machine *m, uint16_t from, uint16_t to, uint16_t columns, uint16_t rows, uint16_t skip)
+{
+    map_block_place(m, 0, from, to, columns, rows, skip);
 }
 
 /* $02:B38B (retranche) et $02:B3B4 (ajoute) — S-CPU. Change la palette d'un rectangle de la banque $7E. */

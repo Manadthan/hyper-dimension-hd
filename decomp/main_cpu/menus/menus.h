@@ -1,4 +1,5 @@
-/* Introduction, titre, menu, options et choix des combattants : préparation et trame de chacun de ces modes. */
+/* Introduction, titre, menu, options, choix des combattants, tournoi, réplique du
+ * vainqueur : préparation et trame de chacun de ces modes. */
 #ifndef HD_MENUS_H
 #define HD_MENUS_H
 
@@ -13,5 +14,11 @@ void title_setup(hd_machine *m);
 int title_frame(hd_machine *m);
 void select_setup(hd_machine *m);
 int select_frame(hd_machine *m);
+void entry_setup(hd_machine *m);
+int entry_frame(hd_machine *m);
+void table_setup(hd_machine *m);
+int table_frame(hd_machine *m);
+void quote_setup(hd_machine *m);
+int quote_frame(hd_machine *m);
 
 #endif

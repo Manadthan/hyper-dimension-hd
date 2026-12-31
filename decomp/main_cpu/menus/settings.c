@@ -44,9 +44,8 @@ void settings_draw(hd_machine *m)
 /* $02:B517 — S-CPU. « 1P », « 2P » ou « CP » de chaque côté, puis les valeurs. */
 void settings_page_draw(hd_machine *m)
 {
-    enum { DIGIT_1 = 0x2C2, DIGIT_2 = 0x2C4, LETTER_C = 0x2E8 };
-    tile16_place(m, 0x10F4, hd_r16(m, M_ALONE_1) ? LETTER_C : DIGIT_2);
-    tile16_place(m, 0x10C4, hd_r16(m, M_ALONE_2) ? LETTER_C : DIGIT_1);
+    tile16_place(m, 0x10F4, hd_r16(m, M_ALONE_1) ? TILE_COMPUTER : TILE_PLAYER_2);
+    tile16_place(m, 0x10C4, hd_r16(m, M_ALONE_2) ? TILE_COMPUTER : TILE_PLAYER_1);
     line_color(m, 3, LIT);
     settings_draw(m);
     settings_send(m);

@@ -769,11 +769,11 @@ static uint16_t player_pad(const hd_machine *m, uint16_t fighter, player *p)
     return p->last = pad;
 }
 
-/* Joueur des menus : un bouton au hasard, le plus souvent bref, parfois tenu pour que son effet se répète. Il ne valide ni
- * l'histoire ni le tournoi, dont les modes ne sont pas reconstruits, et n'abrège l'introduction qu'avec une graine impaire. */
+/* Joueur des menus : un bouton au hasard, le plus souvent bref, parfois tenu pour que son effet se répète. Il ne valide pas
+ * l'histoire, dont les modes ne sont pas reconstruits, et n'abrège l'introduction qu'avec une graine impaire. */
 static uint16_t menu_pad(const hd_machine *m, player *p, bool hurry)
 {
-    enum { A = 0x0080, X = 0x0040, B = 0x8000, START = 0x1000 };
+    enum { A = 0x0080, X = 0x0040, B = 0x8000, Y = 0x4000, SELECT = 0x2000, START = 0x1000, HISTORY = 0, TITLE = 4, ENTRY = 7, TABLE = 8 };
     static const uint16_t OFTEN[16] = { A, A, A, 0x0800, 0x0800, 0x0400, 0x0400, 0x0400, 0x0200, 0x0200, 0x0200, 0x0100, 0x0100, 0x0100, X, B };
     int mode = hd_r8(m, 0x36);
     if (p->rest-- > 0)
@@ -784,9 +784,13 @@ static uint16_t menu_pad(const hd_machine *m, player *p, bool hurry)
     }
     p->rest = next_random() % 8 ? 1 + (int)(next_random() % 4) : 60;
     uint16_t button = OFTEN[next_random() % 16];
+    if ((mode == ENTRY || mode == TABLE) && next_random() % 2)
+        button = (uint16_t[]){ Y, Y, X, A, SELECT, A, X, mode == ENTRY && !(next_random() % 4) ? START : A }[next_random() % 8];
+    if (mode >= ENTRY && button == B && next_random() % 4)
+        button = A;
     if (mode == 5)
         button = hurry && !(next_random() % 8) ? (next_random() % 2 ? START : A) : 0;
-    if (mode == 4 && hd_r8(m, 0x1A04) >= 3 && hd_r8(m, 0x1A04) < 6 && !(hd_r8(m, G_GAME_TYPE) & 1) && hd_r8(m, G_GAME_TYPE) != 4 && button == A)
+    if (mode == TITLE && hd_r8(m, 0x1A04) >= 3 && hd_r8(m, 0x1A04) < 6 && hd_r8(m, G_GAME_TYPE) == HISTORY && button == A)
         button = 0x0400;
     if (mode == 4 && hd_r8(m, 0x1A04) == 5 && !hd_r8(m, 0x1B88) && hurry && next_random() % 4)
         button = hd_r8(m, G_GAME_TYPE) == 4 ? A : 0x0400; /* passer d'abord par les options, jusqu'à interdire les changements de décor */
@@ -810,7 +814,7 @@ static int play(hd_console *c, int count, uint32_t seed, const char *manner, FIL
         uint16_t frame[3] = { (uint16_t)next_random() };
         for (int k = 0; k < 2; k++) {
             players[k].favorite = seed % 5 * 4 + (uint32_t)i / 600 + (uint32_t)k * 9;
-            if (menus && !fighting)
+            if (menus ? !fighting : hd_r8(&c->m, 0x36) != 1)
                 pads[k] = menu_pad(&c->m, &players[k], seed & 1);
             else if (!skilled)
                 pads[k] = random_pad(pads[k]);
