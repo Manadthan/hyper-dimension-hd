@@ -46,7 +46,7 @@ void state_released(hd_machine *m, uint16_t fighter)
 {
     if (!hd_r8(m, fighter + FT_STATE_TIME)) {
         hd_scripted_hit hit = {
-            .damage = 0x50, .state = hd_r8(m, G_FLIGHT) ? 0x75 : 0x1B, .facing = hd_r16(m, fighter + FT_FACING) ^ 0x40,
+            .damage = 0x50, .state = hd_r16(m, G_FLIGHT) ? 0x75 : 0x1B, .facing = hd_r16(m, fighter + FT_FACING) ^ 0x40,
             .speed_x = 0x200, .speed_y = 0xFC00, .stun = 5,
         };
         fighter_scripted_damage(m, fighter_opponent(fighter), &hit);

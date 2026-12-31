@@ -2,6 +2,7 @@
 #include "entries.h"
 #include "fighter.h"
 #include "game.h"
+#include "object_hits.h"
 #include "objects.h"
 
 enum { ABSENT = 0x0080, BOX_X1 = 0, BOX_Y1 = 2, BOX_X2 = 4, BOX_Y2 = 6 };      /* dans la structure du combattant */
@@ -222,19 +223,12 @@ void sa1_guard_record(hd_machine *m, uint16_t attacker, uint16_t victim)
     record_attack(m, victim, hd_r8(m, attacker + FT_STATE), hd_r8(m, attacker + FT_PHASE));
 }
 
-/* $2A:8E31 — SA-1. Ce que devient un objet qui a touché, selon sa famille et son numéro. PAS ENCORE RECONSTRUIT. */
-static void object_consequence(hd_machine *m, uint16_t object, uint16_t victim)
-{
-    hd_call call = { .x = object, .y = victim, .sa1 = true };
-    m->hardware->original(m, 0x2A8E31, &call);
-}
-
 /* $2A:8C2F — SA-1. Touché par un objet : famille et numéro remplacent état et phase. */
 void sa1_object_hit_record(hd_machine *m, uint16_t object, uint16_t victim)
 {
     hd_set8(m, victim + FT_FLAGS_25, 0x0C);
     record_attack(m, victim, hd_r8(m, object), hd_r8(m, object + OB_NUMBER + 0u));
-    object_consequence(m, object, victim);
+    sa1_object_consequence(m, object, victim);
 }
 
 /* $2A:8D22 — SA-1. Objet bloqué. */
@@ -243,7 +237,7 @@ void sa1_object_guard_record(hd_machine *m, uint16_t object, uint16_t victim)
     hd_set8(m, victim + FT_FLAGS_25, 4);
     hd_set8(m, victim + FT_FLAGS_26, 1);
     record_attack(m, victim, hd_r8(m, object), hd_r8(m, object + OB_NUMBER + 0u));
-    object_consequence(m, object, victim);
+    sa1_object_consequence(m, object, victim);
 }
 
 /* --- Garde */

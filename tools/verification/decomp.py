@@ -1,20 +1,24 @@
-"""Compare le code reconstruit à l'original : python3 -m verification.decomp [check | table]
+"""Compare le code reconstruit à l'original : python3 -m verification.decomp [check | tour | table]
 
 check  joue des combats dans la console minimale (hd_check) et compare, sur la ROM locale :
          - la console elle-même à Mesen, image par image, dans quatre combats ;
          - chaque appel d'une routine à sa version C, sur le même état d'entrée, puis des variantes de ces états ;
          - des combats entiers où le code C remplace l'original.
        Résultats dans reports/decompilation.md. Les combats sont préparés une fois, dans reports/decomp.
+tour   joue 150 combats de plus avec les techniques des dix personnages, où le code C remplace l'original, et relève les états
+       par lesquels les combattants sont passés. Résultats dans reports/decompilation_tour.md.
 table  met à jour docs/decompilation.md, qui n'a besoin que du registre et des commentaires du code C.
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
 import os
 import re
 import struct
 import subprocess
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +31,7 @@ from tracing.traces import snapshots
 
 FIGHTS = REPO / "reports/decomp"
 REPORT = REPO / "reports/decompilation.md"
+TOUR_REPORT = REPO / "reports/decompilation_tour.md"
 TABLE = REPO / "docs/decompilation.md"
 WRAM, IRAM, BWRAM, LOW = 0x20000, 0x800, 0x2000, 0x2000
 JOBS = min(4, os.cpu_count() or 1)
@@ -39,10 +44,10 @@ TRACED = {
 # États de départ relevés dans Mesen, d'où hd_check joue avec des manettes tirées au hasard.
 PAIRS = ((0, 1, 0), (2, 3, 1), (4, 5, 2), (6, 7, 0), (8, 9, 1))
 STARTS = {f"sol_{a}_{b}": (versus, a, b, s, (2700,)) for a, b, s in PAIRS}
-STARTS |= {f"vol_{a}_{b}": (flight, a, b, s, (3000, 3300, 3600, 3900)) for a, b, s in PAIRS}
+STARTS |= {f"vol_{a}_{b}": (flight, a, b, s, (3300, 3301, 3600, 3601)) for a, b, s in PAIRS}
 # Suffixe : (joueurs confiés à l'ordinateur, ki de départ imposé, trames, genre de manettes).
-PLAYS = {"manettes": ((), None, 2500), "ordinateur": ((0x3100, 0x3200), None, 2500),
-         "ko": ((0x3200,), 25, 900)}
+PLAYS = {"techniques": ((), None, 2500, "techniques"), "ordinateur": ((0x3100, 0x3200), None, 2500, "hasard"),
+         "ko": ((0x3200,), 25, 900, "hasard")}
 
 
 class CheckError(Exception):
@@ -105,37 +110,51 @@ def _start(rom: Path, name: str) -> str:
     return name
 
 
-def _played(rom: Path, start: str, suffix: str, seed: int) -> str:
-    computer, ki, count = PLAYS[suffix]
-    states = [_state(p) for p in sorted((FIGHTS / f"depart_{start}").glob("dump_*.bin"))]
+def _begin(start: str, computer: tuple[int, ...], ki: dict[int, int]) -> bytearray:
+    """État de départ d'un combat : le premier relevé pris en plein combat (étape 4), dans le bon genre de décor, et hors d'une image
+    de retard ($3E), car la console attendrait sans fin la suite d'une trame qu'elle n'a pas commencée."""
     iram = lambda s, a: s[WRAM + a - 0x3000] | s[WRAM + a - 0x2FFF] << 8
-    # Le premier relevé pris dans un vrai combat, les deux joueurs debout, dans le bon genre de décor.
-    good = [s for s in states if s[0x32] == 1 and iram(s, 0x3160) and iram(s, 0x3260)
-            and bool(s[0x552]) == start.startswith("vol")]
-    if not good:
+    for path in sorted((FIGHTS / f"depart_{start}").glob("dump_*.bin")):
+        s = _state(path)
+        if (s[0x32] == 1 and s[0x37] & 0x3F == 4 and not s[0x3E] and iram(s, 0x3160) and iram(s, 0x3260)
+                and bool(s[0x552]) == start.startswith("vol")):
+            break
+    else:
         raise CheckError(f"{start} : aucun relevé pendant un combat")
-    state = good[0]
     for fighter in computer:
-        state[WRAM + fighter - 0x3000 + 0x26] |= 0x10
-    for fighter in (0x3100, 0x3200) if ki else ():
-        state[WRAM + fighter - 0x3000 + 0x60:WRAM + fighter - 0x3000 + 0x62] = struct.pack("<H", ki)
-    name = f"{start}_{suffix}"
+        s[WRAM + fighter - 0x3000 + 0x26] |= 0x10
+    for fighter, value in ki.items():
+        s[WRAM + fighter - 0x3000 + 0x60:WRAM + fighter - 0x3000 + 0x62] = struct.pack("<H", value)
+    return s
+
+
+def _play(rom: Path, name: str, state: bytes, count: int, seed: int, pads: str) -> str:
     folder = FIGHTS / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "state.bin").write_bytes(state)
-    run("play", rom, folder / "state.bin", count, seed, folder / "frames.bin")
+    run("play", rom, folder / "state.bin", count, seed, folder / "frames.bin", pads)
     return name
 
 
-def prepare(rom: Path) -> list[str]:
+def _played(rom: Path, start: str, suffix: str, seed: int) -> str:
+    computer, ki, count, pads = PLAYS[suffix]
+    return _play(rom, f"{start}_{suffix}", _begin(start, computer, dict.fromkeys((0x3100, 0x3200) if ki else (), ki)), count, seed, pads)
+
+
+def prepare_starts(rom: Path) -> None:
     if not HD_TRACE.exists():
         raise CheckError("hd_trace absent (scripts/bootstrap_tracer.sh)")
+    FIGHTS.mkdir(parents=True, exist_ok=True)
+    with open(FIGHTS / "verrou", "w") as lock, ThreadPoolExecutor(JOBS) as pool:
+        fcntl.flock(lock, fcntl.LOCK_EX)           # check et tour peuvent être lancés ensemble
+        list(pool.map(lambda n: _start(rom, n), STARTS))
+
+
+def prepare(rom: Path) -> list[str]:
+    prepare_starts(rom)
     with ThreadPoolExecutor(JOBS) as pool:
         traced = [pool.submit(_traced, rom, n) for n in TRACED]
-        starts = [pool.submit(_start, rom, n) for n in STARTS]
         names = [f.result() for f in traced]
-        for f in starts:
-            f.result()
         jobs = [(s, p) for s in STARTS for p in PLAYS]
         return names + [f.result() for f in [pool.submit(_played, rom, s, p, 7 * i + 1) for i, (s, p) in enumerate(jobs)]]
 
@@ -226,6 +245,93 @@ def check(rom_path: Path, variants: int) -> dict:
     return doc
 
 
+# --- Tour des techniques
+
+OBJECT_TABLES = ((0xB79F, 10), (0xB97E, 16), (0xBEEE, 7), (0xC03E, 15), (0xC4D4, 6), (0xC9F3, 13), (0xCFDA, 22), (0xC5E1, 11),
+                 (0xD52A, 24), (0xDA10, 27), (0xE0ED, 39))      # par famille : table des routines, nombre de numéros
+TOUR_SEEDS = range(15)     # voir play dans hd_check.c : cinq graines par façon de jouer
+LOW_KI = 80                # certaines techniques exigent moins de 81 de ki ($0D:F652)
+
+
+def _toured(rom: Path, start: str, seed: int) -> tuple[str, int, str, Counter]:
+    """Joue un combat puis le compare ; rend (nom, trames, premier écart, trames passées par (personnage, état) et par
+    ("objet", personnage, famille, numéro))."""
+    alone = {1: 0x3100, 2: 0x3200}.get(seed // 5)
+    name = _play(rom, f"tour/{start}_{seed}", _begin(start, (), {alone: LOW_KI} if alone else {}), 2500, seed, "techniques")
+    folder = FIGHTS / name
+    text = run("swap", rom, folder / "state.bin", folder / "frames.bin")
+    seen = Counter({(int(c), int(s, 16)): int(n) for c, s, n in re.findall(r"^état\t(\d+)\t(\w+)\t(\d+)$", text, re.M)})
+    for c, family, number, n in re.findall(r"^objet\t(\d+)\t(\w)\t(\w+)\t(\d+)$", text, re.M):
+        seen["objet", int(c), int(family, 16), int(number, 16)] = int(n)
+    if found := re.search(r"^trames (\d+) ", text, re.M):
+        for path in folder.iterdir():              # un combat identique se rejoue en une seconde : rien à garder
+            path.unlink()
+        folder.rmdir()
+        return name, int(found[1]), "", seen
+    return name, 0, re.search(r"^trame .*", text, re.M)[0], seen
+
+
+def state_routines(rom: bytes) -> dict[int, set[tuple[int, int]]]:
+    """Routine d'état -> couples (personnage, état) qui y mènent, d'après les tables de $0F:8061."""
+    at = lambda a: (a >> 16 & 0x7F) * 0x8000 + (a & 0x7FFF)
+    word = lambda a: rom[at(a)] | rom[at(a) + 1] << 8
+    out: dict[int, set[tuple[int, int]]] = {}
+    for character in range(10):
+        table = 0x0F0000 | word(0x0F8061 + 2 * character)
+        for state in range(256):
+            entry = table + 3 * state
+            out.setdefault(word(entry) | rom[at(entry + 2)] << 16, set()).add((character, state))
+    return out
+
+
+def object_routines(rom: bytes) -> dict[int, set[tuple[int, int]]]:
+    """Routine d'objet -> couples (famille, numéro) qui y mènent, d'après les onze tables de $0F."""
+    word = lambda a: rom[0x78000 + (a & 0x7FFF)] | rom[0x78000 + (a & 0x7FFF) + 1] << 8
+    out: dict[int, set[tuple[int, int]]] = {}
+    for family, (table, count) in enumerate(OBJECT_TABLES):
+        for number in range(count):
+            out.setdefault(0x0F0000 | word(table + 2 * number), set()).add((family, number))
+    return out
+
+
+def tour(rom_path: Path) -> dict:
+    prepare_starts(rom_path)
+    seen: Counter = Counter()
+    with ThreadPoolExecutor(JOBS) as pool:
+        fights = [f.result() for f in [pool.submit(_toured, rom_path, s, n) for n in TOUR_SEEDS for s in STARTS]]
+    for *_, states in fights:
+        seen += states
+    names = {r.address: r.name for r in registry() if r.cpu == "S-CPU"}
+    rom = load_rom(rom_path).data
+    name = lambda a: f"{names[a]} {_address(a)}"
+    states = {name(a): sum(seen[u] for u in users) for a, users in state_routines(rom).items() if a in names}
+    objects = {name(a): sum(n for k, n in seen.items() if k[0] == "objet" and k[2:] in users)
+               for a, users in object_routines(rom).items() if a in names}
+    owners: dict[int, set[int]] = {}
+    for k in seen:
+        if k[0] == "objet":
+            owners.setdefault(k[2], set()).add(k[1])
+    return {"fights": [f[:3] for f in fights], "states": states, "objects": objects, "owners": owners}
+
+
+def write_tour(doc: dict) -> None:
+    missing = {k: sorted(n for n, frames in doc[k].items() if not frames) for k in ("states", "objects")}
+    lines = ["# Tour des techniques", "", "Généré par `python3 -m verification.decomp tour`.", "",
+             f"{len(doc['fights'])} combats, {sum(f[1] for f in doc['fights'])} trames identiques avec le code C.",
+             f"{len(doc['states']) - len(missing['states'])} routines d'état jouées sur {len(doc['states'])}.",
+             f"{len(doc['objects']) - len(missing['objects'])} routines d'objet jouées sur {len(doc['objects'])}.",
+             "", "## Écarts", ""]
+    lines += [f"- {n} : {bad}" for n, _, bad in doc["fights"] if bad] or ["Aucun."]
+    lines += ["", "## Routines d'état jamais jouées ici", "", *(f"- `{n}`" for n in missing["states"])]
+    lines += ["", "## Routines d'objet jamais jouées ici", "", *(f"- `{n}`" for n in missing["objects"])]
+    lines += ["", "## Personnages dont les objets sont de chaque famille", ""]
+    lines += [f"- famille {family:X} : {', '.join(map(str, sorted(who)))}" for family, who in sorted(doc["owners"].items())]
+    TOUR_REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+FIGHT_STEPS = 0x0E836B     # sa table mène aux étapes du combat, encore jouées par l'original
+
+
 def _coverage(rom_path: Path, results: dict, bits: bytes, size: int) -> None:
     """Part des instructions de chaque routine exécutées pendant ces comparaisons."""
     from disassembler.annotations import load_annotations
@@ -237,9 +343,20 @@ def _coverage(rom_path: Path, results: dict, bits: bytes, size: int) -> None:
     a = analyze(rom, find_header(rom), annotations=load_annotations(identify(rom)["hashes"]["sha256"]))
     for cpu, first in (("S-CPU", 0), ("SA-1", size)):
         starts = {address for who, address in results if who == cpu}
-        for pc, func in owners(a, cpu).items():
-            if func in starts:
-                results[cpu, func].code.add(pc)
+        owner = owners(a, cpu)
+        inside = {s: s for s in starts}            # étape d'une routine, atteinte par sa table de sauts -> cette routine
+        grown = True
+        while grown:
+            grown = False
+            for (pc, *_), switch in a.tracers[cpu].dispatches.items():
+                if (home := inside.get(owner.get(pc))) is None or home == FIGHT_STEPS:
+                    continue
+                for target in switch.targets:
+                    if target not in inside:
+                        inside[target], grown = home, True
+        for pc, func in owner.items():
+            if func in inside:
+                results[cpu, inside[func]].code.add(pc)
         for (who, _), r in results.items():
             if who == cpu:
                 r.covered = sum(bits[first + o // 8] >> (o % 8) & 1 for o in map(a.bus.rom_offset, r.code))
@@ -313,13 +430,22 @@ def table() -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="verification.decomp", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--rom")
-    parser.add_argument("command", nargs="?", default="check", choices=("check", "table"))
+    parser.add_argument("command", nargs="?", default="check", choices=("check", "tour", "table"))
     parser.add_argument("--variants", type=int, default=30, help="variantes par état d'entrée retenu")
     args = parser.parse_args(argv)
     try:
         if args.command == "table":
             TABLE.write_text(table(), encoding="utf-8")
             return 0
+        if args.command == "tour":
+            doc = tour(find_rom(args.rom))
+            write_tour(doc)
+            bad = [f"{n} : {text}" for n, _, text in doc["fights"] if text]
+            print("\n".join(bad[:20]) or "Aucun écart.")
+            for kind, what in (("states", "d'état"), ("objects", "d'objet")):
+                print(f"{sum(n > 0 for n in doc[kind].values())} routines {what} jouées sur {len(doc[kind])}.")
+            print(f"Rapport : {TOUR_REPORT}")
+            return 1 if bad else 0
         doc = check(find_rom(args.rom), args.variants)
     except (RomError, CheckError) as err:
         print(f"Erreur : {err}", file=sys.stderr)

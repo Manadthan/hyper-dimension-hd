@@ -17,6 +17,9 @@
 #include "graphics.h"
 #include "hud.h"
 #include "movement.h"
+#include "object_hits.h"
+#include "object_table.h"
+#include "object_tools.h"
 #include "objects.h"
 #include "reactions.h"
 #include "scenes.h"
@@ -227,6 +230,7 @@ ADAPT(sa1_objects_clash)
     sa1_objects_clash(m, hd_r16(m, 0x30B4), hd_r16(m, 0x30B6));
 }
 ADAPT(sa1_hit_record) { sa1_hit_record(m, r->x, r->y); }
+ADAPT(sa1_object_consequence) { sa1_object_consequence(m, r->x, r->y); }
 ADAPT(sa1_object_hit_record) { sa1_object_hit_record(m, r->x, r->y); }
 ADAPT(sa1_guard_record) { sa1_guard_record(m, r->x, r->y); }
 ADAPT(sa1_object_guard_record) { sa1_object_guard_record(m, r->x, r->y); }
@@ -386,6 +390,32 @@ ADAPT(piccolo_state_ba) { piccolo_state_ba(m, r->x, r->y); }
 ADAPT(piccolo_state_d3) { piccolo_state_d3(m, r->x, r->y); }
 #define CHARACTER_ADAPT(at, function) static void run_##at(hd_machine *m, hd_regs *r) { function(m, r->x); }
 HD_CHARACTER_STATES(CHARACTER_ADAPT)
+HD_OBJECT_ROUTINES(CHARACTER_ADAPT)
+ON_X(object_move) ON_X(object_flicker_move) ON_X(object_fall) ON_X(object_waver) ON_X(object_keep_on_screen) ON_X(object_place_beside)
+ON_X(object_place_around) ON_X(object_blink) ON_X(object_image_from_frame) ON_X(object_alternate_12) ON_X(object_cycle_3)
+ON_X(object_cycle_4) ON_X(object_palette_smoke) ON_X(object_palette_blink) ON_X(object_palette_alternate) ON_X(object_sound)
+ON_X(fighter_enter_duel_end)
+PLAIN(random_step)
+ADAPT(object_target) { (void)m; r->y = object_target(r->x); }
+ADAPT(object_owner_left) { r->p = (uint8_t)((r->p & ~F_C) | (object_owner_left(m, r->x, (uint8_t)r->a) ? F_C : 0)); r->y = object_owner(r->x); }
+ADAPT(object_head_present) { r->p = (uint8_t)((r->p & ~F_C) | (object_head_present(m, r->x) ? F_C : 0)); }
+ADAPT(object_target_place)
+{
+    uint16_t x = hd_r16(m, 0x00), y = hd_r16(m, 0x02);
+    object_target_place(m, r->x, &x, &y);
+    hd_w16(m, 0x00, x);
+    hd_w16(m, 0x02, y);
+}
+ADAPT(object_cycle_5) { object_cycle_image(m, r->x, 5); }
+ADAPT(object_cycle_6) { object_cycle_image(m, r->x, 6); }
+ADAPT(object_palette_cycle_1) { object_palette_cycle(m, r->x, 0x0FBAAC); }
+ADAPT(object_palette_cycle_2) { object_palette_cycle(m, r->x, 0x0FBF9A); }
+ADAPT(object_palette_cycle_5) { object_palette_cycle(m, r->x, 0x0FCA97); }
+ADAPT(object_beam_stretch) { object_beam_stretch(m, r->x, hd_r8(m, 0x00)); }
+ADAPT(object_beam_stretch_from) { object_beam_stretch_from(m, r->x, hd_r8(m, 0x00), hd_r16(m, 0x02)); }
+ADAPT(object_beam_follow) { object_beam_follow(m, r->x, hd_r8(m, 0x00)); }
+ADAPT(object_follow_begin) { r->y = object_follow_begin(m, r->x); }
+ADAPT(object_follow_end) { object_follow_end(m, r->x, r->y); }
 ADAPT(state_carried) { state_carried(m, r->x, r->y); }
 ADAPT(object_spawn_on_screen) { (void)r; object_spawn_on_screen(m, (uint8_t)r->a); }
 ADAPT(fighter_extra_graphics_load) { fighter_extra_graphics_load(m, r->x, r->a, r->y); }
@@ -446,12 +476,6 @@ static bool domain_attacker(const hd_machine *m, const hd_regs *r)
 {
     return routine_move_exists(m, hd_r8(m, r->x), hd_r8(m, r->x + FT_STATE + 0u));
 }
-static bool domain_clash(const hd_machine *m, const hd_regs *r)
-{
-    (void)r;
-    int a = hd_r16(m, 0x30B4) - OBJECTS, b = hd_r16(m, 0x30B6) - OBJECTS;
-    return !(a & 0x1F) && a >= 0 && a < 0xA0 && (b & 0x1F) == 0x10 && b >= 0 && b < 0xA0;
-}
 static bool a_player(int address) { return address == PLAYER_1 || address == PLAYER_2; }
 static bool domain_player(const hd_machine *m, const hd_regs *r) { (void)r; return a_player(hd_r16(m, 0x1C)); }
 static bool domain_player_x(const hd_machine *m, const hd_regs *r) { (void)m; return a_player(r->x); }
@@ -489,6 +513,14 @@ static bool object_exists(const hd_machine *m, uint32_t object)
     static const uint8_t KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
     int family = hd_r8(m, object) & 15;
     return family <= 10 && hd_r8(m, object + OB_NUMBER) < KINDS[family];
+}
+bool routine_object_exists(const hd_machine *m, uint32_t object) { return object_exists(m, object); }
+static bool domain_clash(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    int a = hd_r16(m, 0x30B4) - OBJECTS, b = hd_r16(m, 0x30B6) - OBJECTS;
+    return !(a & 0x1F) && a >= 0 && a < 0xA0 && (b & 0x1F) == 0x10 && b >= 0 && b < 0xA0 &&
+           object_exists(m, hd_r16(m, 0x30B4)) && object_exists(m, hd_r16(m, 0x30B6));
 }
 static bool domain_oam(const hd_machine *m, const hd_regs *r)
 {
@@ -542,14 +574,63 @@ static bool domain_recharge(const hd_machine *m, const hd_regs *r)
     (void)r;
     return hd_r16(m, PLAYER_1 + 0x66) < 78 && hd_r16(m, PLAYER_2 + 0x66) < 78 && (r->x < 78 || r->x >= 0x3000);
 }
+static uint32_t object_address(const hd_machine *m, uint32_t object)
+{
+    static const uint16_t TABLES[] = { 0xB79F, 0xB97E, 0xBEEE, 0xC03E, 0xC4D4, 0xC9F3, 0xCFDA, 0xC5E1, 0xD52A, 0xDA10, 0xE0ED };
+    return 0x0F0000u | hd_r16(m, 0x0F0000u + TABLES[hd_r8(m, object) & 15] + hd_r8(m, object + OB_NUMBER) * 2u);
+}
+/* Un objet connu, à une étape que prévoit la table de sa routine, et qui ne se trouve pas dans un des cas où l'original se perd. */
+static bool object_step_exists(const hd_machine *m, uint32_t object)
+{
+    static const struct { uint32_t address; uint8_t at, mask, count; } STEPS[] = {
+        { 0x0FBCAB, OB_TIME, 15, 7 }, { 0x0FC13E, OB_TIME, 255, 8 }, { 0x0FC328, OB_IMAGE, 255, 10 }, { 0x0FC5FA, OB_IMAGE, 15, 4 },
+        { 0x0FC907, OB_IMAGE, 15, 2 }, { 0x0FCB68, OB_IMAGE, 255, 3 }, { 0x0FCC83, OB_TIME, 255, 6 }, { 0x0FD55D, OB_IMAGE, 255, 3 },
+        { 0x0FD67F, OB_IMAGE, 255, 3 }, { 0x0FDA85, OB_TIME, 255, 5 },
+    };
+    if (!object_exists(m, object))
+        return false;
+    uint32_t address = object_address(m, object);
+    for (unsigned i = 0; i < sizeof STEPS / sizeof *STEPS; i++) {
+        if (STEPS[i].address == address && (hd_r8(m, object + STEPS[i].at) & STEPS[i].mask) >= STEPS[i].count)
+            return false;
+    }
+    /* $0F:D400 sans place libre laisse un mot sur la pile ; $0F:CDA7 lit le côté de l'adversaire à une adresse restée dans Y, ce qui
+     * ne compte que contre le personnage 3. */
+    if (address == 0x0FD400)
+        return object_free_slot(m, object_owner((uint16_t)object));
+    return address != 0x0FCC83 || hd_r8(m, object + OB_TIME) != 3 || hd_r8(m, object_target((uint16_t)object)) != 3;
+}
 static bool domain_objects(const hd_machine *m, const hd_regs *r)
 {
     (void)r;
     for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
-        if (hd_r8(m, at) && !object_exists(m, at))
+        if (hd_r8(m, at) && !object_step_exists(m, at))
             return false;
     }
     return true;
+}
+static bool domain_object_tool(const hd_machine *m, const hd_regs *r)
+{
+    (void)m;
+    return r->x >= OBJECTS && r->x < OBJECTS_END && !(r->x & 15) && (r->y & 0xF000) == 0x3000;
+}
+/* Un objet connu et celui qu'il vise ; pour la suite du coup, sa sorte est déjà notée chez la victime. */
+static bool domain_object_meets(const hd_machine *m, const hd_regs *r)
+{
+    return r->x >= OBJECTS && r->x < OBJECTS_END && !(r->x & 15) && r->y == object_target(r->x) && object_exists(m, r->x);
+}
+static bool domain_object_hit(const hd_machine *m, const hd_regs *r)
+{
+    static const uint8_t KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
+    int family = hd_r8(m, r->y + FT_HIT_STATE + 0u) & 15;
+    return domain_object_meets(m, r) && family <= 10 && hd_r8(m, r->y + FT_HIT_PHASE + 0u) < KINDS[family];
+}
+/* Y est déjà le propriétaire. */
+static bool domain_object_owned(const hd_machine *m, const hd_regs *r) { return domain_object_tool(m, r) && r->y == object_owner(r->x); }
+static bool domain_object_step(const hd_machine *m, const hd_regs *r)
+{
+    return r->x >= OBJECTS && r->x < OBJECTS_END && !(r->x & 15) && hd_r8(m, r->x) & 0x80 && object_step_exists(m, r->x) &&
+           object_address(m, r->x) == ((uint32_t)r->pb << 16 | r->pc);
 }
 static bool domain_object(const hd_machine *m, const hd_regs *r) { return object_exists(m, r->x); }
 static bool domain_speed(const hd_machine *m, const hd_regs *r) { return (r->x == PLAYER_1 || r->x == PLAYER_2) && !hd_r8(m, r->x + 1u); }
@@ -635,7 +716,13 @@ static bool object_image_exists(const hd_machine *m, uint32_t object)
     uint32_t images = bank | hd_r16(m, numbers + hd_r8(m, object + OB_NUMBER) * 2u);
     return object_exists(m, object) && rom_address(hd_r24(m, images + hd_r8(m, object + OB_IMAGE) * 3u));
 }
-static bool domain_object_box(const hd_machine *m, const hd_regs *r) { return object_image_exists(m, r->x); }
+/* Le rectangle de cette image est en ROM : table $2A:9AE3 par famille, puis numéro, puis image. */
+static bool domain_object_box(const hd_machine *m, const hd_regs *r)
+{
+    uint32_t bank = 0x2A0000, family = bank | hd_r16(m, 0x2A9AE3 + (hd_r8(m, r->x) & 15u) * 2);
+    uint32_t number = bank | hd_r16(m, family + hd_r8(m, r->x + OB_NUMBER) * 2u);
+    return object_image_exists(m, r->x) && hd_r16(m, number + hd_r8(m, r->x + OB_IMAGE) * 2u) >= 0x8000;
+}
 static bool domain_object_draw(const hd_machine *m, const hd_regs *r)
 {
     return domain_oam(m, r) && (!(hd_r8(m, r->x) & 0x80) || object_image_exists(m, r->x));
@@ -840,6 +927,139 @@ static void any_technique_distance(hd_machine *m, hd_regs *r, uint32_t random)
     any_technique(m, r, random);
     r->y = (uint16_t)((random >> 8) % 128 - 32);
 }
+/* Une valeur comparée par la routine, ou une de ses voisines : c'est là que se voit une limite mal recopiée. */
+typedef struct { uint8_t values[64]; uint32_t count; } hd_limits;
+static hd_limits limits_of(const hd_machine *m, uint32_t address)
+{
+    hd_limits out = { .count = 0 };
+    for (uint32_t at = address; at < address + 0x80 && out.count < 62; at++) {
+        int op = hd_r8(m, at), value = hd_r8(m, at + 1);
+        if (op == 0xC9 || ((op == 0xA0 || op == 0xA9) && value >= 0x90))      /* cmp ; ldy ou lda d'un numéro d'état */
+            out.values[out.count++] = (uint8_t)value;
+    }
+    return out;
+}
+static int near_limit(hd_picker *p, const hd_limits *limits, int otherwise)
+{
+    if (!limits->count || next(p) % 4 == 0)
+        return otherwise;
+    return limits->values[next(p) % limits->count] + (int)(next(p) % 4) - 2;
+}
+/* Un objet dont la sorte mène à la routine essayée, avec des valeurs voisines de celles du jeu. */
+static void any_object(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint8_t COUNTS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
+    hd_picker p = { .seed = random };
+    uint32_t address = (uint32_t)r->pb << 16 | r->pc;
+    hd_limits limits = limits_of(m, address);
+    r->x = (uint16_t)(OBJECTS + next(&p) % 10 * OBJECT_SIZE);
+    for (int family = 0; family <= 10; family++) {
+        for (int number = 0; number < COUNTS[family]; number++) {
+            hd_w8(m, r->x, 0x80 | (int)(next(&p) & 0x70) | family);
+            hd_w8(m, r->x + OB_NUMBER, number);
+            if (object_address(m, r->x) == address && next(&p) % 4)
+                goto found;
+        }
+    }
+found:;
+    int family = hd_r8(m, r->x) & 15;
+    for (uint32_t other = OBJECTS; other < OBJECTS_END; other += OBJECT_SIZE) {
+        if (other == r->x || next(&p) % 3 == 0)
+            continue;
+        hd_w8(m, other, 0);
+        if (next(&p) % 3 == 0) {                   /* un autre de la même famille : certains en cherchent un */
+            hd_w8(m, other, 0x80 | family);
+            hd_w8(m, other + OB_NUMBER, (int)(next(&p) % COUNTS[family]));
+            hd_w16(m, other + OB_X, hd_r16(m, G_CAMERA_X_INT) + (int)(next(&p) % 256));
+            hd_w16(m, other + OB_Y, near_limit(&p, &limits, (int)(next(&p) % 0xE0)) & 0xFF);
+        }
+    }
+    uint16_t owner = object_owner(r->x);
+    r->p |= F_M;
+    r->p &= (uint8_t)~F_X;
+    hd_w8(m, r->x + OB_IMAGE, (int)(next(&p) % 12));
+    hd_w16(m, r->x + OB_FLAGS, next(&p) % 4 ? (int)(next(&p) & 0x40) | 4 : (int)(next(&p) & 0xFF));
+    hd_w16(m, r->x + OB_X, hd_r16(m, G_CAMERA_X_INT) + (int)(next(&p) % 256));
+    if (next(&p) % 4 == 0) {                       /* près d'un bord de l'image */
+        int edge = near_limit(&p, &limits, 0x10);
+        hd_w16(m, r->x + OB_X, hd_r16(m, G_CAMERA_X_INT) + (next(&p) % 2 ? edge : 0x100 - edge));
+    } else if (next(&p) % 3 == 0)
+        hd_w16(m, r->x + OB_X, hd_r16(m, owner + FT_X_INT) + (int)(next(&p) % 64) - 32);
+    if (next(&p) % 3)
+        hd_w16(m, r->x + OB_Y, near_limit(&p, &limits, (int)(next(&p) % 0xE0)) & 0xFF);
+    else
+        hd_w16(m, r->x + OB_Y, hd_r16(m, object_target(r->x) + FT_Y_INT) - (int)(next(&p) % 0x40));
+    hd_w8(m, r->x + OB_TIME, next(&p) % 3 ? near_limit(&p, &limits, (int)(next(&p) % 0x60)) : (int)(next(&p) % 12));
+    uint32_t table = 0;                            /* dernière trame d'une image dont la durée est dans une table : lda table,x */
+    for (uint32_t at = address; at < address + 0x40 && !table; at++) {
+        if (hd_r8(m, at) == 0xBF && hd_r8(m, at + 3) == 0x0F)
+            table = hd_r24(m, at + 1);
+    }
+    if (table && next(&p) % 3 == 0)
+        hd_w8(m, r->x + OB_TIME, hd_r8(m, table + hd_r8(m, r->x + OB_IMAGE)) - 1);
+    hd_w16(m, r->x + OB_SPEED_X, next(&p) % 3 ? (int)(next(&p) % 0x800) - 0x400 : (int)(next(&p) % 3));
+    hd_w16(m, r->x + OB_SPEED_Y, (int)(next(&p) % 0x800) - 0x400);
+    hd_w8(m, G_FRAME, (int)next(&p));
+    hd_w8(m, G_FLIGHT, next(&p) % 2 ? 2 : 0);
+    hd_w8(m, I_FREEZE, next(&p) % 8 ? 0 : (int)(next(&p) & 0x8F));
+    if (next(&p) % 4 && limits.count)
+        hd_w8(m, owner + FT_STATE + 0u, limits.values[next(&p) % limits.count]);
+    hd_w8(m, owner + FT_STATE_TIME + 0u, near_limit(&p, &limits, (int)(next(&p) % 0xC0)));
+    if (next(&p) % 4 == 0)
+        hd_w16(m, owner + FT_IMAGE + 0u, near_limit(&p, &limits, (int)(next(&p) % 0x80)) & 0xFF);
+    if (next(&p) % 4 == 0)
+        hd_w8(m, owner + FT_FRAME_TIME + 0u, near_limit(&p, &limits, 1));
+    hd_w16(m, owner + FT_PHASE + 0u, (int)(next(&p) % 12));
+    hd_w16(m, owner + FT_WORK_0 + 0u, (int)(next(&p) % 10));
+    hd_w8(m, beam_of(owner) + BM_SIZE, near_limit(&p, &limits, (int)(next(&p) % 0x40)));
+    hd_w8(m, beam_of(object_target(r->x)) + BM_SIZE, near_limit(&p, &limits, (int)(next(&p) % 0x40)));
+}
+/* Un objet quelconque vient de toucher ou d'être bloqué ; les places de la victime sont plus ou moins prises. */
+static void any_object_hit(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint8_t COUNTS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
+    hd_picker p = { .seed = random };
+    int family = (int)(next(&p) % 11), type = 0x80 | (int)(next(&p) & 0x70) | family, number = (int)(next(&p) % COUNTS[family]);
+    r->x = (uint16_t)(OBJECTS + next(&p) % 10 * OBJECT_SIZE);
+    r->y = object_target(r->x);
+    r->p |= F_M;
+    r->p &= (uint8_t)~F_X;
+    for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
+        uint32_t what = next(&p) % 8;
+        if (what < 4)
+            hd_w16(m, at, what == 0 ? 0x1586 : what == 1 ? 0x0D8A : what == 2 ? 0x0381 : 0);
+    }
+    hd_w16(m, r->x, number << 8 | type);
+    hd_w16(m, r->x + OB_FLAGS, (int)(next(&p) & 0xFFFF));
+    hd_w8(m, r->y + FT_HIT_STATE + 0u, type);
+    hd_w8(m, r->y + FT_HIT_PHASE + 0u, number);
+    hd_w8(m, r->y + FT_FLAGS_25 + 0u, (hd_r8(m, r->y + FT_FLAGS_25 + 0u) & 0x73) | (next(&p) % 3 ? 0x0C : 4));
+    hd_w8(m, r->y + FT_FLAGS_27 + 0u, (int)(next(&p) & 0x20));
+    hd_w8(m, I_FLIGHT, next(&p) % 2 ? 2 : 0);
+    hd_w8(m, 0x30DC, (int)(next(&p) % 4));
+    if (next(&p) % 4 == 0)                         /* près du bord gauche */
+        hd_w16(m, object_owner(r->x) + FT_X_INT + 0u, (int)(next(&p) % 0x70));
+    if (next(&p) % 4 == 0)
+        hd_w16(m, object_owner(r->x) + FT_Y_INT + 0u, 0x90 + (int)(next(&p) % 0x20));
+}
+/* Les outils des objets, sur un objet quelconque. */
+static void any_object_tool(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_object(m, r, random);
+    hd_w16(m, 0x00, (int)(random >> 5 & 0x3F));
+    hd_w16(m, 0x02, (int)(random >> 11 & 0x3F) - 0x20);
+    r->a = hd_r8(m, object_owner(r->x) + FT_STATE + 0u);
+    r->y = random & 0x100 ? object_owner(r->x) : (uint16_t)(OBJECTS + (r->x & OBJECT_SIZE));
+    if (random & 0x200)
+        hd_w16(m, OBJECTS + (random >> 10) % 10 * OBJECT_SIZE, 0x0B81 + (int)((random >> 14) % 3) * 0x100);
+    if (random & 0x20000)
+        hd_w8(m, r->x + OB_TIME, (int)(random >> 18 & 15));
+}
+static void any_duel_end(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_fighter(m, r, random);
+    r->p |= F_M;
+}
 static void any_reaction(hd_machine *m, hd_regs *r, uint32_t random)
 {
     any_fighter(m, r, random);
@@ -924,6 +1144,12 @@ static void any_sa1_source(hd_machine *m, hd_regs *r, uint32_t random)
 #define CHARACTER_STATE(at, function) \
     { .address = at, .name = #function, .run = run_##at, .cpu = CPU_MAIN, .outputs = "Y", STATE_SCRATCH, .exit = EXIT_PLP, .wide = 1, \
       .domain = domain_run_state, .arguments = any_running },
+/* Routines d'objet : une ligne par adresse de HD_OBJECT_ROUTINES. Elles rendent la main au milieu de la boucle. */
+#define OBJECT_ROUTINE(at, function) \
+    { .address = at, .name = #function, .run = run_##at, .cpu = CPU_MAIN, .outputs = "XYm", STATE_SCRATCH, .exit = 0xB47D, .wide = 1, \
+      .quiet = 1, .domain = domain_object_step, .arguments = any_object },
+#define OBJECT_TOOL .domain = domain_object_tool, .arguments = any_object_tool
+#define OBJECT_HIT SCRATCH({ 0x3000, 0x3003 }, { 0x3064, 0x3065 }), .arguments = any_object_hit
 #define LZSS_SCRATCH { 0xBD, 0xC4 }
 #define SA1_DONE 0x80BA            /* fin commune des commandes du SA-1 */
 
@@ -1144,6 +1370,39 @@ const hd_routine HD_ROUTINES[] = {
     STATE(0x20E4EB, piccolo_state_ba),
     STATE(0x20E56F, piccolo_state_d3),
     HD_CHARACTER_STATES(CHARACTER_STATE)
+    HD_OBJECT_ROUTINES(OBJECT_ROUTINE)
+    MAIN(0x0FB5F5, object_owner_left, "cY", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FB628, object_target, "", STATE_SCRATCH, .exit = EXIT_RTL, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FB63D, object_beam_stretch, "Ym", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FB6B2, object_beam_follow, "Ym", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FB6F9, object_beam_stretch_from, "Ym", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FB9A9, object_palette_smoke, "Y", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    COPY(0x0FBA7F, object_palette_cycle, object_palette_cycle_1, .outputs = "Y", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    COPY(0x0FBF6D, object_palette_cycle, object_palette_cycle_2, .outputs = "Y", STATE_SCRATCH, .exit = EXIT_RTL, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    COPY(0x0FCA6A, object_palette_cycle, object_palette_cycle_5, .outputs = "Y", STATE_SCRATCH, .exit = EXIT_RTL, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FBDA9, object_head_present, "c", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FBDF4, object_image_from_frame, "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    COPY(0x0FBE0C, object_cycle_image, object_cycle_5, .outputs = "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    COPY(0x0FBE2C, object_cycle_image, object_cycle_6, .outputs = "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FBE3D, object_palette_blink, "Y", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FC2E2, object_sound, "Y", STATE_SCRATCH, .exit = EXIT_RTL, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FC6B2, object_palette_alternate, "Y", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FC6C7, object_keep_on_screen, "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FC96D, object_waver, "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FCAE3, object_alternate_12, "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FCB0D, object_cycle_3, "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FCB3B, object_cycle_4, "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FCBE4, object_fall, "", STATE_SCRATCH, .exit = EXIT_RTL, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FCE7B, object_blink, "", STATE_SCRATCH, .exit = EXIT_RTL, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FCE9A, object_target_place, "m", SCRATCH({ 0x64, 0x65 }), .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FDFA3, object_follow_begin, "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FDFB6, object_follow_end, "XYm", STATE_SCRATCH, .exit = 0xB47D, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FE38B, object_place_beside, "Y", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FE41B, object_place_around, "", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .quiet = 1, .domain = domain_object_owned, .arguments = any_object_tool),
+    MAIN(0x0FE4DE, object_flicker_move, "XYm", STATE_SCRATCH, .exit = 0xB47D, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FE4EB, object_move, "XYm", STATE_SCRATCH, .exit = 0xB47D, .wide = 1, .quiet = 1, OBJECT_TOOL),
+    MAIN(0x0FE81F, fighter_enter_duel_end, "XYm", STATE_SCRATCH, .exit = EXIT_RTS, .wide = 1, .domain = domain_player_x, .arguments = any_duel_end),
+    MAIN(0x009720, random_step, ""),
 
     MAIN(0x018382, fighter_graphics_load, "Y", SCRATCH({ 0x00, 0x05 }), .wide = 1, .domain = domain_graphics),
     MAIN(0x018369, fighter_graphics_update, "Y", SCRATCH({ 0x00, 0x05 }), .wide = 1, .domain = domain_graphics),
@@ -1155,7 +1414,7 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x00C731, hud_recharge_number, "", SCRATCH({ 0x00, 0x0F }), .wide = 1, .domain = domain_recharge),
     MAIN(0x00C71C, hud_recharge_update, "XY", SCRATCH({ 0x00, 0x0F }), .wide = 1, .domain = domain_recharge),
 
-    MAIN(0x0FB445, objects_update, "XY", STATE_SCRATCH, .wide = 1, .domain = domain_objects),
+    MAIN(0x0FB445, objects_update, "XY", STATE_SCRATCH, .wide = 1, .quiet = 1, .domain = domain_objects),
     MAIN(0x0DC4E5, fight_quit_check, ""),
     MAIN(0x0E85E6, fight_step_play, "XY", STATE_SCRATCH, .wide = 1, .domain = domain_frame),
     MAIN(0x0E836B, fight_step_dispatch, "XY", STATE_SCRATCH, .wide = 1, .domain = domain_frame),
@@ -1181,17 +1440,18 @@ const hd_routine HD_ROUTINES[] = {
     SA1(0x2A84B4, sa1_guard_covers, "Yc", SCRATCH({ 0x3000, 0x3003 }, { 0x3010, 0x3015 }), .exit = EXIT_RTS, .domain = domain_attacker),
     SA1(0x2A8537, sa1_blows_clash, "XYc", SCRATCH({ 0x3000, 0x301F })),
     SA1(0x2A8703, sa1_reflectors_check, "XY", SCRATCH({ 0x3000, 0x301F })),
-    SA1(0x2A8353, sa1_guards_check, "XY", SCRATCH({ 0x3000, 0x301F })),
-    SA1(0x2A811E, sa1_hits_check, "XY", SCRATCH({ 0x3000, 0x301F })),
+    SA1(0x2A8353, sa1_guards_check, "XY", SCRATCH({ 0x3000, 0x301F }, { 0x3064, 0x3065 })),
+    SA1(0x2A811E, sa1_hits_check, "XY", SCRATCH({ 0x3000, 0x301F }, { 0x3064, 0x3065 })),
     SA1(0x2A8C4A, sa1_objects_clash, "", SCRATCH({ 0x3000, 0x3003 }), .domain = domain_clash),
     SA1(0x2A8BFE, sa1_hit_record, ""),
-    SA1(0x2A8C2F, sa1_object_hit_record, "XY", SCRATCH({ 0x3000, 0x3003 })),
+    SA1(0x2A8E31, sa1_object_consequence, "XY", OBJECT_HIT, .domain = domain_object_hit),
+    SA1(0x2A8C2F, sa1_object_hit_record, "XY", OBJECT_HIT, .domain = domain_object_meets),
     SA1(0x2A8D03, sa1_guard_record, ""),
-    SA1(0x2A8D22, sa1_object_guard_record, "XY", SCRATCH({ 0x3000, 0x3003 })),
+    SA1(0x2A8D22, sa1_object_guard_record, "XY", OBJECT_HIT, .domain = domain_object_meets),
     SA1(0x2A8D45, sa1_spawn_hit_effect, ""),
     SA1(0x2A8DE2, sa1_spawn_guard_effect, ""),
     SA1(0x018518, sa1_fighter_set_state, "", .arguments = any_state),
-    SA1(0x008DCC, sa1_command_10_collisions, "XY", SCRATCH({ 0x3000, 0x301F }), .exit = SA1_DONE),
+    SA1(0x008DCC, sa1_command_10_collisions, "XY", SCRATCH({ 0x3000, 0x301F }, { 0x3064, 0x3065 }), .exit = SA1_DONE),
 
     SA1(0x0084C2, sa1_sprite_composite, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .domain = domain_sprite),
     SA1(0x008F02, sa1_sprite_composite_top, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .domain = domain_sprite, .arguments = any_sprite),

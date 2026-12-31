@@ -7,6 +7,7 @@
 #include "graphics.h"
 #include "hud.h"
 #include "movement.h"
+#include "object_table.h"
 #include "objects.h"
 #include "situation.h"
 
@@ -23,12 +24,8 @@ static void original(hd_machine *m, uint32_t address)
 void objects_update(hd_machine *m)
 {
     for (uint16_t object = OBJECTS; object < OBJECTS_END; object += OBJECT_SIZE) {
-        int type = hd_r8(m, object);
-        if (type & 0x80) {
-            hd_call call = { .x = object, .until = 0x0FB47D };
-            /* PAS ENCORE RECONSTRUIT : une routine par famille, puis par numéro. */
-            m->hardware->original(m, 0x0F0000 | hd_r16(m, 0x0FB467 + ((uint32_t)type & 15) * 2), &call);
-        }
+        if (hd_r8(m, object) & 0x80)
+            object_run(m, object);
     }
     int x = hd_r16(m, G_CAMERA_X_INT) + 0x80, y = hd_r16(m, G_CAMERA_Y_INT) + 0x70;
     for (uint16_t object = OBJECTS; object < OBJECTS_END; object += OBJECT_SIZE) {
@@ -143,6 +140,7 @@ static int fighters_step(hd_machine *m)
     int freeze = hd_r8(m, I_FREEZE);
     if (freeze && !(freeze & 0x80)) {
         hd_add8(m, I_FREEZE, -1);
+        hd_w8(m, 0x03, 0);                         /* laissé là par les routines qui précèdent : relevé en jeu, non démontré */
         fighter_freeze_step(m, PLAYER_1);
         fighter_freeze_step(m, PLAYER_2);
         objects_update(m);

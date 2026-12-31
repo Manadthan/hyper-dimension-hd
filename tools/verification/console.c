@@ -362,7 +362,7 @@ bool console_step(hd_console *c, int id)
         return false;
     if (c->hook) {
         switch (op) {
-        case 0x20: case 0x22: case 0xFC: case 0x4C: case 0x5C: case 0x6C: case 0x7C: case 0xDC:
+        case 0x20: case 0x22: case 0xFC: case 0x4C: case 0x5C: case 0x6C: case 0x7C: case 0xDC: case 0x82:
             c->hook(c, id, 0);
             break;
         case 0x60: case 0x6B:

@@ -12,6 +12,7 @@ GLOBAL_NAMES = {0x0552: "flight", 0x74: "frame", 0x37: "fight_step", 0x0571: "ca
 SIGNED_FIELDS = {0x7C, 0x7D, 0x7E, 0x7F, 0x88, 0x8A}
 BEAM_FIELDS = {2: "BM_X", 4: "BM_Y", 6: "BM_X2", 8: "BM_Y2", 0x0A: "BM_SIZE"}
 WORDS = {0x02, 0x06, 0x0A, 0x0C, 0x0E, 0x10, 0x17, 0x20, 0x23, 0x33, 0x44, 0x46, 0x4A, 0x60, 0x62, 0x64, 0x68, 0x7C, 0x7E, 0x88, 0x8A, 0xE8, 0xEA, 0xEC, 0xEE}
+CALL_NAMES = {"object_owner": "owner", "object_target": "target"}      # fonctions de la seule adresse de l'objet
 SPEED_OBJECT = {0x0C, 0x0D, 0x0E, 0x0F}
 
 
@@ -270,6 +271,7 @@ class Emitter:
         self.count_values(body)
         body = self.spawns(trim(absorb(self.simplify(body) + ([] if result else [Stmt("leave", ())]))))
         self.taken: dict[str, int] = {}
+        self.pointer = pointer
         self.local: dict[int, str] = {}
         self.count: dict[int, int] = {}
         self.opponents: set = set()
@@ -372,6 +374,8 @@ class Emitter:
     def block(self, body: list[Stmt], depth: int, top: bool = False) -> list[str]:
         pad, out, scope = "    " * depth, [], []
         for i, s in enumerate(body):
+            if s.op == "if" and last_real(s.body[0]) is None and last_real(s.body[1]) is not None:
+                s = Stmt("if", (invert(s.args[0]),), [s.body[1], []])
             out += self.announce(s, pad, scope)
             if s.op == "decl":
                 n = s.args[0]
@@ -415,7 +419,7 @@ class Emitter:
                 if used == 1 and not n.forced and following is not None and following.op in ("if", "return", "switch") and contains(following.args[0], n):
                     continue
                 if used:
-                    self.local[id(n)] = name = self.fresh({1: "done", 8: "value"}.get(n.w, "object" if n.kind == "object" else "value"))
+                    self.local[id(n)] = name = self.fresh(CALL_NAMES.get(n.name) or {1: "done", 8: "value"}.get(n.w, "value" if n.kind != "object" else "slot" if self.pointer == "object" else "object"))
                     out.append(f"{pad}{ {1: 'bool', 8: 'uint8_t'}.get(n.w, 'uint16_t')} {name} = {self.call(n)};")
                 else:
                     out.append(f"{pad}{self.call(n)};")
@@ -497,7 +501,7 @@ class Emitter:
         out = [f"{pad}switch ({subject}) {{"]
         for values, body in cases:
             inner = self.block(body, depth + 1)
-            opens = any(x.op in ("decl", "declare", "call") for x in body) and any(re.match(r"\s+(bool|uint\d+_t) \w+( =|;)", x) and len(x) - len(x.lstrip()) == 4 * depth + 4 for x in inner)
+            opens = any(re.match(r"\s+(bool|uint\d+_t) \w+( =|;)", x) and len(x) - len(x.lstrip()) == 4 * depth + 4 for x in inner)
             for i, v in enumerate(values):
                 out.append(f"{pad}case {number(v)}:{' {' if opens and i == len(values) - 1 else ''}")
             out += inner + ([] if leaves(body) else [f"{pad}    break;"]) + ([f"{pad}}}"] if opens else [])
@@ -514,7 +518,7 @@ class Emitter:
         if base.op == "beam":
             return BEAM_NAMES.get(offset, "kind")
         if base.kind == "object":
-            return {0x06: "object_x", 0x09: "object_y", 0x0B: "object_time"}.get(offset, "value")
+            return {0x02: "image", 0x06: "object_x", 0x09: "object_y", 0x0B: "time"}.get(offset, "value")
         name = FIELD_NAMES.get(offset, "work" if offset >= 0xF0 else "value")
         return name if base.op != "opponent" else "other_" + name if name != "value" else name
 
@@ -675,7 +679,10 @@ class Emitter:
             fields = ("damage", "state", "facing", "speed_x", "speed_y", "stun")
             values = [self.wrap(a, f.startswith("speed")) if a.op == "const" else self.exact(a) for f, a in zip(fields, n.args[1:])]
             return f"fighter_scripted_damage(m, {self.exact(n.args[0])}, &(hd_scripted_hit){{ " + ", ".join(f".{f} = {v}" for f, v in zip(fields, values)) + " })"
+        if n.name in CALL_NAMES:
+            return f"{n.name}({self.exact(n.args[0])})"
         parts = ["m"] + [("true" if a.value else "false") if a.op == "const" and a.w == 1 else self.condition(a) if a.w == 1 else self.exact(a) for a in n.args]
+        parts = [f"0x{a.value:06X}" if isinstance(a, Node) and a.op == "const" and a.w == 24 else text for a, text in zip([None, *n.args], parts)]
         return f"{n.name}({', '.join(parts)})"
 
 
@@ -725,6 +732,7 @@ def loads_of(n: Node):
 
 def tidy(text: str) -> str:
     """Fond une lecture dans le seul calcul qui l'emploie, puis renumérote les valeurs."""
+    text = re.sub(r"^( *)if \((.*)\) \{\n\1\} else \{$", lambda f: f"{f[1]}if ({opposite(f[2])}) {{", text, flags=re.M)
     pattern = re.compile(r"^( +)uint(?:8|16)_t (\w+) = (.*);\n\1(uint(?:8|16)_t \w+ = )(.*\b\2\b.*);$", re.M)
     at = 0
     while found := pattern.search(text, at):
@@ -746,6 +754,14 @@ def tidy(text: str) -> str:
         order.setdefault(base, []).append(base + digits)
     change = {old: base if i == 0 else f"{base}{i + 1}" for base, olds in order.items() for i, old in enumerate(dict.fromkeys(olds))}
     return re.sub(r"\b[a-z_]+\d*\b", lambda f: change.get(f[0], f[0]), text)
+
+
+def opposite(text: str) -> str:
+    """Condition contraire, en texte."""
+    for a, b in ((" < ", " >= "), (" >= ", " < "), (" == ", " != "), (" != ", " == ")):
+        if a in text and not re.search(r"&&|\|\||\?", text) and text.count(a) == 1:
+            return text.replace(a, b)
+    return text[1:] if re.fullmatch(r"!\w+\([^()]*\)", text) else f"!({text})"
 
 
 def atomic(text: str) -> bool:

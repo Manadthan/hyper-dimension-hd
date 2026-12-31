@@ -467,7 +467,8 @@ static bool pressed_lately(hd_machine *m, uint16_t fighter, int buttons)
 }
 
 /* $0D:DDC8 — S-CPU. Coup simple qui suit un état de la liste $0D:DE30. Le masque cherché dans l'historique vient d'un temporaire
- * dont l'original n'a fixé que l'octet bas, à $0D : l'octet haut, en $03, est ce que la routine précédente y a laissé. */
+ * dont l'original n'a fixé que l'octet bas, à $0D : l'octet haut, en $03, est ce que la routine précédente y a laissé. C'est 0,
+ * sauf pour le joueur 2 quand le joueur 1 vient de passer par fighter_freeze_step avec un bouton nouveau. */
 static void freeze_attack(hd_machine *m, uint16_t fighter, int mask)
 {
     uint32_t list = 0x0D0000 | hd_r16(m, 0x0DDE30 + hd_r8(m, fighter) * 2u);
@@ -504,6 +505,8 @@ void fighter_freeze_step(hd_machine *m, uint16_t fighter)
     hd_w16(m, G_HISTORY_FIGHTER, fighter);
     if (hd_r16(m, fighter + FT_Y_INT) < 0xC8 || !buttons)
         return;
+    if (buttons != BOTH_ATTACKS)
+        hd_w8(m, 0x03, (buttons ^ BOTH_ATTACKS) >> 8);     /* relu par l'autre combattant, dans la même trame */
     if (buttons == BOTH_ATTACKS || pressed_lately(m, fighter, buttons ^ BOTH_ATTACKS)) {
         fighter_set_state(m, fighter, 0xA3);
         fighter_attack_start(m, fighter);

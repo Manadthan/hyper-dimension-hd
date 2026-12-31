@@ -26,7 +26,7 @@ CALLEES = {
     0x0DEBB8: C("fighter_down", scratch=False), 0x0DEBCC: C("ko_fade", scratch=False), 0x0DEC12: C("fighter_bounce", scratch=False),
     0x0DEC5F: C("fighter_friction", scratch=False), 0x0DDE6C: C("object_dust", scratch=False),
     0x0DD905: C("object_free_slot", result="slot", pure=True, lane=True, scratch=False), 0x0FB4ED: C("object_destroy"),
-    0x0FB613: C("object_owner", result="owner", pure=True, scratch=False),
+    0x0FB613: C("object_owner", result="owner", pure=True, scratch=False), 0x0FB628: C("object_target", result="owner", pure=True, scratch=False),
     0x0FB321: C("fighter_scripted_damage", ("x",) + HIT, "to_opponent"), 0x0DD10C: C("fighter_knocked_out", scratch=False),
     0x0DD12E: C("damage_apply_modifiers", XA), 0x0DD708: C("fighter_set_reaction", XA, y_lost=True),
     0x0184B3: C("fighter_extra_graphics_load", ("x", "a16", "y"), y_lost=True), 0x0184EF: C("fighter_extra_palette_load", ("x", "a16"), y_lost=True),
@@ -60,4 +60,23 @@ CALLEES = {
     0x10BC49: C("body_palette_cycle", y_lost=True), 0x10C2DF: C("fighter_float", scratch=False), 0x208F22: C("wave_brighten", y_lost=True),
     0x208F8D: C("wave_trail", y_lost=True), 0x208CCE: C("victim_bounce", y_lost=True), 0x208D93: C("ball_step", y_lost=True),
     0x208F5E: C("ball_flicker", y_lost=True), 0x20B538: C("barrier_step", y_lost=True), 0x20B624: C("barrier_burst", y_lost=True),
+    # Outils des objets : X y est l'objet
+    0x0FB5F5: C("object_owner_left", ("x", "a8"), "c", y_owner=True, scratch=False), 0x0FB9A9: C("object_palette_smoke", y_owner=True),
+    0x0FBA7F: C("object_palette_cycle", ("x", "t:0FBAAC"), y_lost=True), 0x0FBF6D: C("object_palette_cycle", ("x", "t:0FBF9A"), y_lost=True),
+    0x0FCA6A: C("object_palette_cycle", ("x", "t:0FCA97"), y_lost=True), 0x0FBE3D: C("object_palette_blink", y_lost=True),
+    0x0FBDA9: C("object_head_present", result="c", scratch=False), 0x0FC2E2: C("object_sound", y_lost=True, scratch=False),
+    0x0FC489: C("object_of_kind", ("owner", "k:0403"), "found", scratch=False, m8=True), 0x0FCBE4: C("object_fall", scratch=False),
+    0x0FC6B2: C("object_palette_alternate", y_lost=True), 0x0FC6C7: C("object_keep_on_screen", scratch=False, m8=True),
+    0x0FC96D: C("object_waver", scratch=False, m8=True), 0x0FE38B: C("object_place_beside", y_owner=True, m8=True),
+    0x0FE41B: C("object_place_around", m8=True), 0x0FE81F: C("fighter_enter_duel_end", y_lost=True, m8=True),
+    0x0FCE7B: C("object_blink", scratch=False, m8=True), 0x0FB63D: C("object_beam_stretch", ("x", "dp:00"), y_lost=False, m8=True),
+    0x0FB6F9: C("object_beam_stretch_from", ("x", "dp:00", "dp:02"), m8=True), 0x0FB6B2: C("object_beam_follow", ("x", "dp:00"), m8=True),
+    0x0FDFA3: C("object_follow_begin", result="y", m8=True),
+    0x0FBDF4: C("object_image_from_frame", scratch=False), 0x0FBE0C: C("object_cycle_image", ("x", "n:5"), scratch=False),
+    0x0FBE2C: C("object_cycle_image", ("x", "n:6"), scratch=False), 0x0FCAE3: C("object_alternate_12", scratch=False),
+    0x0FCB0D: C("object_cycle_3", scratch=False), 0x0FCB3B: C("object_cycle_4", scratch=False),
+    0x009720: C("random_step", (), scratch=False),
+    0x0FE4EB: C("object_move"), 0x0FE4DE: C("object_flicker_move"), 0x0FDFB6: C("object_follow_end", ("x", "y")),
 }
+OBJECT_END = 0x0FB47D                       # boucle des objets : les routines de projectiles s'y terminent
+OBJECT_TAILS = (0x0FE4EB, 0x0FE4DE, 0x0FDFB6)

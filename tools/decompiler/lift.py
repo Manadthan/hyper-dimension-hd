@@ -107,6 +107,8 @@ def binary(op: str, a: Node, b: Node) -> Node:
                 return a
             if a.op == "and" and a.args[1].op == "const":
                 return binary("and", a.args[0], const(a.args[1].value & v, w))
+            if a.op == "shr" and a.args[0].op == "and" and a.args[0].args[1].op == "const" and not a.args[0].args[1].value >> a.args[1].value & v:
+                return const(0, w)
         if op == "or" and v == full:
             return b
         if op in ("shl", "shr") and a.op == op:
@@ -197,7 +199,7 @@ class Stmt:
 
 @dataclass
 class Callee:
-    """Convention d'une routine déjà connue. `args` : x, y, a8, a16, c, dp:NN ; `result` : c, y, a8, a16, z, slot, opponent."""
+    """Convention d'une routine déjà connue. `args` : x, y, a8, a16, c, dp:NN, owner, n:NN, k:NNNN et t:NNNNNN (constantes) ; `result` : c, y, a8, a16, z, slot, opponent."""
     name: str
     args: tuple = ("x",)
     result: str = ""
@@ -205,6 +207,7 @@ class Callee:
     pure: bool = False
     dp_out: tuple = ()
     m8: bool = False                # rend A sur 8 bits, quelle que soit sa largeur à l'entrée
+    y_owner: bool = False           # rend dans Y le combattant à qui appartient l'objet X
     lane: bool = False              # laisse dans A 0 pour le joueur 1 et $10 pour le joueur 2
     scratch: bool = True            # détruit les temporaires $00 à $1B
 
@@ -244,8 +247,10 @@ class Env:
 
 
 class Lifter:
-    def __init__(self, rom: bytes, callees: dict, tables: dict | None = None):
-        self.rom, self.callees, self.tables = rom, callees, tables or {}
+    def __init__(self, rom: bytes, callees: dict, tables: dict | None = None, ends: tuple = (), tails: tuple = ()):
+        """`tables` : fin des tables de sauts que la règle générale ne trouve pas ; `ends` : adresses où sauter revient à l'appelant ;
+        `tails` : fins communes à plusieurs routines, écrites comme un appel."""
+        self.rom, self.callees, self.tables, self.ends, self.tails = rom, callees, tables or {}, ends, tails
         self.unknown: set = set()
 
     def byte(self, address: int) -> int:
@@ -282,7 +287,15 @@ class Lifter:
         raise Unsupported(f"saut indirect en {at:06X}")
 
     def successors(self, node):
+        return [EXIT if n[0] in self.ends else n for n in self.next_nodes(node)]
+
+    def is_tail(self, node) -> bool:
+        return node[0] in self.tails and node[0] != self.entry
+
+    def next_nodes(self, node):
         at, m = node
+        if self.is_tail(node):
+            return [EXIT]
         mnemonic, mode, operand, size = self.decode(at, m)
         after = (at + size, m)
         if mnemonic in ("rtl", "rts"):
@@ -354,7 +367,7 @@ class Lifter:
         self.reached: dict = {}
         self.tail: set = {EXIT}                     # fins banales : remise en état des registres, puis retour
         for node in order:
-            if len(nodes[node]) == 1 and nodes[node][0] in self.tail and self.decode(*node)[0] in (
+            if not self.is_tail(node) and len(nodes[node]) == 1 and nodes[node][0] in self.tail and self.decode(*node)[0] in (
                     "rtl", "rts", "plp", "sep", "rep", "bra", "brl", "plx", "ply"):
                 self.tail.add(node)
             self.reached[node] = {node}.union(*(self.reached.get(n, set()) for n in nodes[node]))
@@ -368,6 +381,8 @@ class Lifter:
     def register_use(self, node) -> tuple[set, set]:
         """Registres lus puis écrits : a et b (octets bas et haut de A), x, y, c (retenue), f (drapeaux Z et N)."""
         at, m = node
+        if self.is_tail(node):
+            return {"x"}, set()
         mnemonic, mode, operand, size = self.decode(at, m)
         a = set("a") if m else set("ab")
         index = {"x": {"x"}, "y": {"y"}}.get(mode[-1], set()) if mode not in ("immX",) else set()
@@ -401,7 +416,7 @@ class Lifter:
                     uses = {"x"}
                 defs = {"f", "c"} | {"c": {"c"}, "y": {"y"}, "slot": {"y", "c"}, "found": {"y", "c"}, "opponent": {"y"}, "beam": {"y"}, "to_opponent": {"y"}, "to_beam": {"y"}, "owner": {"y"},
                                      "a8": {"a"}, "a16": {"a", "b"}}.get(callee.result, set())
-                if callee.y_lost:
+                if callee.y_lost or callee.y_owner:
                     defs = defs | {"y"}
         else:
             uses, defs = table.get(mnemonic, (set(), set()))
@@ -678,6 +693,9 @@ class Lifter:
 
     def step(self, node, env: Env, out: list):
         at, m = node
+        if self.is_tail(node):
+            self.call(env, at, m, out, at)
+            return
         mnemonic, mode, operand, size = self.decode(at, m)
         w = 8 if m else 16
         self.at = at
@@ -837,7 +855,8 @@ class Lifter:
         if mnemonic == "asl":
             env.c = is_negative(a)
             return binary("shl", a, one)
-        env.c = Node("test", (binary("and", a, one),), 1)
+        lost = binary("and", a, one)
+        env.c = const(lost.value, 1) if lost.op == "const" else Node("test", (lost,), 1)
         return binary("shr", a, one)
 
     def finish(self, env: Env, out: list):
@@ -885,6 +904,12 @@ class Lifter:
                 if low16 is None or bank is None or bank.op != "const":
                     raise Unsupported(f"adresse longue inconnue en {at:06X}")
                 args.append(long_address(low16, bank.value & 0xFF, at))
+            elif a == "owner":
+                args.append(Node("call", (env.x,), 16, name="object_owner", kind="fighter"))
+            elif a.startswith("n:"):
+                args.append(const(int(a[2:], 16), 8))
+            elif a.startswith("t:"):
+                args.append(const(int(a[2:], 16), 24))
             elif a.startswith("k:"):
                 args.append(const(int(a[2:], 16)))
             elif a.startswith("dp:"):
@@ -916,10 +941,15 @@ class Lifter:
             env.y, env.c = n, Node("ne", (n, const(0)), 1)
         elif callee.result == "to_opponent":
             env.y = opponent(env.x)
+        elif callee.result == "owner":
+            n.kind, env.y = "fighter", n
         elif callee.result == "to_beam":
             env.y = Node("beam", (env.x,), 16)
         elif callee.result in ("a8", "a16"):
             env.a = Node("zext", (n,), 16) if callee.result == "a8" else n
+        if callee.y_owner:
+            env.y = Node("call", (env.x,), 16, name="object_owner", kind="fighter")
+            self.loads.append(env.y)
         if callee.y_lost and callee.result not in ("y", "slot", "found"):
             env.y = None
         if callee.lane:
