@@ -1,0 +1,166 @@
+{
+  "_comment": "Annotations d'analyse (adresses et noms de travail, aucune donnée de la ROM). Chaque entrée doit porter un champ « why ». Les noms ne sont PAS des symboles originaux.",
+  "rom_sha256": "32226fb8b126261dfec279aea51b2fe01e0c7bfbf26699ddcceb750a0d3a9fc0",
+  "entries": [
+    {
+      "cpu": "S-CPU",
+      "address": "00:FF01",
+      "e": 0,
+      "m": null,
+      "x": 0,
+      "dp": 0,
+      "why": "Vecteur NMI. Le gestionnaire ($00:9342) utilise des immédiats d'index et la page directe sans fixer X ni D. Dans tout le code principal atteint, X vaut 0 (16 bits) après l'initialisation et aucune instruction TCD/PLD n'existe hors du gestionnaire IRQ, qui restaure D. Vérifié par tests/regression/test_local_rom.py."
+    }
+  ],
+  "tables": [
+    {
+      "cpu": "S-CPU",
+      "address": "00:944E",
+      "width": 3,
+      "count": 15,
+      "sites": [
+        "00:944B"
+      ],
+      "why": "Routine NMI propre au mode courant, indexée par 3 × $36. Table parallèle à $00:9315 (15 modes, index $32) : mêmes entrées nulles (2 et 3), mêmes banques ; la 16e valeur lue n'est pas une adresse ROM valide."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0F:8075",
+      "width": 3,
+      "count": 2560,
+      "sites": [
+        "0F:805E"
+      ],
+      "why": "$0F:8004 lit [$00,X] (personnage) dans la table de mots $0F:8061 (10 entrées espacées de $300) puis l'entrée 3 × [$40,X] (état, 8 bits) : 10 × 256 × 3 = $1E00 octets, exactement l'espace entre $0F:8075 et la première routine en $0F:9E75."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "2A:DD83",
+      "width": 2,
+      "count": 5,
+      "sites": [
+        "2A:DD80"
+      ],
+      "why": "L'index [$5A,X] est borné par CMP #$0005 / BCC en $2A:DD69 ; la table finit en $2A:DD8D, elle-même cible de $2A:AE91."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:D2A6",
+      "width": 2,
+      "count": 112,
+      "sites": [
+        "00:CC9C"
+      ],
+      "why": "$00:D298 rend [$D2A6 + 2 × $0685] ; l'appelant réessaie si l'entrée est nulle et range le résultat en $0687, lu par JMP ($0687). $0685 est maintenu dans une ligne de 16 (BIT #$000F). 7 lignes × 16 mots finissent exactement en $00:D386, routine appelée depuis $00:CC79."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "2A:AE91",
+      "width": 2,
+      "count": 512,
+      "sites": [
+        "2A:AE8E"
+      ],
+      "why": "Index = octet [$54,X], avec ORA #$0100 si $0552 est non nul : 2 × 256 entrées. Les 512 mots sont des adresses valides ; les données changent de nature au 513e."
+    }
+  ],
+  "names": [
+    {
+      "cpu": "S-CPU",
+      "address": "00:FF11",
+      "name": "reset_vector",
+      "why": "Cible du vecteur RESET : CLC / XCE puis saut long."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:91F3",
+      "name": "boot_init",
+      "why": "Première routine après RESET : Super MMC, protections, vecteurs SA-1, démarrage du SA-1."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:92B7",
+      "name": "mode_start",
+      "why": "Réinitialise la pile et saute, par la table $00:9315, au code du mode choisi par $32."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:9342",
+      "name": "nmi_handler",
+      "why": "Cible du vecteur NMI natif."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:9430",
+      "name": "nmi_mode_dispatch",
+      "why": "Appelée par la NMI : saut par la table $00:944E indexée par $36."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:94AD",
+      "name": "irq_handler",
+      "why": "Cible du vecteur IRQ natif ; appelle le pointeur $1A55."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:953C",
+      "name": "switch_inline_table",
+      "why": "Voir la section « switches »."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:8000",
+      "name": "sa1_wait_idle",
+      "why": "Attend que la boîte aux lettres $3020 soit à 0."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:800C",
+      "name": "sa1_call_and_wait",
+      "why": "Attend $3020 = 0, y écrit Y (commande), attend de nouveau 0."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:802B",
+      "name": "sa1_wait_and_send",
+      "why": "Attend $3020 = 0 puis y écrit Y, sans attendre la fin."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:8038",
+      "name": "sa1_send_now",
+      "why": "Écrit Y dans $3020 sans aucune attente."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8040",
+      "name": "sa1_reset",
+      "why": "Adresse écrite dans CRV ($2203) par le S-CPU."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:94D0",
+      "name": "sa1_irq_handler",
+      "why": "Adresse écrite dans CIV ($2207) par le S-CPU."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0F:8004",
+      "name": "fighter_run_state",
+      "why": "Saut vers l'entrée [personnage][état] de la table $0F:8075 ; X pointe la structure ($3100 ou $3200)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0F:9E75",
+      "name": "fighter_state_nop",
+      "why": "PLP / RTL : routine vide, 767 des 2560 entrées de $0F:8075."
+    }
+  ],
+  "switches": [
+    {
+      "cpu": "S-CPU",
+      "address": "00:953C",
+      "why": "Dépile l'adresse de retour du JSL (PLY / STY $64, $66), lit le mot [$64] + 1 + 2 × A, empile cette valeur moins 1 et fait RTL : saut vers l'entrée A de la table placée juste après le JSL. M = 1 en sortie (SEP #$20)."
+    }
+  ]
+}

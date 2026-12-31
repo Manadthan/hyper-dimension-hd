@@ -1,0 +1,21 @@
+# --- ROM commerciale : ne doit JAMAIS entrer dans Git (cahier des charges §3, règles 11-12)
+/rom/*
+!/rom/README.md
+*.sfc
+*.smc
+*.fig
+*.swc
+*.srm
+*.spc
+# --- Données dérivées de la ROM (désassemblage, ressources extraites) : locales uniquement
+/reports/*
+!/reports/README.md
+/assets/classic/*
+!/assets/classic/.gitkeep
+# --- Outils et constructions
+/.tools/
+/build/
+/build-*/
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -1,0 +1,10 @@
+{
+  "_comment": "Empreintes publiées par des tiers, utilisées uniquement comme point de comparaison.",
+  "source": "Base No-Intro, via libretro-database (metadat/no-intro/Nintendo - Super Nintendo Entertainment System.dat)",
+  "dumps": [
+    {"name": "Dragon Ball Z - Hyper Dimension (Japan)", "reference": true, "size": 3145728, "crc32": "F4AB1557",
+     "md5": "ed18b3c3b148bcafdbe228e27e89bd2d", "sha1": "f52ad7eae80ebd5d102adc554a7b1fbb76fff61b"},
+    {"name": "Dragon Ball Z - Hyper Dimension (France)", "reference": false, "size": 3145728, "crc32": "A6DC166B",
+     "md5": "ab22f03f34fd2ae041d48f8bc92e8880", "sha1": "bf132f963c8e09e7f106b6106ce47bad593b2a48"}
+  ]
+}
