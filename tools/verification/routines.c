@@ -611,8 +611,7 @@ static bool domain_objects(const hd_machine *m, const hd_regs *r)
 }
 static bool domain_object_tool(const hd_machine *m, const hd_regs *r)
 {
-    (void)m;
-    return r->x >= OBJECTS && r->x < OBJECTS_END && !(r->x & 15) && (r->y & 0xF000) == 0x3000;
+    return r->x >= OBJECTS && r->x < OBJECTS_END && !(r->x & 15) && (r->y & 0xF000) == 0x3000 && object_exists(m, r->x);
 }
 /* Un objet connu et celui qu'il vise ; pour la suite du coup, sa sorte est déjà notée chez la victime. */
 static bool domain_object_meets(const hd_machine *m, const hd_regs *r)
@@ -766,7 +765,9 @@ static uint32_t next(hd_picker *p)
 static int pick(hd_picker *p)
 {
     uint32_t way = next(p) % 12, value = next(p);
-    return (int)(p->count && way < 9 ? p->values[value % p->count] : way < 11 ? value % 5 : value & 0xFF);
+    if (p->count && way < 9)                       /* cette valeur, ou l'une de ses voisines, où une limite mal placée se voit */
+        return p->values[value % p->count] + (value >> 8 & 3 ? 0 : value & 0x400 ? 1 : -1);
+    return (int)(way < 11 ? value % 5 : value & 0xFF);
 }
 static void read_compared_values(const hd_machine *m, hd_picker *p, uint32_t address)
 {
@@ -777,6 +778,38 @@ static void read_compared_values(const hd_machine *m, hd_picker *p, uint32_t add
         if ((code == 0xC9 || code == 0xC0) && (high == 1 || high == 2) && p->count < 64)
             p->values[p->count++] = hd_r16(m, at + 1);
     }
+}
+/* Une routine à étapes : `lda variable,x`, puis `lda.l table,x` et `jmp ($0064)`. Choisit une étape, l'écrit dans la variable et vise
+ * les valeurs que cette étape compare. Rend la variable, ou 0. */
+static int choose_step(hd_machine *m, hd_picker *p, uint16_t fighter, uint32_t address)
+{
+    int variable = 0;
+    uint32_t bank = address & 0xFF0000;
+    for (uint32_t at = address; at < address + 0x80; at++) {
+        if (hd_r8(m, at) == 0xB5)
+            variable = hd_r8(m, at + 1);
+        if (!variable || hd_r8(m, at) != 0xBF || hd_r8(m, at + 3) != bank >> 16)
+            continue;
+        uint32_t jump = at + 4;
+        while (jump < at + 16 && hd_r24(m, jump) != 0x00646C)
+            jump++;
+        if (jump == at + 16)
+            continue;
+        uint32_t table = hd_r24(m, at + 1), count = 0, first = 0x10000;
+        while ((table & 0xFFFF) + count * 2 < first && count < 64) {
+            uint32_t target = hd_r16(m, table + count++ * 2);
+            if (target > (table & 0xFFFF) && target < first)
+                first = target;
+        }
+        uint32_t step = next(p) % count, idle = hd_r16(m, table + 2);
+        for (int tries = 0; tries < 20 && hd_r16(m, table + step * 2) == idle; tries++)     /* souvent la même, sans effet */
+            step = next(p) % count;
+        hd_w8(m, fighter + (uint32_t)variable, (int)step);
+        p->count = 0;
+        read_compared_values(m, p, bank | hd_r16(m, table + step * 2));
+        return variable;
+    }
+    return 0;
 }
 /* Un personnage, celui qui est là si possible, et un de ses états qui emploie cette routine. */
 static void choose_state(hd_machine *m, hd_picker *p, uint16_t fighter, uint32_t address)
@@ -869,6 +902,40 @@ static void any_running(hd_machine *m, hd_regs *r, uint32_t random)
     if (!(small & 0x30))
         hd_w16(m, other + FT_X_INT, hd_r16(m, fighter + FT_X_INT) + (int)(small >> 7) - 128);
     r->y = (uint16_t)(small & 0x7F);
+    what = next(&p);
+    int variable = what & 1 ? choose_step(m, &p, r->x, address) : 0;
+    for (int i = 0xF0; i < 0xF8 && variable; i++) {
+        if (i != variable && next(&p) % 3 == 0)
+            hd_w8(m, fighter + (uint32_t)i, pick(&p));
+    }
+    if (what & 2)
+        hd_w16(m, fighter + FT_STATE_TIME, pick(&p));
+    if (what & 4)
+        hd_w16(m, fighter + FT_WORK_2, pick(&p));
+    if (what & 8)
+        hd_w8(m, beam_of(r->x), (int)(small >> 3 & 7));
+    if (!(what & 0x30))
+        hd_w16(m, beam_of(r->x) + BM_Y, (int)(small & 0xFF));
+    if (!(what & 0xC0))
+        hd_w8(m, fighter + (small & 1 ? 0xF1 : 0xF3), (int)(next(&p) % 3));
+    if (!(what & 0x300))
+        hd_w8(m, fighter + FT_IMAGE, pick(&p));
+    if (!(what & 0xC00))
+        hd_w16(m, beam_of(r->x) + BM_SIZE, pick(&p) + (small & 2 ? 8 : 0));
+    if (!(what & 0x3000))
+        hd_w8(m, 0x37, pick(&p));
+    what = next(&p);
+    small = next(&p);
+    if (!(what & 3))
+        hd_w16(m, (what & 4 ? fighter : other) + FT_FLAGS_27, (int)small);
+    if (!(what & 0x18))
+        hd_w16(m, fighter + (what & 0x20 ? FT_SPEED_X : FT_SPEED_Y), (int)(small % 3) - 1);
+    if (!(what & 0xC0))
+        hd_w8(m, G_FRAME, (int)(small & 0xF8));
+    if (!(what & 0x300))
+        hd_w16(m, fighter + FT_PHASE, pick(&p) & 0x3F);
+    if (!(what & 0xC00))
+        hd_w16(m, (what & 0x1000 ? fighter : other) + FT_Y_INT, pick(&p));
 }
 /* Un combattant, un projectile qu'il recherche, un rayon, une étape et une table de prise. */
 static void any_technique(hd_machine *m, hd_regs *r, uint32_t random)
@@ -1042,6 +1109,150 @@ static void any_object_hit(hd_machine *m, hd_regs *r, uint32_t random)
     if (next(&p) % 4 == 0)
         hd_w16(m, object_owner(r->x) + FT_Y_INT + 0u, 0x90 + (int)(next(&p) % 0x20));
 }
+/* Deux combattants face à face, à portée, chacun avec ses deux rectangles d'attaque ; états et drapeaux qui décident de la suite. */
+static void any_blows(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint8_t STATES[] = { 0x20, 0x93, 0x94, 0xC0, 0xC1, 0xC2, 0xB7, 0xB0, 0xBF, 0x9A, 0xC4, 0x22 };
+    hd_picker p = { .seed = random };
+    (void)r;
+    int x = 0x80 + (int)(next(&p) % 0x80), flight = next(&p) & 1, same = next(&p) % 2 == 0;
+    hd_w8(m, I_FLIGHT, flight);
+    for (uint16_t fighter = PLAYER_1; fighter <= PLAYER_2; fighter += 0x100) {
+        uint32_t state = next(&p) % sizeof STATES, small = next(&p);
+        hd_w8(m, fighter + (uint32_t)FT_STATE, same ? (flight ? 0xC0 + (int)(small & 1) : 0x20 + (int)(small % 0x74)) : STATES[state]);
+        if (STATES[state] == 0xB7 || STATES[state] == 0xB0)
+            hd_w8(m, fighter, STATES[state] == 0xB7 ? 5 : 4);
+        hd_w16(m, fighter + (uint32_t)FT_X_INT, x + (int)(small % 24));
+        hd_w16(m, fighter + (uint32_t)FT_Y_INT, 0xC0);
+        hd_w8(m, fighter + (uint32_t)FT_FACING, small >> 5 & 7 ? (fighter == PLAYER_1 ? 0 : 0x40) : 0);
+        hd_w8(m, fighter + (uint32_t)FT_FLAGS_25, 0x80 | (small >> 8 & 7 ? 0 : 0x08));
+        hd_w8(m, fighter + (uint32_t)FT_CONTACTS, small >> 11 & 7 ? 0 : 0x08);
+        for (uint32_t i = 0; i < 2; i++) {
+            uint32_t box = fighter + FT_BOXES + 0x10u + 8 * i;
+            int left = (int)(next(&p) % 32) - 32, top = -(int)(next(&p) % 32) - 32;
+            hd_w16(m, box, left);
+            hd_w16(m, box + 2, left + 0x28);
+            hd_w16(m, box + 4, top);
+            hd_w16(m, box + 6, top + 0x28);
+        }
+    }
+    if (next(&p) % 8)
+        hd_clear8(m, I_FLAGS, 0x10);
+}
+/* Les mêmes, l'un dans un état qui détruit les projectiles, et des projectiles sur lui. */
+static void any_reflector(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint16_t KINDS[] = { 0x0603, 0x0809, 0x000A, 0x0200, 0x0401 };
+    any_blows(m, r, random);
+    hd_picker p = { .seed = random ^ 0x5A5A };
+    uint16_t fighter = next(&p) & 1 ? PLAYER_1 : PLAYER_2;
+    hd_w8(m, fighter + (uint32_t)FT_STATE, next(&p) & 1 ? 0x9A : 0xC4);
+    for (uint32_t at = OBJECTS + (next(&p) & 1 ? 0 : 0x40u); at < OBJECTS_END; at += OBJECT_SIZE) {
+        hd_w16(m, at, KINDS[next(&p) % 5] | 0xC0 | (int)(next(&p) % 4 ? next(&p) % 2 * 0x10 : 0x20));
+        hd_w8(m, at + OB_IMAGE, 0);
+        hd_w16(m, at + OB_X, hd_r16(m, fighter + (uint32_t)FT_X_INT) + (int)(next(&p) % 48) - 24);
+        hd_w16(m, at + OB_Y, hd_r16(m, fighter + (uint32_t)FT_Y_INT) - (int)(next(&p) % 64));
+    }
+    if (next(&p) & 1)
+        hd_w16(m, OBJECTS + (fighter == PLAYER_1 ? 0u : 0x10u), 0);
+}
+/* Deux projectiles adverses de force égale ou non. */
+static void any_objects_clash(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint16_t KINDS[] = { 0x0201, 0x1208, 0x1308, 0x0200, 0x0303 };
+    hd_picker p = { .seed = random };
+    (void)r;
+    for (uint32_t i = 0; i < 2; i++) {
+        uint32_t at = OBJECTS + next(&p) % 5 * 0x20 + i * 0x10;
+        hd_w16(m, 0x30B4 + i * 2, (int)at);
+        hd_w16(m, at, KINDS[next(&p) % 5] | 0xC0 | (int)(next(&p) % 3 * 0x10));
+    }
+}
+static void any_music(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    for (uint32_t i = 0, count = next(&p) % 5; i < 4; i++)
+        hd_w8(m, 0xC7 + i, i < count ? (int)(next(&p) % 0x80) : 0xFF);
+    r->a = (uint16_t)next(&p);
+}
+/* Fin du combat : jauges de vie vides, combattants au sol ou non. */
+static void any_ko(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    (void)r;
+    int down = next(&p) & 1 ? 0x60 : 0;
+    hd_w8(m, G_FLIGHT, next(&p) & 1);
+    for (uint16_t fighter = PLAYER_1; fighter <= PLAYER_2; fighter += 0x100) {
+        if (next(&p) % 4)
+            hd_w16(m, fighter + 0x60u, 0);
+        if (next(&p) % 4)
+            hd_set8(m, fighter + (uint32_t)FT_FLAGS_28, 0x20);
+        if (next(&p) % 4)
+            hd_w8(m, fighter + (uint32_t)FT_STATE, down);
+    }
+    for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE)
+        hd_clear8(m, at, 0x40);
+}
+/* Un combattant vient d'être touché, par un coup ou un projectile qui existent ; réserves et jauges près de leurs limites. */
+static void any_hit(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint8_t COUNTS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
+    static const uint16_t BLOWS[] = { 0x019C, 0x04A4, 0x00A3, 0x029C, 0x03A4, 0x05A4 };
+    hd_picker p = { .seed = random };
+    any_fighter(m, r, random >> 4);
+    uint16_t attacker = fighter_opponent(r->x);
+    uint32_t what = next(&p), small = next(&p), victim = r->x;
+    int state = 0;
+    for (int tries = 0; tries < 200; tries++) {
+        int character = (int)(next(&p) % 10);
+        state = (int)(next(&p) & 0xFF);
+        if (routine_move_exists(m, character, state)) {
+            hd_w8(m, attacker, character);
+            hd_w16(m, attacker + (uint32_t)FT_STATE, what & 1 ? BLOWS[small % 6] : state | (int)(small % 8) << 8);
+            break;
+        }
+    }
+    int family = (int)(next(&p) % 11);
+    bool object = hd_r8(m, victim + FT_FLAGS_25) & 4;
+    hd_w8(m, victim + FT_HIT_STATE, object ? 0x80 | family : state);
+    hd_w8(m, victim + FT_HIT_PHASE, object ? (int)(next(&p) % COUNTS[family]) : (int)(small % 8));
+    if (what & 2)
+        hd_w8(m, victim + FT_STATE, (int)(small >> 3 & 0xFF));
+    if (what & 4)
+        hd_w16(m, victim + FT_KI, (int)(next(&p) % 80));
+    if (what & 8)
+        hd_w16(m, victim + FT_DAMAGE, (int)(next(&p) % 80));
+    if (what & 16)
+        hd_w16(m, victim + FT_STUN, (int)(next(&p) % 40));
+    if (what & 32)
+        hd_w8(m, G_FLIGHT, (int)(small & 1));
+    if (what & 64)
+        hd_w8(m, victim + FT_CONTACTS + 1u, (int)(next(&p) & 0xFF));
+}
+/* Deux combattants près des bords de l'écran et du décor, avec ou sans recul. */
+static void any_move(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint16_t LIMITS[] = { 0x10, 0x1F0, 0xF0, 0x70, 0xDF, 0x11, 0x71, 0xD7 };
+    static const uint16_t SCREENS[] = { 0x4000, 0xC000, 0x7000, 0xD800, 0x1100, 0xF000 };
+    hd_picker p = { .seed = random };
+    r->p &= (uint8_t)~(F_M | F_X);
+    for (uint32_t fighter = PLAYER_1; fighter <= PLAYER_2; fighter += 0x100) {
+        for (uint32_t i = 0; i < 2; i++) {
+            uint32_t what = next(&p);
+            int limit = LIMITS[next(&p) % 8] + (int)(next(&p) % 3) - 1;
+            if (what & 1)
+                hd_w16(m, fighter + (i ? FT_Y : FT_X) + 1, limit + (what & 2 ? hd_r16(m, (i ? G_CAMERA_Y : G_CAMERA_X) + 1) : 0));
+            if (what & 4)
+                hd_w16(m, fighter + (i ? FT_SPEED_Y : FT_SPEED_X), (int)(next(&p) % 0x801) - 0x400);
+            hd_w16(m, fighter + (i ? FT_RECOIL_Y_TIME : FT_RECOIL_X_TIME), what & 0x38 ? 0 : (int)(next(&p) % 3));
+            hd_w16(m, fighter + (i ? FT_RECOIL_Y : FT_RECOIL_X), (int)(next(&p) % 0x801) - 0x400);
+            if (what & 0x40)
+                hd_w16(m, fighter + (i ? FT_SCREEN_Y : FT_SCREEN_X), SCREENS[next(&p) % 6] + (int)(next(&p) % 3) - 1);
+        }
+        if (next(&p) % 4 == 0)
+            hd_w16(m, fighter + FT_KI, (int)(next(&p) % 2));
+    }
+}
 /* Les outils des objets, sur un objet quelconque. */
 static void any_object_tool(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -1183,15 +1394,15 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x0DDCFB, fighter_counter_check, ""),
     MAIN(0x0DEA5D, fight_step_scripted, "c"),
     MAIN(0x0DEA72, fighters_ki_check, "Y"),
-    MAIN(0x0DEA89, ko_check, "XY"),
+    MAIN(0x0DEA89, ko_check, "XY", .arguments = any_ko),
     MAIN(0x0DF652, fighter_situation, "Y", SCRATCH({ 0x00, 0x14 })),
     MAIN(0x0185FD, animation_step, "", SCRATCH({ 0x00, 0x19 }), .domain = domain_animation),
     MAIN(0x018597, fighter_animate, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_run_state),
 
-    MAIN(0x0DD05E, fighter_hit_result, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit),
-    MAIN(0x0DCF33, fighter_guard_result, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_hit),
-    MAIN(0x0DD189, hit_by_fighter, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit_fighter),
-    MAIN(0x0DD1DA, hit_by_object, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit_object),
+    MAIN(0x0DD05E, fighter_hit_result, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit, .arguments = any_hit),
+    MAIN(0x0DCF33, fighter_guard_result, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_hit, .arguments = any_hit),
+    MAIN(0x0DD189, hit_by_fighter, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit_fighter, .arguments = any_hit),
+    MAIN(0x0DD1DA, hit_by_object, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit_object, .arguments = any_hit),
     MAIN(0x0DD12E, damage_apply_modifiers, "", SCRATCH({ 0x10, 0x11 }), .arguments = any_state),
     MAIN(0x0DD708, fighter_set_reaction, "Y", SCRATCH({ 0x00, 0x15 }), .arguments = any_reaction),
     MAIN(0x0DD7BA, fighter_crouched, "c", SCRATCH({ 0x00, 0x00 + 1 })),
@@ -1216,7 +1427,7 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x0DDD39, fighter_freeze_step, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
 
     MAIN(0x00DE31, sound_effect_queue, "X"),
-    MAIN(0x00DE6F, music_queue, "X", .arguments = any_state),
+    MAIN(0x00DE6F, music_queue, "X", .arguments = any_music),
     MAIN(0x00DE5A, music_play, "X", SCRATCH({ 0x00, 0x01 }), .arguments = any_state),
     MAIN(0x00DE9F, voice_play, "XY", SCRATCH({ 0x00, 0x01 }), .domain = domain_player_x),
     MAIN(0x0DD82E, fighter_sound, ""),
@@ -1227,8 +1438,8 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x0DC4A1, fighters_distance, "Yc", SCRATCH({ 0x00, 0x01 }), .arguments = any_state),
     MAIN(0x0DC542, fighters_move, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, LZSS_SCRATCH), .wide = 1, .domain = domain_shake),
     MAIN(0x0DC61B, fighters_move_x, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }), .exit = EXIT_RTS, .wide = 1),
-    MAIN(0x0DCA55, fighters_move_y, "XY", SCRATCH({ 0x00, 0x0F }, LZSS_SCRATCH), .exit = EXIT_RTS, .wide = 1),
-    MAIN(0x0DCB96, fighters_fly_y, "XY", SCRATCH({ 0x00, 0x1B }), .exit = EXIT_RTS),
+    MAIN(0x0DCA55, fighters_move_y, "XY", SCRATCH({ 0x00, 0x0F }, LZSS_SCRATCH), .exit = EXIT_RTS, .wide = 1, .arguments = any_move),
+    MAIN(0x0DCB96, fighters_fly_y, "XY", SCRATCH({ 0x00, 0x1B }), .exit = EXIT_RTS, .arguments = any_move),
     MAIN(0x0DCAD4, fighter_move_y, "Y", SCRATCH({ 0x0E, 0x0F }, LZSS_SCRATCH), .exit = EXIT_RTS, .wide = 1),
     MAIN(0x0DCB47, fighter_landed, "c", SCRATCH({ 0x0E, 0x0F }, LZSS_SCRATCH), .wide = 1),
     MAIN(0x0DCB79, fighter_landed_in_flight, "c"),
@@ -1438,11 +1649,11 @@ const hd_routine HD_ROUTINES[] = {
     SA1(0x2A8A66, sa1_bodies_separate, "", SCRATCH({ 0x3000, 0x3005 }), .exit = EXIT_RTS),
     SA1(0x2A8B92, sa1_fighter_protected, "Yc", .exit = EXIT_RTS),
     SA1(0x2A84B4, sa1_guard_covers, "Yc", SCRATCH({ 0x3000, 0x3003 }, { 0x3010, 0x3015 }), .exit = EXIT_RTS, .domain = domain_attacker),
-    SA1(0x2A8537, sa1_blows_clash, "XYc", SCRATCH({ 0x3000, 0x301F })),
-    SA1(0x2A8703, sa1_reflectors_check, "XY", SCRATCH({ 0x3000, 0x301F })),
+    SA1(0x2A8537, sa1_blows_clash, "XYc", SCRATCH({ 0x3000, 0x301F }), .arguments = any_blows),
+    SA1(0x2A8703, sa1_reflectors_check, "XY", SCRATCH({ 0x3000, 0x301F }), .arguments = any_reflector),
     SA1(0x2A8353, sa1_guards_check, "XY", SCRATCH({ 0x3000, 0x301F }, { 0x3064, 0x3065 })),
     SA1(0x2A811E, sa1_hits_check, "XY", SCRATCH({ 0x3000, 0x301F }, { 0x3064, 0x3065 })),
-    SA1(0x2A8C4A, sa1_objects_clash, "", SCRATCH({ 0x3000, 0x3003 }), .domain = domain_clash),
+    SA1(0x2A8C4A, sa1_objects_clash, "", SCRATCH({ 0x3000, 0x3003 }), .domain = domain_clash, .arguments = any_objects_clash),
     SA1(0x2A8BFE, sa1_hit_record, ""),
     SA1(0x2A8E31, sa1_object_consequence, "XY", OBJECT_HIT, .domain = domain_object_hit),
     SA1(0x2A8C2F, sa1_object_hit_record, "XY", OBJECT_HIT, .domain = domain_object_meets),

@@ -40,6 +40,15 @@ def test_knockouts_are_covered(results):
     assert next(r.calls for r in results["routines"] if r.name == "fighter_knocked_out") > 0
 
 
+@needs_rom
+def test_every_state_and_object_is_reconstructed():
+    """Le C ne rappelle plus l'original pour un état ou un objet : toutes les adresses des tables du jeu doivent être inscrites."""
+    known = {r.address for r in decomp.registry() if r.cpu == "S-CPU"}
+    rom = PATH.read_bytes()
+    assert not set(decomp.state_routines(rom)) - known
+    assert not set(decomp.object_routines(rom)) - known - {0x0FB47D}      # fin commune : l'objet ne fait rien
+
+
 def test_registry_is_documented():
     """Chaque adresse n'est inscrite qu'une fois, et un commentaire du code C la donne. Un nom répété est une copie dans l'original."""
     rows = decomp.registry()

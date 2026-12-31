@@ -8,11 +8,12 @@ AT = 0x0F9000
 SOUND = 0x0D8000
 
 
-def lift(code: str) -> str:
+def lift(code: str, **places) -> str:
     rom = bytearray(0x10 * 0x8000)
     program = bytes.fromhex(code)
     rom[0x0F * 0x8000 + 0x1000:0x0F * 0x8000 + 0x1000 + len(program)] = program
-    return draft(bytes(rom), AT, "test", callees={SOUND: Callee("fighter_sound", ("x", "a8"))})
+    callees = {SOUND: Callee("fighter_sound", ("x", "a8"))} | places.pop("callees", {})
+    return draft(bytes(rom), AT, "test", callees=callees, **places)
 
 
 def lines(text: str) -> list[str]:
@@ -46,3 +47,14 @@ def test_sixteen_bit_index_wraps():
 def test_what_it_cannot_follow_is_refused(code):
     with pytest.raises(Unsupported):
         lift(code)
+
+
+def test_jump_to_a_common_end_is_a_return():
+    # lda #$05 / sta $44,x / jmp $A000, où toutes les routines de la famille finissent
+    assert lines(lift("A9 05 95 44 4C 00 A0", ends=(0x0FA000,))) == ["hd_w8(m, fighter + FT_STATE_TIME, 5);"]
+
+
+def test_shared_tail_becomes_a_call():
+    # lda #$05 / sta $44,x / jmp $A000, une fin écrite une seule fois pour plusieurs routines
+    text = lift("A9 05 95 44 4C 00 A0", callees={0x0FA000: Callee("state_finish", ("x",))}, tails=(0x0FA000,))
+    assert lines(text) == ["hd_w8(m, fighter + FT_STATE_TIME, 5);", "state_finish(m, fighter);"]

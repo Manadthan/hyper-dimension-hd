@@ -13,11 +13,12 @@ from .lift import Lifter, Routine, Unsupported
 GAME_H = Path(__file__).resolve().parents[2] / "decomp" / "memory" / "game.h"
 
 
-def draft(rom: bytes, address: int, name: str | None = None, result: str = "", callees: dict | None = None) -> str:
-    """Fonction C, ou `Unsupported` si la routine sort de ce que l'outil sait suivre."""
+def draft(rom: bytes, address: int, name: str | None = None, result: str = "", callees: dict | None = None,
+          ends: tuple = (), tails: tuple = ()) -> str:
+    """Fonction C, ou `Unsupported` si la routine sort de ce que l'outil sait suivre. `ends` et `tails` : voir `Lifter`."""
     callees = {a: c for a, c in (CALLEES if callees is None else callees).items() if a != address}
     routine = Routine(address, result=result)
-    body = Lifter(rom, callees).lift(routine)
+    body = Lifter(rom, callees, ends=ends, tails=tails).lift(routine)
     return Emitter(names(GAME_H), callees).function(name or f"draft_{address:06X}", body, routine.pointer, routine.result)
 
 

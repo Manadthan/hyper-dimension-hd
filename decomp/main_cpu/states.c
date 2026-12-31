@@ -165,10 +165,7 @@ void fighter_run_state(hd_machine *m, uint16_t fighter, uint16_t left_in_y)
         piccolo_state_ba(m, fighter, left_in_y);
         return;
     }
-    if (address == 0x20E56F) {
+    if (address == 0x20E56F)
         piccolo_state_d3(m, fighter, left_in_y);
-        return;
-    }
-    hd_call call = { .x = fighter, .y = left_in_y, .status = true };
-    m->hardware->original(m, address, &call);      /* état PAS ENCORE RECONSTRUIT */
+    /* Aucune autre adresse dans les tables du jeu : test_every_state_and_object_is_reconstructed. */
 }

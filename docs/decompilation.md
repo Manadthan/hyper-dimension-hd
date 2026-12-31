@@ -1,18 +1,18 @@
 # Décompilation : état des fonctions
 
-**La décompilation n'est pas terminée.** 141 routines sont écrites en C et vérifiées ; elles représentent 7 541 des
-57 923 instructions du jeu, soit 13 %. Comme ce sont les plus utilisées, elles remplacent 90 % des instructions exécutées
-pendant nos combats de contrôle. Les noms sont des noms de travail, pas des symboles d'origine.
+**La décompilation n'est pas terminée.** 804 routines sont écrites en C et vérifiées ; elles représentent 32 434 des
+57 923 instructions du jeu, soit 56 %. Elles remplacent 90 % des instructions exécutées pendant nos combats de contrôle. Les noms
+sont des noms de travail, pas des symboles d'origine.
 
 | Partie du jeu | État |
 |---|---|
 | Boucle du combat, commandes, historique, manipulations | reconstruit, sauf l'ordinateur |
 | Déplacements, vol, saut, garde, caméra | reconstruit, sauf la publication des plans du décor (`$00:BF6D`) |
-| Collisions (commande 10 du SA-1), dégâts, réactions | reconstruit, sauf les suites d'un objet touché (`$2A:8E31`) |
+| Collisions (commande 10 du SA-1), dégâts, réactions, suites d'un projectile qui touche | reconstruit |
 | Lecture des animations, sprites du combat, tuiles, barres de ki | reconstruit |
+| États des combattants, communs et propres à chaque personnage | reconstruit : 431 routines |
+| Projectiles et effets | reconstruit : 151 routines, 190 sortes d'objets |
 | Files de musique, d'effets et de voix | reconstruit ; l'envoi au SPC700 ne l'est pas |
-| États des combattants | 5 routines sur 431 : immobile, marche, accroupi, se relève, saut |
-| Objets et effets | boucle seulement ; aucune des routines propres à chaque genre |
 | Ordinateur (207 routines) | rien |
 | Étapes du combat | 1 sur 32 : le combat lui-même. Chargements, présentation, changements de décor restent à faire |
 | Menus, histoire, sélection, crédits, chargement des décors, pilote SPC700 | rien |
@@ -30,29 +30,50 @@ compilateur C pour 65C816 ne le redonnerait pas. Nous comparons donc les **effet
 rendus et la suite des écritures dans les registres du matériel.
 
 `hd_check` est une console réduite : les deux processeurs, la mémoire, les multiplications et divisions, sans image, son
-ni durée. Elle exécute la ROM fournie et sert à quatre contrôles :
+ni durée. Elle exécute la ROM fournie et sert à cinq contrôles :
 
 | Contrôle | Ce qui est comparé | Résultat |
 |---|---|---|
 | Console et Mesen | mémoire après chaque trame, 4 combats joués dans Mesen 2 | 5 653 trames identiques |
-| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 7 846 338 appels, 0 écart |
-| Variantes | mêmes états avec quelques octets lus modifiés au hasard | 1 488 969 variantes, 0 écart |
-| Remplacement | combats entiers joués avec le C à la place de l'original | 64 653 trames identiques |
+| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 9 417 842 appels, 0 écart |
+| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 5 976 499 variantes, 0 écart |
+| Remplacement | 34 combats entiers joués avec le C à la place de l'original | 63 979 trames identiques |
+| Tour des techniques | 150 combats où les manettes font les manipulations de chaque personnage | 339 359 trames identiques |
 
 Les 34 combats font jouer les 10 personnages, au sol et en vol, par des manettes tirées au hasard ou par l'ordinateur ; dix
-commencent avec 25 de ki pour aller jusqu'au KO. Ces contrôles exécutent 7 345 des 7 541 instructions d'origine
-concernées ; le détail par routine est dans `reports/decompilation.md`, écrit à chaque passage.
+commencent avec 25 de ki pour aller jusqu'au KO. Détail par routine : `reports/decompilation.md` et
+`reports/decompilation_tour.md`, écrits à chaque passage.
 
-Le contrôle voit les erreurs : sur 22 fautes glissées au hasard dans le C (essai ponctuel, avant l'ajout des 28 dernières
-routines), 19 ont été signalées ; les 3 autres ne changeaient rien au calcul.
+**Variantes visées.** Pour un état ou un objet, le programme lit dans la ROM les valeurs que la routine compare et sa table
+d'étapes, puis place le combattant sur ces valeurs et leurs voisines. Une limite décalée d'une trame se voit ainsi, même
+dans une technique que nos combats ne déclenchent pas.
+
+### Le contrôle voit-il les erreurs ?
+
+`python3 -m verification.mutate` glisse des fautes au hasard dans une copie du C : une constante changée de 1, un `<` devenu
+`<=`. Un premier essai laissait passer 8 fautes sur 23 dans les états des personnages ; les variantes visées ont été étendues
+en conséquence. Depuis, sur 114 fautes qui compilent :
+
+| Résultat | Fautes |
+|---|---:|
+| signalées | 101 |
+| sans effet dans le jeu, d'après une relecture une par une | 10 |
+| réellement manquées | 3 |
+
+Deux de ces trois tenaient à la hauteur du combattant, que les variantes visent maintenant aussi. Il reste donc sans doute
+quelques fautes de cet ordre : une constante ou une limite fausse d'une unité, dans un cas rare.
 
 ### Ce que ces contrôles ne prouvent pas
 
-- Une branche jamais exécutée n'est vérifiée que par la lecture : 196 instructions sur 7 541.
-- `music_play`, `fighter_hover_slow`, `sa1_command_07_lzss`, `sa1_command_11_rle`, `sa1_sprite_composite_top` et
-  `object_effect_slot` n'ont jamais été appelées dans ces combats : seulement comparées sur des entrées fabriquées.
-- Une variante impossible dans le jeu est écartée (image inexistante, par exemple). Ces conditions sont écrites dans
-  `routines.c`, fonctions `domain_…` ; une condition trop large cacherait un écart.
+- Une branche jamais exécutée n'est vérifiée que par la lecture : 150 instructions sur 32 434, dans 31 routines. Une partie
+  est du code mort (un saut derrière une condition toujours vraie).
+- **Tout n'a pas été vu en jeu.** 376 des 431 routines d'état et 114 des 151 routines d'objet ont été jouées dans le tour. Si l'on
+  ajoute les 34 combats, 41 états et 36 objets ne l'ont été nulle part (12 de ces objets et 2 de ces états ne font rien) : ils sont
+  seulement comparés sur des entrées fabriquées. La liste est dans le rapport du tour.
+- 16 outils n'ont jamais été appelés dans les 34 combats, dont `music_play`, `sa1_command_07_lzss` et `sa1_command_11_rle`.
+- Une variante impossible dans le jeu est écartée (image ou sorte d'objet inexistante, par exemple). Ces conditions sont
+  écrites dans `routines.c`, fonctions `domain_…` ; une condition trop large cacherait un écart.
+- La fin d'un combat (`$0D:CEC5`) efface la pile et lance un autre mode : 15 de ses instructions ne sont pas comparées.
 - Les durées ne sont pas reproduites. Le jeu réel prend parfois du retard sur une trame ; la console jamais.
 - La graine du hasard, `$62`, dépend de ces durées (voir [gameplay.md](gameplay.md#hasard)) : elle est imposée à chaque
   trame, comme les manettes.
@@ -66,13 +87,11 @@ pas encore tourner sans la ROM exécutée**. Chaque appel porte « PAS ENCORE RE
 | Adresse | Rôle |
 |---|---|
 | `$2A:AA26` | décision de l'ordinateur |
-| `$2A:8E31` | suites d'un projectile qui touche (SA-1) |
 | `$0D:E158` | passage au décor suivant après un coup fort |
 | `$00:BF6D`, `$00:C15F` | position des plans et animation du décor |
 | `$00:DA04`, `$00:DA1D`, `$00:DDA2`, `$00:DF40` | envoi des voix, remise à zéro et arrêt du son |
 
-Trois autres passent par une table : l'état d'un combattant (`$0F:8061`), le genre d'un objet (`$0F:B467`), l'étape du
-combat (`$0E:8387`).
+Un autre passe par une table : l'étape du combat (`$0E:8387`).
 
 ## Particularités de l'original, conservées
 
@@ -92,6 +111,18 @@ Vérifiées par la comparaison ; les corriger changerait le jeu.
   dans le cas 2.
 - **Plus de place d'objet.** Quand deux projectiles se heurtent (`$2A:8C4A`), l'étincelle est écrite après la dernière place,
   en `$33B0`, si les cinq places du joueur 2 sont prises.
+- **Rayon du joueur 1.** `$0F:F1BC` et `$0F:F1F3` règlent toujours le rayon du joueur 1, même si le joueur 2 les appelle ;
+  `$0F:C3C9` règle toujours celui du joueur 2.
+- **Places du joueur 2.** Après certains projectiles du personnage 8 (sortes `$12` et `$13`), l'éclat est toujours cherché
+  parmi les places du joueur 2 ; la prise par la sorte `$04` cherche au même endroit la tête de rayon à enlever.
+- **Places non vérifiées.** Plusieurs techniques créent un objet sans regarder s'il reste une place (`$20:D7B8`, `$20:8F8D`,
+  `$0F:D400`, `$10:D5BB`) : elles écrivent alors après la dernière, ou laissent un mot sur la pile.
+- **Tailles confondues.** `$20:A6F2` exécute en 16 bits du code prévu pour 8 ; `$0F:DA46` ne copie que les octets bas ; dans la
+  boule de `$2A:9080`, un effacement sur 16 bits emporte aussi l'octet +$26 du lanceur.
+- **Restes de la routine précédente.** `$20:DFBF` lit `$01` sans l'avoir fixé ; `$0F:CDA7` se sert d'un Y ancien. **Écart connu** : pour ce
+  dernier, le C prend le propriétaire de l'objet. L'original ne diffère que contre le personnage 3, cas exclu de la comparaison.
+- **Vitesses inégales.** Quelques techniques avancent de 1,875 point vers un côté et de 2 vers l'autre.
+- **Réaction commune.** `$0F:E81F` met toujours aussi le joueur 2 dans l'état `$FA`.
 
 ## Fonctions reconstruites
 

@@ -1,7 +1,7 @@
 /* Exécute le code original dans la console minimale et le compare au code reconstruit. Piloté par verification/decomp.py.
  *
  *   hd_check replay ROM ÉTAT TRAMES SORTIE       rejoue l'original et écrit les mémoires après chaque trame
- *   hd_check calls  ROM ÉTAT TRAMES EXÉCUTÉ N    compare chaque appel, puis N variantes au hasard par état retenu
+ *   hd_check calls  ROM ÉTAT TRAMES EXÉCUTÉ N [NOMS]   compare chaque appel, puis N variantes au hasard par état retenu
  *   hd_check play   ROM ÉTAT N GRAINE TRAMES GENRE   joue N trames au plus, hasard tiré de GRAINE, et écrit TRAMES ; GENRE :
  *                                                boutons au hasard, ou « techniques » du personnage
  *   hd_check swap   ROM ÉTAT TRAMES [NOMS]       remplace l'original par le code reconstruit, et compare chaque trame ;
@@ -807,8 +807,9 @@ int main(int argc, char **argv)
     results = allocate((size_t)HD_ROUTINE_COUNT + 1, sizeof *results);
     for (int id = 0; id < 2; id++)
         routine_at[id] = allocate(rom_size, sizeof **routine_at);
+    const char *chosen = !strcmp(argv[1], "swap") && argc == 6 ? argv[5] : !strcmp(argv[1], "calls") && argc == 8 ? argv[7] : NULL;
     for (int i = 0; i < HD_ROUTINE_COUNT; i++) {
-        if (!strcmp(argv[1], "swap") && argc == 6 && !named(argv[5], HD_ROUTINES[i].name))
+        if (chosen && !named(chosen, HD_ROUTINES[i].name))
             continue;
         console.cpu[HD_ROUTINES[i].cpu].pc = (uint16_t)HD_ROUTINES[i].address;
         console.cpu[HD_ROUTINES[i].cpu].pb = (uint8_t)(HD_ROUTINES[i].address >> 16);
@@ -825,7 +826,7 @@ int main(int argc, char **argv)
             return 2;
         status = run_frames(&console, frames, count, out);
         fclose(out);
-    } else if (!strcmp(argv[1], "calls") && argc == 7) {
+    } else if (!strcmp(argv[1], "calls") && (argc == 7 || argc == 8)) {
         hd_console *start = allocate(1, sizeof *start);
         *start = console;
         executed_size = rom_size / 8;
@@ -833,8 +834,10 @@ int main(int argc, char **argv)
             console.executed[id] = executed[id] = allocate(executed_size, 1);
         console.hook = check_hook;
         status = run_frames(&console, frames, count, NULL);
-        for (int i = 0; i < HD_ROUTINE_COUNT; i++)
-            vary(i, atoi(argv[6]), start);
+        for (int i = 0; i < HD_ROUTINE_COUNT; i++) {
+            if (!chosen || named(chosen, HD_ROUTINES[i].name))
+                vary(i, atoi(argv[6]), start);
+        }
         print_results();
         FILE *out = fopen(argv[5], "wb");
         if (!out)

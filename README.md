@@ -3,8 +3,8 @@
 Reconstruction progressive du moteur de *Dragon Ball Z: Hyper Dimension* (Super Famicom, 1996), en vue d'un
 portage natif Android avec un mode Classic fidèle et un mode HD Pixel Art.
 
-**État : phase 4 (décompilation), en cours.** 141 routines du jeu sont écrites en C et comparées à l'original ; elles
-remplacent 90 % des instructions exécutées en combat, mais seulement 13 % du code total. Il n'y a pas encore de jeu jouable.
+**État : phase 4 (décompilation), en cours.** 804 routines du jeu sont écrites en C et comparées à l'original : tout le
+combat sauf l'ordinateur, les décors et l'envoi du son, soit 56 % du code. Il n'y a pas encore de jeu jouable.
 Ce dépôt ne contient ni ROM, ni graphismes, ni sons, ni désassemblage du jeu : vous devez fournir votre propre ROM.
 
 ## Démarrage (Ubuntu 24.04)
@@ -44,7 +44,9 @@ python3 -m tracing report                   # reports/execution.md et routines.c
 Pour comparer le code C à l'original (après `cmake --build build` et `scripts/bootstrap_tracer.sh`) :
 
 ```bash
-PYTHONPATH=tools python3 -m verification.decomp    # 40 secondes ; 2 à 3 minutes la première fois. reports/decompilation.md
+PYTHONPATH=tools python3 -m verification.decomp           # environ 1 minute ; 2 à 3 la première fois. reports/decompilation.md
+PYTHONPATH=tools python3 -m verification.decomp tour      # 150 combats de plus, techniques de chaque personnage
+PYTHONPATH=tools python3 -m verification.mutate 36 5      # le contrôle voit-il des fautes glissées dans le C ? 1 minute
 ```
 
 Autres commandes : `scripts/analyze.sh identify` et `scripts/analyze.sh compare autre.sfc`. La ROM peut aussi être
@@ -64,9 +66,10 @@ indiquée par `--rom` ou par la variable `HDHD_ROM`. Sans ROM, tout compile et l
 
 | Code C comparé à l'original | |
 |---|---:|
-| Routines reconstruites | 141 |
-| Appels réels comparés, sans écart | 7 846 338 |
-| Trames de combat identiques avec le code C | 64 653 |
+| Routines reconstruites | 804 |
+| Appels réels comparés, sans écart | 9 417 842 |
+| Variantes de ces appels, sans écart | 5 976 499 |
+| Trames de combat identiques avec le code C | 63 979, puis 339 359 dans le tour des techniques |
 
 Détails : [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
 [architecture.md](docs/architecture.md) (rôle des deux processeurs, commandes du SA-1),

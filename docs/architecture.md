@@ -75,6 +75,8 @@ tools/tracing           scénarios, traces, comparaison de l'analyse et des ress
                                                                                   -> tous les précédents
 tools/animation_editor  visionneuse des ressources ; l'édition viendra avec le mode HD   (aucune dépendance interne)
 tools/asset_extractor   écrit les ressources dans assets/classic   -> snes, disassembler, gamedata, rom_analyzer, animation_editor
+tools/decompiler        ébauche une fonction C à partir d'une routine ; relue et réécrite à la main ensuite
+                                                                                  -> disassembler, rom_analyzer, snes
 decomp/memory         mémoires du jeu et accès, bus SA-1, noms des variables  (C11, aucune dépendance)
 decomp/{main_cpu,sa1_cpu,graphics,audio,data}   routines reconstruites          -> decomp/memory et entre elles
 tools/verification    hd_check : console de contrôle, registre et comparaison   -> decomp ; jamais l'inverse

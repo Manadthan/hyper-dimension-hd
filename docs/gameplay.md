@@ -74,7 +74,8 @@ Autres octets lus dans le code mais encore mal compris : `$27`, `$28`, `$30`, `$
 
 À chaque trame, `$0F:8004` saute à l'entrée [personnage][état] de la table `$0F:8075` : 10 × 256 pointeurs, vers
 431 routines distinctes. 767 entrées mènent à une routine vide ; 54 routines sont communes aux 10 personnages.
-195 routines ont été vues à l'exécution.
+195 routines ont été vues dans les parties tracées, 390 en comptant les combats
+de contrôle. Toutes sont reconstruites : [decompilation.md](decompilation.md).
 
 | États | Rôle | Preuve |
 |---|---|---|
@@ -87,6 +88,36 @@ Autres octets lus dans le code mais encore mal compris : `$27`, `$28`, `$30`, `$
 | `$41` | demi-tour | C |
 | `$60`, `$71`, `$73`, `$83` | immobile, recharge, garde, demi-tour en vol | E pour `$60` |
 | `$90` et plus | attaques ; avec Goku, `$92` = Y, `$9A` = X, `$9B` = A | E |
+
+## Projectiles et effets
+
+Dix places de 16 octets, `$3300` à `$3390`, une sur deux par joueur (bit 4 de l'adresse : joueur 2). Une place contient :
+
+| Décalage | Contenu |
+|---|---|
+| +0 | bits 0 à 3 famille ; 4 et 5 force ; 6 peut toucher ; 7 présent |
+| +1 | numéro dans la famille |
+| +2, +3, +4 | image, tuiles, drapeaux (bit 6 : retourné) |
+| +6, +9 | position X, position Y |
+| +`$0B` | âge en trames |
+| +`$0C`, +`$0E` | vitesses X et Y |
+
+La famille est le numéro du personnage à qui l'objet appartient, ou 10 pour ce qui est commun à tous (étincelles, souffles,
+rayons). `$0F:B467` donne une table par famille : 190 sortes, 151 routines, dont 114 vues dans les combats de contrôle.
+
+**Deux projectiles qui se heurtent** (`$2A:8C4A`) : le plus fort continue, à force égale les deux disparaissent.
+
+**Un projectile qui touche** (`$2A:8E31`) devient autre chose selon sa sorte : (C, comparé au C reconstruit)
+
+| Suite | Sortes |
+|---|---|
+| éclate en `$028A`, ou `$178A` et `$188A` pour les rayons larges | la plupart |
+| ne touche plus mais continue, avec une étincelle | 16 sortes |
+| touche à chaque trame | famille 5, `$05` à `$07` |
+| prend la victime dans le rayon, même en garde (état `$37`) | famille 6, `$15` |
+| change la victime en boule (état `$4D`, objet `$0483`) | famille 3, `$03` |
+| saisit ou tire la victime devant le lanceur | famille 5, `$0B` ; famille 8, `$04` et `$17` |
+| aucune suite | les autres |
 
 ## Décors et arènes en vol
 
