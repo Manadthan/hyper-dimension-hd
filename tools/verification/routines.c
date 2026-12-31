@@ -428,6 +428,13 @@ static bool domain_hit(const hd_machine *m, const hd_regs *r)
 static bool domain_hit_fighter(const hd_machine *m, const hd_regs *r) { return !(hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 4) && domain_hit(m, r); }
 static bool domain_hit_object(const hd_machine *m, const hd_regs *r) { return (hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 4) && domain_hit(m, r); }
 static bool rom_address(uint32_t address) { return (address & 0x408000) == 0x8000; }
+/* Genres de chaque famille d'objets, d'après la longueur des tables de routines ($0F:B79F et suivantes). */
+static bool object_exists(const hd_machine *m, uint32_t object)
+{
+    static const uint8_t KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
+    int family = hd_r8(m, object) & 15;
+    return family <= 10 && hd_r8(m, object + OB_NUMBER) < KINDS[family];
+}
 static bool domain_oam(const hd_machine *m, const hd_regs *r)
 {
     (void)r;
@@ -480,24 +487,16 @@ static bool domain_recharge(const hd_machine *m, const hd_regs *r)
     (void)r;
     return hd_r16(m, PLAYER_1 + 0x66) < 78 && hd_r16(m, PLAYER_2 + 0x66) < 78 && (r->x < 78 || r->x >= 0x3000);
 }
-/* Genres de chaque famille, d'après la longueur des tables de routines ($0F:B79F et suivantes). */
 static bool domain_objects(const hd_machine *m, const hd_regs *r)
 {
-    static const uint8_t KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
     (void)r;
     for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
-        int type = hd_r8(m, at);
-        if (type && ((type & 15) > 10 || hd_r8(m, at + OB_NUMBER) >= KINDS[type & 15]))
+        if (hd_r8(m, at) && !object_exists(m, at))
             return false;
     }
     return true;
 }
-static bool domain_object(const hd_machine *m, const hd_regs *r)
-{
-    static const uint8_t KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
-    int family = hd_r8(m, r->x) & 15;
-    return family <= 10 && hd_r8(m, r->x + OB_NUMBER + 0u) < KINDS[family];
-}
+static bool domain_object(const hd_machine *m, const hd_regs *r) { return object_exists(m, r->x); }
 static bool domain_speed(const hd_machine *m, const hd_regs *r) { return (r->x == PLAYER_1 || r->x == PLAYER_2) && !hd_r8(m, r->x + 1u); }
 static bool domain_state(const hd_machine *m, const hd_regs *r)
 {
@@ -547,7 +546,7 @@ static bool object_image_exists(const hd_machine *m, uint32_t object)
 {
     uint32_t bank = 0x090000, numbers = bank | hd_r16(m, 0x09B258 + (hd_r8(m, object) & 15u) * 2);
     uint32_t images = bank | hd_r16(m, numbers + hd_r8(m, object + OB_NUMBER) * 2u);
-    return rom_address(hd_r24(m, images + hd_r8(m, object + OB_IMAGE) * 3u));
+    return object_exists(m, object) && rom_address(hd_r24(m, images + hd_r8(m, object + OB_IMAGE) * 3u));
 }
 static bool domain_object_draw(const hd_machine *m, const hd_regs *r)
 {

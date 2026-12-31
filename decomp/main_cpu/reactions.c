@@ -165,7 +165,7 @@ void state_guarding(hd_machine *m, uint16_t fighter)
         state_acting(m, fighter);
 }
 
-/* $0F:A099 est une copie de $0F:A081. */
+/* $0F:A099 — S-CPU. Copie de $0F:A081. */
 void state_guarding_crouched(hd_machine *m, uint16_t fighter) { state_guarding(m, fighter); }
 
 static void guard_start(hd_machine *m, uint16_t fighter, uint8_t next)

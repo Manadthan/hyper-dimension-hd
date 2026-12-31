@@ -100,7 +100,6 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 <!-- registre -->
 | Adresse | Processeur | Fonction | Fichier |
 |---|---|---|---|
-| `$0F:A099` | S-CPU | `state_guarding_crouched` | `?` |
 | `$00:DE31` | S-CPU | `sound_effect_queue` | `decomp/audio/sound.c` |
 | `$00:DE5A` | S-CPU | `music_play` | `decomp/audio/sound.c` |
 | `$00:DE6F` | S-CPU | `music_queue` | `decomp/audio/sound.c` |
@@ -214,6 +213,7 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$0F:A020` | S-CPU | `fighter_charge` | `decomp/main_cpu/reactions.c` |
 | `$0F:A072` | S-CPU | `fighter_charge_palette` | `decomp/main_cpu/reactions.c` |
 | `$0F:A081` | S-CPU | `state_guarding` | `decomp/main_cpu/reactions.c` |
+| `$0F:A099` | S-CPU | `state_guarding_crouched` | `decomp/main_cpu/reactions.c` |
 | `$0F:A0B1` | S-CPU | `state_guard_start` | `decomp/main_cpu/reactions.c` |
 | `$0F:A0E4` | S-CPU | `state_guard_crouched_start` | `decomp/main_cpu/reactions.c` |
 | `$0F:A10D` | S-CPU | `state_rest_crouched` | `decomp/main_cpu/reactions.c` |
