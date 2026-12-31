@@ -62,6 +62,10 @@ MENUS = {f"menus_{seed}": (6000, seed) for seed in (1, 2, 3, 5, 7, 9, 11, 13, 15
 DEEP = {"stage_next": 8000}
 
 
+# Sauts vers les modes et vers les commandes du SA-1 : chaque destination est une routine à part, reconstruite ou non.
+SEPARATE = {("S-CPU", 0x009312), ("S-CPU", 0x00944B), ("SA-1", 0x008097)}
+
+
 class CheckError(Exception):
     pass
 
@@ -409,7 +413,7 @@ def _coverage(rom_path: Path, results: dict, bits: bytes, size: int) -> None:
         while grown:
             grown = False
             for (pc, *_), switch in a.tracers[cpu].dispatches.items():
-                if (home := inside.get(owner.get(pc))) is None:
+                if (home := inside.get(owner.get(pc))) is None or (cpu, pc) in SEPARATE:
                     continue
                 for target in switch.targets:
                     if target not in inside:

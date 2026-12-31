@@ -1,7 +1,8 @@
 # Décompilation : état des fonctions
 
-**La décompilation n'est pas terminée.** 1 140 routines sont écrites en C et vérifiées ; elles représentent 42 420 des
-57 923 instructions du jeu, soit 73 %. Elles remplacent 97 % des instructions exécutées pendant nos combats de contrôle. Les noms
+**La décompilation n'est pas terminée.** 1 255 routines sont écrites en C et vérifiées ; elles représentent 47 826 des
+57 923 instructions du jeu, soit 83 %. Elles remplacent 99 % des instructions exécutées pendant nos parties de contrôle ; le reste est le saut
+du vecteur d'interruption (`$00:FF01`) et la boucle où le SA-1 attend ses commandes (`$00:8083`). Les noms
 sont des noms de travail, pas des symboles d'origine.
 
 | Partie du jeu | État |
@@ -16,8 +17,10 @@ sont des noms de travail, pas des symboles d'origine.
 | Décors : chargement, défilement, animation, suites de décors | reconstruit |
 | Ordinateur | reconstruit : 39 outils et décisions, 207 actions, 104 étapes |
 | Préparation et étapes du combat | reconstruit : 32 étapes |
-| Commandes du SA-1 | 6 sur les 12 qui font un travail ; il reste 4 (rotation du sol) et 14 (rayons), utilisées en combat, et 5, 9, 12, 15 |
-| Démarrage, interruption d'image, menus, histoire, sélection, crédits, pilote SPC700 | rien |
+| Commandes du SA-1 | 11 sur les 12 qui font un travail ; il reste la 9 |
+| Démarrage, changement de mode, interruption d'image | reconstruit |
+| Introduction, titre, menu, options, choix des combattants, du décor et des réglages | reconstruit |
+| Tournoi, histoire, fin et crédits, menu d'essai, pilote SPC700 | rien |
 
 ## Méthode
 
@@ -32,19 +35,23 @@ compilateur C pour 65C816 ne le redonnerait pas. Nous comparons donc les **effet
 rendus et la suite des écritures dans les registres du matériel.
 
 `hd_check` est une console réduite : les deux processeurs, la mémoire, les multiplications et divisions, sans image, son
-ni durée. Elle exécute la ROM fournie et sert à cinq contrôles :
+ni durée. Elle part de la mise sous tension, ou d'un état relevé en combat. Elle exécute la ROM fournie et sert à cinq contrôles :
 
 | Contrôle | Ce qui est comparé | Résultat |
 |---|---|---|
-| Console et Mesen | mémoire après chaque trame, 4 combats joués dans Mesen 2 | 5 653 trames identiques |
-| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 12 746 662 appels, 0 écart |
-| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 7 002 015 variantes, 0 écart |
-| Remplacement | 42 combats entiers joués avec le C à la place de l'original | 77 053 trames identiques |
+| Console et Mesen | mémoire après chaque trame, 4 combats et 4 sessions depuis la mise sous tension joués dans Mesen 2 | 18 540 trames identiques |
+| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 15 620 591 appels, 0 écart |
+| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 8 475 252 variantes, 0 écart |
+| Remplacement | 42 combats et 16 sessions de menus entiers joués avec le C à la place de l'original | 137 742 trames identiques |
 | Tour des techniques | 175 combats où les manettes font les manipulations de chaque personnage, dont un par suite de décors | 437 500 trames identiques |
 
 Les 42 combats font jouer les 10 personnages, au sol et en vol, par des manettes tirées au hasard ou par l'ordinateur ; dix
 commencent avec 25 de ki pour aller jusqu'au KO, et huit sont pris dès leur préparation, avec des suites de décors différentes. Détail par routine : `reports/decompilation.md` et
 `reports/decompilation_tour.md`, écrits à chaque passage.
+
+**Menus.** Quatre sessions relevées dans Mesen partent de la mise sous tension : introduction jusqu'à la démonstration, options, entraînement, combat contre
+l'ordinateur. Douze autres parcourent les menus avec des boutons au hasard et s'arrêtent 120 trames après le début du combat. La boucle
+d'attente des menus tire des nombres au hasard sans arrêt : la graine est donc relevée dans Mesen à l'entrée de chaque interruption, puis imposée.
 
 **Variantes visées.** Pour un état ou un objet, le programme lit dans la ROM les valeurs que la routine compare et sa table
 d'étapes, puis place le combattant sur ces valeurs et leurs voisines. Une limite décalée d'une trame se voit ainsi, même
@@ -76,16 +83,21 @@ Elles changent maintenant les deux, dans toutes les routines, et les deux fautes
 Le tour a aussi trouvé deux erreurs que les 42 combats ne montraient pas : l'original relit parfois un octet laissé par
 une tout autre routine, et le C ne l'y laissait pas (voir « Restes de la routine précédente »).
 
+Pour le démarrage, les menus, les rayons et les rotations du SA-1 : 120 fautes, dont 109 signalées, 2 sans effet et 9 réellement manquées. Presque toutes étaient des remises à zéro de
+variables déjà nulles dans nos sessions. Les préparations partent maintenant aussi de mémoires remplies au hasard, comme une vraie
+console à la mise sous tension, et ces fautes sont signalées.
+
 ### Ce que ces contrôles ne prouvent pas
 
-- Une branche jamais exécutée n'est vérifiée que par la lecture : 171 instructions sur 42 420, dans 37 routines. Une partie
+- Une branche jamais exécutée n'est vérifiée que par la lecture : 247 instructions sur 47 826, dans 46 routines. Une partie
   est du code mort (un saut derrière une condition toujours vraie).
 - **Tout n'a pas été vu en jeu.** 380 des 431 routines d'état et 115 des 151 routines d'objet ont été jouées dans le tour. Si l'on
   ajoute les 42 combats, 39 états et 35 objets ne l'ont été nulle part (12 de ces objets et 2 de ces états ne font rien) : ils sont
   seulement comparés sur des entrées fabriquées. La liste est dans le rapport du tour.
 - 107 des 207 actions de l'ordinateur n'ont pas été choisies dans les 42 combats. Elles ont le même code que les autres ; seule
   change leur suite d'étapes, et chaque étape a été comparée.
-- 39 outils et étapes n'ont pas été appelés dans les 42 combats, dont `sa1_command_07_lzss` et `sa1_command_11_rle`. Les 18 décors
+- 24 outils et étapes n'ont été appelés dans aucune partie, dont `sa1_command_07_lzss`, `sa1_command_11_rle`, et les réglages du niveau et de la
+  musique avant un combat (`$02:B844`, `$02:B883`) : ils sont comparés sur des entrées fabriquées. Les 18 décors
   ont été joués dans le tour, et toutes les étapes sauf 24, 30 et 33.
 - **Le processeur sonore est simulé** : il répond toujours, tout de suite. Le cas où il ne répond plus n'est essayé que pour les voix,
   sur des entrées fabriquées. Ailleurs, l'original attend sans fin.
@@ -93,7 +105,9 @@ une tout autre routine, et le C ne l'y laissait pas (voir « Restes de la routin
   vitesse et les voix par-dessus. La console n'a pas de durées : ce cas n'est pas vérifié.
 - Une variante impossible dans le jeu est écartée (image ou sorte d'objet inexistante, par exemple). Ces conditions sont
   écrites dans `routines.c`, fonctions `domain_…` ; une condition trop large cacherait un écart.
-- La fin d'un combat (`$0D:CEC5`) efface la pile et lance un autre mode : 15 de ses instructions ne sont pas comparées.
+- La fin d'un combat (`$0D:CEC5`) mène au tournoi, à l'histoire ou à la démonstration : 15 de ses instructions ne sont pas comparées, faute de ces modes.
+- **Cône et rotation simple du SA-1.** La sorte 6 des rayons et la commande 12 n'ont été vues dans aucune partie : elles ne sont comparées que sur
+  des entrées fabriquées.
 - Les durées ne sont pas reproduites. Le jeu réel prend parfois du retard sur une trame ; la console jamais.
 - La graine du hasard, `$62`, dépend de ces durées (voir [gameplay.md](gameplay.md#hasard)) : elle est imposée à chaque
   trame, comme les manettes.
@@ -101,15 +115,18 @@ une tout autre routine, et le C ne l'y laissait pas (voir « Restes de la routin
 
 ### Trous
 
-Le C n'appelle plus l'original pour le S-CPU. Mais un combat ne tourne pas encore sans la ROM exécutée. Il manque :
+Le C n'appelle plus l'original, ni pour le S-CPU ni pour le SA-1, du démarrage à la fin d'un combat « versus » ou d'entraînement. Il reste à écrire :
 
 | Adresse | Rôle |
 |---|---|
-| `$00:9342`, `$00:96B2`, `$00:96FC`, `$0E:8215` | interruption d'image, lecture des manettes, écriture du défilement, boucle d'attente |
-| `$00:85B1` | commande 4 du SA-1 : rotation et perspective du sol des décors 6 à 8 |
-| `$2A:A36D` | commande 14 du SA-1 : fenêtres des rayons |
+| `$02:BE74`, `$02:C021` ; `$02:C08E`, `$02:C2C9` | modes 7 et 8 : inscription et tableau du tournoi |
+| `$02:A503`, `$02:A634` | mode 9 : phrase du vainqueur |
+| `$02:D720` à `$02:F90B` et leurs suites | modes 10 à 14 : histoire, suite, fin, crédits |
+| `$00:CB4C`, `$00:CC57` | mode 0 : menu d'essai, qu'aucun menu du jeu n'ouvre |
+| commande 9 du SA-1 | sans appel connu dans les modes reconstruits |
+| programme du processeur sonore | pilote SPC700 |
 
-Soit environ 500 instructions, que la console de contrôle interprète.
+`mode_known` (`decomp/main_cpu/modes.c`) dit quels modes le C sait lancer.
 
 ## Particularités de l'original, conservées
 
@@ -153,6 +170,16 @@ Vérifiées par la comparaison ; les corriger changerait le jeu.
 - **Vitesses inégales.** Quelques techniques avancent de 1,875 point vers un côté et de 2 vers l'autre.
 - **Fenêtres des rayons.** `$2A:A333` efface les tables par une copie qui se recouvre ; elle déborde sur deux octets, en `$6916` et `$6A97`.
 - **Étapes vides.** La table des étapes contient 25, 26 et 27, qui mèneraient en `$0E:0000`. Aucune écriture directe de ces numéros dans la ROM (`lda #n`, `sta $37`).
+- **Rayons : boucles sans fin possibles.** Quand le haut d'un rayon est au-dessus de l'écran, les sortes 1 et 3 (`$2A:A539` revient en
+  `$2A:A4D4`) et la sorte 6 (`$2A:A9D1` revient en `$2A:A963`) recommencent sans fin. Le jeu place toujours ces rayons plus bas. **Écart voulu** : le C, lui,
+  dessine la partie visible ; ce cas est exclu de la comparaison.
+- **Table trop courte.** `$2A:901B`, suites d'un projectile qui touche, n'a que cinq entrées pour les sept sortes de la famille 2. Les sortes 5 et 6 sauteraient au
+  hasard si elles touchaient ; le C ne fait rien. Cas exclu de la comparaison.
+- **Réglage du ki.** La limite basse est 17 pour le joueur 1 et 16 pour le joueur 2 (`$02:B6F7`). De 10 en 10 depuis 400, tous deux s'arrêtent à 10.
+- **Essai des voix.** `$02:859B` lance une voix sans fixer X, qui garde le reste de l'affichage du logo. Le C passe cette valeur, `$80`.
+- **Un octet de trop.** `$00:98AE` efface les palettes et l'octet qui suit, en `$0300`.
+- **Diviseur sur deux octets.** Les fondus (`$02:896F`) écrivent 16 en `$4206` sur 16 bits et mettent donc aussi `$4207` à zéro.
+- **Variables inutiles.** `$1A23` et `$1A25` sont écrites par l'écran de sélection et ne sont lues nulle part.
 - **Réaction commune.** `$0F:E81F` met toujours aussi le joueur 2 dans l'état `$FA`.
 
 ## Fonctions reconstruites

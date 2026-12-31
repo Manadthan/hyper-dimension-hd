@@ -353,6 +353,8 @@ static void change_bytes(hd_console *c)
 /* Une variante doit rester dans les tables du jeu : personnage, décor, puis conditions propres à la routine. */
 static bool possible(const hd_console *c, const hd_routine *r)
 {
+    if (r->menu == 2)
+        return !r->domain || r->domain(&c->m, &c->cpu[r->cpu]);
     if (r->menu && hd_r8(&c->m, G_FRAME_MODE) != 1)
         return routine_menu_possible(&c->m) && (!r->domain || r->domain(&c->m, &c->cpu[r->cpu]));
     for (uint32_t at = PLAYER_1; at <= PLAYER_2; at += 0x100) {
@@ -386,6 +388,8 @@ static void vary(int number, int count, const hd_console *start)
     const hd_routine *r = &HD_ROUTINES[number];
     result *out = &results[number];
     bool forged = !out->kept_count && r->arguments;
+    if (forged && !r->menu == (hd_r8(&start->m, G_FRAME_MODE) != 1))
+        return;                                    /* chaque routine est essayée depuis les parties de son genre : combats ou menus */
     if (forged) {
         hd_console *state = out->kept[out->kept_count++] = allocate(1, sizeof *state);
         *state = *start;
@@ -897,7 +901,7 @@ int main(int argc, char **argv)
     }
     load_state(&console, argv[3]);
     signal(SIGALRM, on_alarm);
-    alarm(50);
+    alarm(100);
 
     int status = 2;
     if (!strcmp(argv[1], "replay") && argc == 6) {

@@ -93,7 +93,7 @@ tools/asset_extractor   écrit les ressources dans assets/classic   -> snes, dis
 tools/decompiler        ébauche une fonction C à partir d'une routine ; relue et réécrite à la main ensuite
                                                                                   -> disassembler, rom_analyzer, snes
 decomp/memory         mémoires du jeu et accès, bus SA-1, noms des variables  (C11, aucune dépendance)
-decomp/{main_cpu,sa1_cpu,graphics,audio,data}   routines reconstruites          -> decomp/memory et entre elles
+decomp/{main_cpu,sa1_cpu,interrupts,graphics,audio,data}   routines reconstruites -> decomp/memory et entre elles
 tools/verification    hd_check : console de contrôle, registre et comparaison   -> decomp ; jamais l'inverse
 decomp/annotations.json   entrées, tables et noms justifiés un par un
 ```
@@ -115,9 +115,16 @@ Limites de la console de `hd_check` : pas de durées, la commande du SA-1 est ex
 une interruption n'en coupe jamais une autre, le SPC700 se réduit à ses accusés de réception. Elle ne joue pas le jeu ; elle
 sert à comparer. Voir [decompilation.md](decompilation.md).
 
+### Modes et interruption d'image
+
+`game_boot` lance le mode 5. `mode_start` prépare un mode, puis l'original attend dans une boucle sans fin ; tout le reste se passe dans
+`frame_interrupt`, qui envoie à l'écran ce que la trame précédente a préparé, lit les manettes, appelle la routine de trame du mode, puis
+finit les sprites et le son. Pour changer de mode, l'original vide la pile et repart de `mode_start` au milieu de l'interruption. En C, une routine de
+trame rend le numéro du mode à lancer, ou `NO_MODE`, et c'est `frame_interrupt` qui le lance.
+
 ## Modules réservés
 
-`engine/`, `platform/`, `mods/`, `assets/`, `decomp/interrupts` et les autres dossiers de `tools/` sont vides à dessein.
+`engine/`, `platform/`, `mods/`, `assets/` et les autres dossiers de `tools/` sont vides à dessein.
 
 Règle prévue pour la suite : `engine/` ne connaîtra ni Android ni les outils ; `platform/` dépendra de `engine/`,
 jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifier.

@@ -25,7 +25,8 @@ typedef struct {
     hd_range scratch[6];
     uint16_t exit;              /* adresse où la routine saute pour finir, ou bien EXIT_… */
     int wide;                   /* 1 : utilise la WRAM au-delà de $2000 */
-    int menu;                   /* 1 : écran hors combat ; les variantes y respectent les variables des menus, pas les combattants */
+    int menu;                   /* 1 : écran hors combat ; les variantes y respectent les variables des menus, pas les
+                                 * combattants ; 2 : préparation, qui part de n'importe quelles variables */
     int quiet;                  /* 1 : n'écrit aucun registre matériel ; une variante où l'original en écrit s'est perdue */
     /* Pour les variantes : tire des arguments au hasard (les registres et la page directe viennent d'un appel observé, ou de
      * nulle part si la routine n'a jamais été atteinte), et dit si le jeu peut produire ces entrées. NULL si inutile. */

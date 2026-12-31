@@ -11,7 +11,7 @@ enum {
     SPLIT = 0x180,                             /* au-delà, la seconde moitié des tables, décalée d'un octet */
     DISC = 0x2AA70C                            /* 255 × racine(1 − (i / 128)²), i de 0 à 128 */
 };
-enum { BM_KIND = 0, BM_CLOSING = 1, BM_RATIO = 0x0C };
+enum { BM_CLOSING = 1, BM_RATIO = 0x0C };
 enum { FLARE = 1, DISC_FULL = 2, FLARE_BACK = 3, BAND = 4, DISC_SPLIT = 5, CONE = 6 };
 
 static void window_set(hd_machine *m, uint16_t beam, uint16_t line, uint16_t edges)

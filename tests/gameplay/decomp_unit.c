@@ -4,10 +4,16 @@
 #include "display.h"
 #include "fighter.h"
 #include "game.h"
+#include "frame.h"
 #include "hud.h"
+#include "menu.h"
 #include "objects.h"
+#include "options.h"
+#include "palettes.h"
+#include "settings.h"
 #include "sound.h"
 #include "stage_change.h"
+#include "text_map.h"
 #include "walk.h"
 
 #include <stdio.h>
@@ -154,6 +160,53 @@ static void test_devices(void)
     CHECK(hd_r8(&m, 0x0671) == 0xFF && hd_r8(&m, 0x0680) == 1);     /* sans réponse, la voix est abandonnée */
 }
 
+static uint16_t pad_held;
+static uint8_t pad_read(hd_machine *machine, uint16_t reg)
+{
+    (void)machine;
+    return reg == 0x4218 ? (uint8_t)pad_held : reg == 0x4219 ? (uint8_t)(pad_held >> 8) : 0;
+}
+
+static void test_menus(void)
+{
+    static const hd_hardware PAD = { .write = mute_write, .read = pad_read, .sa1 = no_sa1 };
+    reset();
+    m.hardware = &PAD;
+    pad_held = BUTTON_RIGHT;
+    pads_read(&m);
+    CHECK(pressed(&m, 0, BUTTON_RIGHT) && !pressed(&m, 1, BUTTON_RIGHT));
+    option_stage_color(&m);
+    CHECK(hd_r8(&m, O_STAGE_COLOR) == 1);
+    pads_read(&m);
+    CHECK(!pressed(&m, 0, BUTTON_RIGHT));          /* tenu, donc plus un nouvel appui */
+    option_stage_color(&m);
+    CHECK(hd_r8(&m, O_STAGE_COLOR) == 1);
+
+    hd_w8(&m, G_REPEAT_1, 6);
+    hd_w16(&m, M_KI_1, 890);
+    setting_ki(&m);
+    CHECK(hd_r16(&m, M_KI_1) == 890);
+    hd_w8(&m, G_REPEAT_TIMES_1, 6);
+    setting_ki(&m);                                /* tenu depuis six trames : répété */
+    CHECK(hd_r16(&m, M_KI_1) == 900);
+    hd_w8(&m, G_REPEAT_TIMES_1, 6);
+    setting_ki(&m);
+    CHECK(hd_r16(&m, M_KI_1) == 900);
+    hd_w16(&m, G_NEW_PADS, BUTTON_RIGHT);
+    hd_w16(&m, M_MUSIC, 10);
+    setting_music(&m);
+    CHECK(!hd_r16(&m, M_MUSIC));                   /* en boucle */
+
+    hd_w16(&m, 0x300, 0x7FFF);
+    palettes_scale(&m, 0, 2, 8);
+    CHECK(hd_r16(&m, G_PALETTES) == (15 | 15 << 5 | 15 << 10));
+    CHECK(!hd_r16(&m, G_PALETTES + 2));
+    tile16_write(&m, 0, 0x4000);                   /* retournée de gauche à droite */
+    CHECK(hd_r16(&m, 0x7E6002) + 1 == hd_r16(&m, 0x7E6000));
+    decimal_split(&m, 907);
+    CHECK(hd_r8(&m, G_DIGITS) == 7 && !hd_r8(&m, G_DIGITS + 1) && hd_r8(&m, G_DIGITS + 2) == 9);
+}
+
 int main(void)
 {
     test_memory();
@@ -165,6 +218,7 @@ int main(void)
     test_hud();
     test_stages();
     test_devices();
+    test_menus();
     printf("%d échec(s)\n", failures);
     return failures != 0;
 }
