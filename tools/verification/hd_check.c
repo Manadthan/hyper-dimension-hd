@@ -3,8 +3,8 @@
  *   hd_check replay ROM ÉTAT TRAMES SORTIE       rejoue l'original et écrit les mémoires après chaque trame
  *   hd_check calls  ROM ÉTAT TRAMES EXÉCUTÉ N    compare chaque appel, puis N variantes au hasard par état retenu
  *   hd_check play   ROM ÉTAT N GRAINE TRAMES     joue N trames au plus, manettes et hasard tirés de GRAINE, et écrit TRAMES
- *   hd_check swap   ROM ÉTAT TRAMES [NOM]        remplace l'original par le code reconstruit, et compare chaque trame ;
- *                                                NOM limite le remplacement à une routine, pour chercher l'origine d'un écart
+ *   hd_check swap   ROM ÉTAT TRAMES [NOMS]       remplace l'original par le code reconstruit, et compare chaque trame ;
+ *                                                NOMS limite le remplacement (a,b) ou en exclut (-a,b), pour isoler un écart
  *
  * ÉTAT : WRAM, I-RAM et BW-RAM à la fin d'une image en mode combat (début d'un vidage de hd_trace).
  * TRAMES : par trame, trois mots de 16 bits : graine du hasard ($62), manette 1, manette 2.
@@ -416,6 +416,37 @@ static void vary(int number, int count, const hd_console *start)
 
 /* --- Remplacement */
 
+/* Temporaires qu'une fonction C n'a pas reproduits. Du code d'origine qui en lit un avant de l'avoir écrit dépend de ce que
+ * la routine précédente y a laissé : il est signalé une fois, avec le nom de cette routine. */
+static uint16_t stale[2][LOW_WRAM];
+static uint8_t reported[0x800000 / 8];
+
+static uint16_t *stale_at(hd_mem_kind kind, uint32_t offset)
+{
+    return kind == HD_MEM_WRAM && offset < LOW_WRAM ? &stale[0][offset] : kind == HD_MEM_IRAM ? &stale[1][offset] : NULL;
+}
+
+static void stale_read(hd_console *c, hd_mem_kind kind, uint32_t offset)
+{
+    uint16_t *who = stale_at(kind, offset);
+    if (!who || !*who)
+        return;
+    const hd_regs *r = &c->cpu[kind == HD_MEM_IRAM];
+    uint32_t at = ((uint32_t)r->pb << 16 | r->pc) & 0x7FFFFF;
+    if (reported[at / 8] >> (at % 8) & 1)
+        return;
+    reported[at / 8] |= (uint8_t)(1 << (at % 8));
+    printf("temporaire\t%06X\t%04X\t%s\n", (unsigned)at, (unsigned)offset, HD_ROUTINES[*who - 1].name);
+}
+
+static void stale_written(hd_console *c, hd_mem_kind kind, uint32_t offset)
+{
+    (void)c;
+    uint16_t *who = stale_at(kind, offset);
+    if (who)
+        *who = 0;
+}
+
 static void swap_hook(hd_console *c, int id, int return_op)
 {
     if (return_op)
@@ -427,6 +458,10 @@ static void swap_hook(hd_console *c, int id, int return_op)
         current = r->name;
         r->run(&c->m, regs);
         results[number].calls++;
+        for (int i = 0; i < 6 && r->scratch[i].last; i++) {
+            for (uint32_t a = r->scratch[i].first; a <= r->scratch[i].last; a++)
+                *(a >= 0x3000 ? &stale[1][a - 0x3000] : &stale[0][a]) = (uint16_t)(number + 1);
+        }
         /* Tout ce que la fonction ne déclare pas comme résultat est brouillé : un appelant qui s'en sert se trahit. */
         if (!strpbrk(r->outputs, "aA"))
             regs->a = (uint16_t)(before.a ^ 0xA5A5);
@@ -462,6 +497,8 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
     hd_console *other = allocate(1, sizeof *other);
     *other = *c;
     other->hook = swap_hook;
+    other->on_read = stale_read;
+    other->on_write = stale_written;
     other->video = NULL;
     c->video = NULL;
     hd_routine all = { 0 };                        /* réunion des temporaires de toutes les routines */
@@ -587,6 +624,18 @@ static void print_results(void)
     }
 }
 
+/* `list` : noms séparés par des virgules ; précédée de « - », toutes les autres routines. */
+static bool named(const char *list, const char *name)
+{
+    bool except = *list == '-';
+    size_t length = strlen(name);
+    for (const char *p = list + except; *p; p += strcspn(p, ","), p += *p == ',') {
+        if (strcspn(p, ",") == length && !strncmp(p, name, length))
+            return !except;
+    }
+    return except;
+}
+
 static void on_alarm(int number)
 {
     (void)number;
@@ -619,7 +668,7 @@ int main(int argc, char **argv)
     for (int id = 0; id < 2; id++)
         routine_at[id] = allocate(rom_size, sizeof **routine_at);
     for (int i = 0; i < HD_ROUTINE_COUNT; i++) {
-        if (!strcmp(argv[1], "swap") && argc == 6 && strcmp(argv[5], HD_ROUTINES[i].name))
+        if (!strcmp(argv[1], "swap") && argc == 6 && !named(argv[5], HD_ROUTINES[i].name))
             continue;
         console.cpu[HD_ROUTINES[i].cpu].pc = (uint16_t)HD_ROUTINES[i].address;
         console.cpu[HD_ROUTINES[i].cpu].pb = (uint8_t)(HD_ROUTINES[i].address >> 16);

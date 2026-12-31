@@ -39,7 +39,7 @@ enum {
     FT_FRAME_TIME = 0x4A,
     FT_SITUATION = 0x4C,
     FT_COMMAND_LIST = 0x4F,    /* 24 bits */
-    FT_STATE_COUNT = 0x5A,
+    FT_STATE_COUNT = 0x5A,     /* changements d'état depuis la dernière décision de l'ordinateur */
     FT_KI = 0x60,
     FT_KI_MAX = 0x62,
     FT_KI_SHOWN = 0x64,
@@ -105,8 +105,18 @@ enum {
 
 /* Variables communes. */
 enum {
+    G_WINDOW = 0x6002,         /* BW-RAM. Trames accordées à chaque étape d'une manipulation, réglage courant */
+    G_WINDOW_WIDE = 0x6006,
+    G_CHARGE_TIME = 0x600A,    /* durée d'une direction à tenir */
+    G_HISTORY_1 = 0x600C,      /* prochaine place des historiques de 240 trames */
+    G_HISTORY_2 = 0x600E,
+    G_HISTORY_HELD = 0x6010,
+    G_HISTORY_NEW = 0x63D0,
     G_NEW_PADS = 0x70,         /* deux mots, comme G_HELD_PADS */
     G_HELD_PADS = 0x6C,
+    /* Combattant dont l'historique est lu, fixé par les recherches de manipulation. Les déplacements s'en servent aussi pour
+     * le bord de l'image, et la détection du double appui ($0D:FE97) le lit sans le fixer : sa valeur doit donc survivre. */
+    G_HISTORY_FIGHTER = 0x1C,
     G_MODE = 0x32,
     G_FIGHT_STEP = 0x37,
     G_FRAME = 0x74,

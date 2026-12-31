@@ -231,6 +231,8 @@ static uint8_t bus_read(hd_console *c, int id, uint32_t address)
 static void bus_write(hd_console *c, int id, uint32_t address, uint8_t value)
 {
     uint32_t page = pages[id][address >> 8], at = (page & 0xFFFFFF) + (address & 0xFF);
+    if (c->on_write)
+        c->on_write(c, (hd_mem_kind)(page >> 24), at);
     switch ((hd_mem_kind)(page >> 24)) {
     case HD_MEM_WRAM:
         c->m.wram[at] = value;

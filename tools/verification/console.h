@@ -48,7 +48,7 @@ struct hd_console {
      * chaque retour. */
     void (*hook)(hd_console *c, int id, int return_op);
     void (*on_read)(hd_console *c, hd_mem_kind kind, uint32_t offset);
-    void *context;
+    void (*on_write)(hd_console *c, hd_mem_kind kind, uint32_t offset);
     uint8_t *executed[2];        /* un bit par octet de ROM, ou NULL */
 };
 

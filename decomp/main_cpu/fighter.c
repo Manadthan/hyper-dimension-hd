@@ -97,3 +97,118 @@ bool fighter_turn_check(hd_machine *m, uint16_t fighter, bool facing_only)
         fighter_set_state(m, fighter, hd_r8(m, G_FLIGHT) ? 0x83 : 0x41);
     return true;
 }
+
+/* $0D:D8D5 — S-CPU. Dessine un combattant derrière l'autre. */
+void fighter_draw_behind(hd_machine *m, uint16_t fighter)
+{
+    if (fighter == PLAYER_1)
+        hd_set8(m, I_FLAGS, 1);
+    else
+        hd_clear8(m, I_FLAGS, 1);
+}
+
+void fighter_draw_front(hd_machine *m, uint16_t fighter)
+{
+    fighter_draw_behind(m, fighter_opponent(fighter));
+}
+
+/* $0D:D8A2 — S-CPU. L'attaque peut toucher et s'enchaîner ; son auteur passe devant. */
+void fighter_attack_start(hd_machine *m, uint16_t fighter)
+{
+    hd_set8(m, fighter + FT_FLAGS_25, 0x80);
+    hd_set8(m, fighter + FT_FLAGS_26, 0x20);
+    fighter_draw_front(m, fighter);
+}
+
+/* $0D:D8E9 — S-CPU. */
+void fighter_attack_end(hd_machine *m, uint16_t fighter)
+{
+    hd_clear8(m, fighter + FT_FLAGS_25, 0x80);
+    hd_clear8(m, fighter + FT_FLAGS_26, 0x20);
+}
+
+/* $0D:D8FA — S-CPU. */
+void fighter_guard_clear(hd_machine *m, uint16_t fighter)
+{
+    hd_clear8(m, fighter + FT_FLAGS_26, 3);
+}
+
+/* $0D:E0A1 — S-CPU. Éteint le rayon d'un combattant, s'il en tient un. */
+void fighter_beam_end(hd_machine *m, uint16_t fighter)
+{
+    if (!(hd_r8(m, fighter + FT_FLAGS_27) & 0x20))
+        return;
+    hd_clear8(m, fighter + FT_FLAGS_27, 0x20);
+    hd_set8(m, fighter == PLAYER_1 ? I_BEAM_1 + 1 : I_BEAM_2 + 1, 1);
+}
+
+/* $2A:BB9B — S-CPU. Oublie ce que l'ordinateur préparait. */
+void fighter_combo_reset(hd_machine *m, uint16_t fighter)
+{
+    hd_w16(m, fighter + 0x53u, 0);
+    hd_w8(m, fighter + FT_STATE_COUNT, 0);
+    hd_w16(m, fighter + 0x5Cu, 0);
+}
+
+/* $0D:DC8B — S-CPU. Vrai si l'attaque en cours a porté et permet un enchaînement (bit 7 du troisième octet du coup). */
+bool fighter_can_chain(const hd_machine *m, uint16_t fighter)
+{
+    uint8_t state = hd_r8(m, fighter + FT_STATE);
+    if (state < 0x90 || !(hd_r8(m, fighter + FT_FLAGS_26) & 0x20) || (hd_r8(m, fighter + FT_FLAGS_25) & 0x80))
+        return false;
+    return hd_r8(m, move_data_find(m, hd_r8(m, fighter), state, hd_r8(m, fighter + FT_PHASE)) + 2) & 0x80;
+}
+
+/* $0D:DCFB — S-CPU. Après un contre (bit 1 de +$28), la riposte se perd dès que la direction n'est plus vers l'arrière. */
+void fighter_counter_check(hd_machine *m, uint16_t fighter)
+{
+    if (!(hd_r8(m, fighter + FT_FLAGS_28) & 2))
+        return;
+    int pad = hd_r8(m, fighter + FT_HELD_RAW + 1u) ^ (hd_r8(m, fighter + FT_FACING) ? 3 : 0);
+    bool back = hd_r8(m, G_FLIGHT) ? pad & 2 : (pad & 15) == 2 || (pad & 15) == 6;
+    if (!back)
+        hd_clear8(m, fighter + FT_FLAGS_28, 2);
+}
+
+/* $0D:EA5D — S-CPU. Étapes du combat où les manettes sont ignorées. */
+bool fight_step_scripted(const hd_machine *m)
+{
+    int step = hd_r8(m, G_FIGHT_STEP) & 0x3F;
+    return step >= 5 && step < 0x16;
+}
+
+/* $0D:EA72 — S-CPU. */
+void fighters_ki_check(hd_machine *m)
+{
+    for (int i = 0; i < 2; i++) {
+        uint16_t fighter = i ? PLAYER_2 : PLAYER_1;
+        if (!hd_r16(m, fighter + FT_KI))
+            hd_set8(m, fighter + FT_FLAGS_27, 4);
+    }
+}
+
+/* $0D:EA89 — S-CPU. Une fois le vaincu à terre (bit 5 de +$28), le vainqueur au repos et les projectiles disparus, tous deux
+ * passent à l'état $FB. */
+void ko_check(hd_machine *m)
+{
+    static const uint16_t FIGHTERS[2] = { PLAYER_1, PLAYER_2 };
+    int objects = 0;
+    for (int i = 0; i < 2; i++) {
+        int state = hd_r8(m, FIGHTERS[i] + FT_STATE);
+        if (state == 0xFB || state == 0x3E || state == 0x82)
+            return;
+    }
+    for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE)
+        objects |= hd_r8(m, at);                   /* les bits de tous les objets sont réunis avant le test */
+    if ((objects & 0xC0) == 0xC0)
+        return;
+    bool alive[2] = { hd_r16(m, PLAYER_1 + FT_KI), hd_r16(m, PLAYER_2 + FT_KI) };
+    if (alive[0] && alive[1])
+        return;
+    for (int i = 0; i < 2; i++) {
+        if (alive[i] ? hd_r8(m, FIGHTERS[i] + FT_STATE) != (hd_r8(m, G_FLIGHT) ? 0x60 : 0) : !(hd_r8(m, FIGHTERS[i] + FT_FLAGS_28) & 0x20))
+            return;
+    }
+    fighter_set_state(m, PLAYER_1, 0xFB);
+    fighter_set_state(m, PLAYER_2, 0xFB);
+}

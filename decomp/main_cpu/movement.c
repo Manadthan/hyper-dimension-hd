@@ -173,6 +173,7 @@ static int move_on_axis(hd_machine *m, const axis *a, int speed[2], int *near, i
     int before = hd_r16(m, a->camera + 1), after = (uint16_t)moved >> 8;
     *near = after + a->near;
     *far = after + a->far;
+    hd_w16(m, G_HISTORY_FIGHTER, *far);            /* temporaire réutilisé, lu ensuite par erreur : voir game.h */
     for (int i = 0; i < 2; i++)
         stay_visible(m, a, i, next, *near, *far, (uint16_t)(before + a->near), (uint16_t)(before + a->far), speed, &scroll);
     hd_add16(m, a->camera, scroll);

@@ -2,15 +2,20 @@
  * fixes en page directe — en arguments C. */
 #include "routines.h"
 
+#include "animation.h"
 #include "camera.h"
 #include "collisions.h"
+#include "commands.h"
 #include "compression.h"
 #include "console.h"
+#include "damage.h"
 #include "entries.h"
 #include "fighter.h"
 #include "game.h"
 #include "movement.h"
 #include "objects.h"
+#include "situation.h"
+#include "sound.h"
 
 #define ADAPT(name) static void run_##name(hd_machine *m, hd_regs *r)
 #define PLAIN(name) ADAPT(name) { (void)r; name(m); }
@@ -59,6 +64,77 @@ ON_X(stun_gauge_recover)
 ADAPT(fighter_palette_load) { fighter_palette_load(m, r->x, r->y); }
 ADAPT(fighter_set_state) { fighter_set_state(m, r->x, (uint8_t)r->a); }
 ADAPT(fighter_turn_check) { carry(r, fighter_turn_check(m, r->x, r->p & F_C)); }
+
+ON_X(fighter_draw_behind)
+ON_X(fighter_attack_start)
+ON_X(fighter_attack_end)
+ON_X(fighter_guard_clear)
+ON_X(fighter_beam_end)
+ON_X(fighter_combo_reset)
+ADAPT(fighter_can_chain) { carry(r, fighter_can_chain(m, r->x)); }
+ON_X(fighter_counter_check)
+ADAPT(fight_step_scripted) { carry(r, fight_step_scripted(m)); }
+PLAIN(fighters_ki_check)
+PLAIN(ko_check)
+ON_X(fighter_situation)
+ADAPT(animation_step) { animation_step(m, r->x); width_8(r); }
+ADAPT(fighter_animate) { fighter_animate(m, r->x); width_8(r); }
+
+/* --- Coups reçus */
+
+ON_X(fighter_hit_result)
+ON_X(fighter_guard_result)
+ON_X(hit_by_fighter)
+ON_X(hit_by_object)
+ADAPT(damage_apply_modifiers) { damage_apply_modifiers(m, r->x, (uint8_t)r->a); }
+ADAPT(fighter_set_reaction) { fighter_set_reaction(m, r->x, (uint8_t)r->a); }
+ADAPT(fighter_crouched) { carry(r, fighter_crouched(m, r->x)); }
+ON_X(fighter_knocked_out)
+ADAPT(direction_between)
+{
+    (void)r;
+    hd_w8(m, 0x10, direction_between(m, hd_r16(m, 0x00), hd_r16(m, 0x02), hd_r16(m, 0x04), hd_r16(m, 0x06)));
+}
+ADAPT(direction_vector)
+{
+    (void)r;
+    uint16_t x, y;
+    direction_vector(m, hd_r8(m, 0x10), hd_r16(m, 0x00), &x, &y);
+    hd_w16(m, 0x10, x);
+    hd_w16(m, 0x12, y);
+}
+
+/* --- Manettes et manipulations */
+
+ADAPT(fighter_input_pad) { fighter_input_pad(m, r->x, r->y); }
+ADAPT(input_history_push_1) { (void)r; input_history_push(m, PLAYER_1); }
+ADAPT(input_history_push_2) { (void)r; input_history_push(m, PLAYER_2); }
+PLAIN(fighters_input)
+ADAPT(input_history_back) { r->x = input_history_back(hd_r16(m, 0x1C), r->x); }
+ADAPT(command_list_select)
+{
+    r->y = command_list_select(m, r->x);
+    hd_w16(m, 0x00, hd_r16(m, r->x + FT_COMMAND_LIST + 0u));
+    hd_w8(m, 0x02, 0x3D);
+    width_8(r);
+}
+ADAPT(command_blocked_by_object) { carry(r, command_blocked_by_object(m, hd_r16(m, 0x1C), hd_r8(m, 0x06))); }
+ADAPT(command_match) { carry(r, command_match(m, r->x)); }
+ADAPT(command_follow_up) { carry(r, command_follow_up(m, r->x)); }
+ADAPT(fighter_tapped_twice) { carry(r, fighter_tapped_twice(m, r->x)); width_8(r); }
+ADAPT(fighter_try_charge) { carry(r, fighter_try_charge(m, r->x)); width_8(r); }
+ADAPT(fighter_try_attack) { carry(r, fighter_try_attack(m, r->x)); }
+ON_X(fighter_late_charge)
+ON_X(fighter_late_command)
+ON_X(fighter_freeze_step)
+
+/* --- Sons */
+
+ADAPT(sound_effect_queue) { sound_effect_queue(m, (uint8_t)r->a); }
+ADAPT(music_queue) { music_queue(m, (uint8_t)r->a); }
+ADAPT(music_play) { music_play(m, (uint8_t)r->a); }
+ADAPT(voice_play) { voice_play(m, r->x, (uint8_t)r->a); }
+ADAPT(fighter_sound) { fighter_sound(m, r->x, (uint8_t)r->a); }
 
 /* --- Déplacements */
 
@@ -174,6 +250,32 @@ static bool domain_clash(const hd_machine *m, const hd_regs *r)
     int a = hd_r16(m, 0x30B4) - OBJECTS, b = hd_r16(m, 0x30B6) - OBJECTS;
     return !(a & 0x1F) && a >= 0 && a < 0xA0 && (b & 0x1F) == 0x10 && b < 0xA0;
 }
+static bool a_player(int address) { return address == PLAYER_1 || address == PLAYER_2; }
+static bool domain_player(const hd_machine *m, const hd_regs *r) { (void)r; return a_player(hd_r16(m, 0x1C)); }
+static bool domain_player_x(const hd_machine *m, const hd_regs *r) { (void)m; return a_player(r->x); }
+static bool domain_commands(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    int first = hd_r16(m, G_HISTORY_1), second = hd_r16(m, G_HISTORY_2);
+    return !((first | second) & 1) && first < 0x1E0 && second < 0x1E0 && hd_r16(m, G_WINDOW) - 1 < 240 &&
+           hd_r16(m, G_WINDOW_WIDE) - 1 < 240 && hd_r16(m, G_CHARGE_TIME) - 1 < 240;
+}
+/* Le programme d'animation de l'état doit exister ; $41 vaut 0, ou bien le personnage plus 1. */
+static bool domain_animation(const hd_machine *m, const hd_regs *r)
+{
+    int set = hd_r8(m, r->x + FT_ANIMATION_SET + 0u), state = hd_r8(m, r->x + FT_STATE + 0u);
+    uint32_t table = hd_r24(m, 0x0188DE + (uint32_t)set * 3);
+    return set <= 10 && hd_r8(m, r->x + 1u) == 0 && hd_r16(m, table + (uint32_t)state * 2) >= 0x8000;
+}
+static bool domain_hit(const hd_machine *m, const hd_regs *r)
+{
+    int state = hd_r8(m, r->x + FT_HIT_STATE + 0u), number = hd_r8(m, r->x + FT_HIT_PHASE + 0u);
+    if (hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 4) {
+        uint32_t numbers = 0x3D0000u | hd_r16(m, 0x3D9624 + (uint32_t)(state & 15) * 2);
+        return (state & 15) <= 10 && hd_r16(m, numbers + (uint32_t)number * 2) >= 0x9624;
+    }
+    return routine_move_exists(m, hd_r8(m, fighter_opponent(r->x)), state);
+}
 static bool domain_shake(const hd_machine *m, const hd_regs *r)
 {
     (void)r;
@@ -192,6 +294,11 @@ static void any_state(hd_machine *m, hd_regs *r, uint32_t random)
 {
     any_fighter(m, r, random);
     r->a = (uint16_t)(random >> 8);
+}
+static void any_reaction(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_fighter(m, r, random);
+    r->a = (uint16_t)((random >> 8) % 21);
 }
 static void any_word_x(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -240,14 +347,62 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x018518, fighter_set_state, "", .arguments = any_state),
     MAIN(0x0DC455, fighter_turn_check, "Yc", .arguments = any_angle),
 
+    MAIN(0x0DD8D5, fighter_draw_behind, ""),
+    MAIN(0x0DD8A2, fighter_attack_start, ""),
+    MAIN(0x0DD8E9, fighter_attack_end, ""),
+    MAIN(0x0DD8FA, fighter_guard_clear, ""),
+    MAIN(0x0DE0A1, fighter_beam_end, ""),
+    MAIN(0x2ABB9B, fighter_combo_reset, ""),
+    MAIN(0x0DDC8B, fighter_can_chain, "c", SCRATCH({ 0x00, 0x14 })),
+    MAIN(0x0DDCFB, fighter_counter_check, ""),
+    MAIN(0x0DEA5D, fight_step_scripted, "c"),
+    MAIN(0x0DEA72, fighters_ki_check, "Y"),
+    MAIN(0x0DEA89, ko_check, "XY"),
+    MAIN(0x0DF652, fighter_situation, "Y", SCRATCH({ 0x00, 0x14 })),
+    MAIN(0x0185FD, animation_step, "Y", SCRATCH({ 0x00, 0x19 }), .domain = domain_animation),
+    MAIN(0x018597, fighter_animate, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, LZSS_SCRATCH), .wide = 1, .domain = domain_animation),
+
+    MAIN(0x0DD05E, fighter_hit_result, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit),
+    MAIN(0x0DCF33, fighter_guard_result, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_hit),
+    MAIN(0x0DD189, hit_by_fighter, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit),
+    MAIN(0x0DD1DA, hit_by_object, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit),
+    MAIN(0x0DD12E, damage_apply_modifiers, "", SCRATCH({ 0x10, 0x11 }), .arguments = any_state),
+    MAIN(0x0DD708, fighter_set_reaction, "Y", SCRATCH({ 0x00, 0x15 }), .arguments = any_reaction),
+    MAIN(0x0DD7BA, fighter_crouched, "c", SCRATCH({ 0x00, 0x00 + 1 })),
+    MAIN(0x0DD10C, fighter_knocked_out, "", .arguments = any_fighter),
+    MAIN(0x0DD98A, direction_between, "X", SCRATCH({ 0x0C, 0x0F }, { 0x11, 0x15 })),
+    MAIN(0x0DDB49, direction_vector, "XY", SCRATCH({ 0x02, 0x03 }, { 0x0A, 0x0F })),
+
+    MAIN(0x0DF5E3, fighter_input_pad, "", SCRATCH({ 0x02, 0x04 })),
+    MAIN(0x0DEDB2, input_history_push_1, "", .domain = domain_commands),
+    MAIN(0x0DEDD5, input_history_push_2, "", .domain = domain_commands),
+    MAIN(0x0DED07, fighters_input, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH)),
+    MAIN(0x0DF2CC, input_history_back, "", .exit = EXIT_RTS, .domain = domain_player),
+    MAIN(0x0DF588, command_list_select, ""),
+    MAIN(0x0DEF8D, command_blocked_by_object, "c", SCRATCH({ 0xDA, 0xDC }), .exit = EXIT_RTS, .domain = domain_player),
+    MAIN(0x0DEDF8, command_match, "Yc", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
+    MAIN(0x0DF085, command_follow_up, "Yc", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
+    MAIN(0x0DFE5D, fighter_tapped_twice, "c", SCRATCH({ 0x00, 0x05 }), .exit = EXIT_RTS, .domain = domain_commands),
+    MAIN(0x0DF983, fighter_try_charge, "Yc", .arguments = any_fighter),
+    MAIN(0x0DFEC8, fighter_try_attack, "Yc", SCRATCH({ 0x00, 0x01 }), .arguments = any_fighter),
+    MAIN(0x0DDCC2, fighter_late_charge, "Y"),
+    MAIN(0x0DDCDF, fighter_late_command, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
+    MAIN(0x0DDD39, fighter_freeze_step, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
+
+    MAIN(0x00DE31, sound_effect_queue, "X"),
+    MAIN(0x00DE6F, music_queue, "X"),
+    MAIN(0x00DE5A, music_play, "X", SCRATCH({ 0x00, 0x01 }), .arguments = any_state),
+    MAIN(0x00DE9F, voice_play, "XY", SCRATCH({ 0x00, 0x01 }), .domain = domain_player_x),
+    MAIN(0x0DD82E, fighter_sound, ""),
+
     MAIN(0x0DC3BD, fighter_hover, "", SCRATCH({ 0x64, 0x65 })),
     MAIN(0x0DC40A, fighter_hover_step, ""),
     MAIN(0x0DC430, fighter_hover_slow, "", .arguments = any_fighter),
     MAIN(0x0DC4A1, fighters_distance, "Yc", SCRATCH({ 0x00, 0x01 }), .arguments = any_state),
-    MAIN(0x0DC542, fighters_move, "XY", SCRATCH({ 0x00, 0x1D }, { 0x64, 0x65 }, LZSS_SCRATCH), .wide = 1, .domain = domain_shake),
-    MAIN(0x0DC61B, fighters_move_x, "XY", SCRATCH({ 0x00, 0x1D }, { 0x64, 0x65 }), .exit = EXIT_RTS, .wide = 1),
+    MAIN(0x0DC542, fighters_move, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, LZSS_SCRATCH), .wide = 1, .domain = domain_shake),
+    MAIN(0x0DC61B, fighters_move_x, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }), .exit = EXIT_RTS, .wide = 1),
     MAIN(0x0DCA55, fighters_move_y, "XY", SCRATCH({ 0x00, 0x0F }, LZSS_SCRATCH), .exit = EXIT_RTS, .wide = 1),
-    MAIN(0x0DCB96, fighters_fly_y, "XY", SCRATCH({ 0x00, 0x1D }), .exit = EXIT_RTS),
+    MAIN(0x0DCB96, fighters_fly_y, "XY", SCRATCH({ 0x00, 0x1B }), .exit = EXIT_RTS),
     MAIN(0x0DCAD4, fighter_move_y, "Y", SCRATCH({ 0x0E, 0x0F }, LZSS_SCRATCH), .exit = EXIT_RTS, .wide = 1),
     MAIN(0x0DCB47, fighter_landed, "c", SCRATCH({ 0x0E, 0x0F }, LZSS_SCRATCH), .wide = 1),
     MAIN(0x0DCB79, fighter_landed_in_flight, "c"),
