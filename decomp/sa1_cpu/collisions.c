@@ -369,7 +369,8 @@ static void hit_check(hd_machine *m, int attacker)
                 if (slot)
                     sa1_spawn_effect(m, slot, 0x008A);
                 sa1_hit_record(m, self, victim);
-                return;
+                if (attacker == 0)
+                    return;        /* asymétrie de l'original : après un coup du joueur 2 ($2A:8281), ses objets sont examinés aussi */
             }
         }
     }
