@@ -7,6 +7,7 @@
 #include "collisions.h"
 #include "characters.h"
 #include "commands.h"
+#include "computer.h"
 #include "compression.h"
 #include "console.h"
 #include "damage.h"
@@ -451,6 +452,55 @@ static void start_mode(hd_regs *r, int mode)
 ADAPT(fight_end_check) { start_mode(r, fight_end_check(m)); }
 ADAPT(fight_frame) { start_mode(r, fight_frame(m)); }
 
+/* L'ordinateur. Celles qui reçoivent la place d'un projectile, ou qui cherchent, l'ont dans Y. */
+#define AI_PLAIN(name) ADAPT(name) { name(m, r->x); }
+#define AI_ANSWER(name) ADAPT(name) { carry(r, name(m, r->x)); }
+AI_PLAIN(ai_update)
+AI_PLAIN(ai_action_run)
+AI_PLAIN(ai_next_step)
+AI_PLAIN(ai_next_step_if_frozen)
+AI_PLAIN(ai_choose)
+AI_PLAIN(ai_choose_after_guard)
+AI_PLAIN(ai_choose_calm)
+AI_PLAIN(ai_choose_bored)
+AI_PLAIN(ai_choose_knocked_up)
+AI_ANSWER(ai_hurry_up)
+AI_ANSWER(ai_hit_when_down)
+AI_ANSWER(ai_knocked_up)
+AI_ANSWER(ai_after_guard)
+AI_ANSWER(ai_blow_exchange)
+AI_ANSWER(ai_scene_buttons)
+AI_ANSWER(ai_piccolo_scene)
+AI_ANSWER(ai_answer_object)
+AI_ANSWER(ai_answer_close)
+AI_ANSWER(ai_choose_often)
+AI_ANSWER(ai_choose_idle)
+AI_ANSWER(ai_choose_rarely)
+AI_ANSWER(ai_keep_action)
+AI_ANSWER(ai_ignores_opponent)
+AI_ANSWER(ai_dares)
+ADAPT(ai_choose_against_object) { ai_choose_against_object(m, r->x, r->y); }
+ADAPT(ai_object_coming)
+{
+    uint16_t object = ai_object_coming(m, r->x);
+    r->y = object ? object : r->x == PLAYER_1 ? 0x33B0 : 0x33A0;
+    carry(r, object);
+}
+ADAPT(ai_long_attack) { carry(r, ai_long_attack(m, r->x)); }
+ADAPT(ai_opponent_long_attack) { carry(r, ai_long_attack(m, fighter_opponent(r->x))); }
+ADAPT(ai_distance) { r->a = (uint16_t)ai_distance(m, r->x, r->y + (uint32_t)FT_X_INT); }
+ADAPT(ai_object_distance) { r->a = (uint16_t)ai_distance(m, r->x, r->y + (uint32_t)OB_X); }
+ADAPT(ai_position) { r->a = (uint16_t)ai_position(m, r->x, r->y + (uint32_t)FT_X_INT, r->y + (uint32_t)FT_Y_INT); }
+ADAPT(ai_object_position) { r->a = (uint16_t)ai_position(m, r->x, r->y + (uint32_t)OB_X, r->y + (uint32_t)OB_Y); }
+ADAPT(ai_much_ki) { r->a = ai_much_ki(m, r->x); }
+ADAPT(ai_opponent_doing) { r->a = (uint16_t)ai_opponent_doing(m, r->y); }
+ADAPT(ai_object_sort) { r->a = ai_object_sort(m, r->y); }
+ADAPT(ai_action_set) { ai_action_set(m, r->x, (uint8_t)r->a); }
+ADAPT(ai_hold_ahead) { ai_hold_ahead(m, r->x, (uint8_t)r->a); }
+ADAPT(ai_hold_toward) { ai_hold_toward(m, r->x, (uint8_t)r->a); }
+ADAPT(ai_play_sequence) { ai_play_sequence(m, r->x, (uint8_t)r->a); }
+ADAPT(ai_action) { ai_action(m, r->x, (uint32_t)r->pb << 16 | r->pc); }
+
 /* --- Entrées possibles */
 
 /* Données compressées : en ROM, assez loin de la fin d'une banque, 8 Kio au plus. */
@@ -508,11 +558,11 @@ static bool domain_hit_fighter(const hd_machine *m, const hd_regs *r) { return !
 static bool domain_hit_object(const hd_machine *m, const hd_regs *r) { return (hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 4) && domain_hit(m, r); }
 static bool rom_address(uint32_t address) { return (address & 0x408000) == 0x8000; }
 /* Genres de chaque famille d'objets, d'après la longueur des tables de routines ($0F:B79F et suivantes). */
+static const uint8_t OBJECT_KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
 static bool object_exists(const hd_machine *m, uint32_t object)
 {
-    static const uint8_t KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
     int family = hd_r8(m, object) & 15;
-    return family <= 10 && hd_r8(m, object + OB_NUMBER) < KINDS[family];
+    return family <= 10 && hd_r8(m, object + OB_NUMBER) < OBJECT_KINDS[family];
 }
 bool routine_object_exists(const hd_machine *m, uint32_t object) { return object_exists(m, object); }
 static bool domain_clash(const hd_machine *m, const hd_regs *r)
@@ -620,9 +670,8 @@ static bool domain_object_meets(const hd_machine *m, const hd_regs *r)
 }
 static bool domain_object_hit(const hd_machine *m, const hd_regs *r)
 {
-    static const uint8_t KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
     int family = hd_r8(m, r->y + FT_HIT_STATE + 0u) & 15;
-    return domain_object_meets(m, r) && family <= 10 && hd_r8(m, r->y + FT_HIT_PHASE + 0u) < KINDS[family];
+    return domain_object_meets(m, r) && family <= 10 && hd_r8(m, r->y + FT_HIT_PHASE + 0u) < OBJECT_KINDS[family];
 }
 /* Y est déjà le propriétaire. */
 static bool domain_object_owned(const hd_machine *m, const hd_regs *r) { return domain_object_tool(m, r) && r->y == object_owner(r->x); }
@@ -700,20 +749,34 @@ static bool domain_graphics(const hd_machine *m, const hd_regs *r)
     return hd_r16(m, r->x + FT_IMAGE + 0u) < 0x400 && hd_r24(m, r->x + 0x1Cu) == hd_r24(m, 0x0987F0 + hd_r8(m, r->x) * 3u) &&
            hd_r16(m, hd_r24(m, r->x + 0x1Cu) + hd_r16(m, r->x + FT_IMAGE + 0u) * 2u) < 4000;
 }
+static bool graphics_known(const hd_machine *m, uint32_t fighter)
+{
+    return hd_r24(m, fighter + 0x1Cu) == hd_r24(m, 0x0987F0 + hd_r8(m, fighter) * 3u);
+}
 static bool domain_frame(const hd_machine *m, const hd_regs *r)
 {
     hd_regs first = *r, second = *r;
     first.x = PLAYER_1;
     second.x = PLAYER_2;
     return domain_run_state(m, &first) && domain_run_state(m, &second) && domain_draw(m, r) && domain_shake(m, r) &&
-           domain_fight_goes_on(m, r) && domain_objects(m, r) && domain_ki_shown(m, r) &&
+           domain_fight_goes_on(m, r) && domain_objects(m, r) && domain_ki_shown(m, r) && graphics_known(m, PLAYER_1) &&
+           graphics_known(m, PLAYER_2) &&
            hd_r16(m, PLAYER_1 + 0x66) < 78 && hd_r16(m, PLAYER_2 + 0x66) < 78;
 }
 static bool object_image_exists(const hd_machine *m, uint32_t object)
 {
     uint32_t bank = 0x090000, numbers = bank | hd_r16(m, 0x09B258 + (hd_r8(m, object) & 15u) * 2);
     uint32_t images = bank | hd_r16(m, numbers + hd_r8(m, object + OB_NUMBER) * 2u);
-    return object_exists(m, object) && rom_address(hd_r24(m, images + hd_r8(m, object + OB_IMAGE) * 3u));
+    uint32_t image = hd_r8(m, object + OB_IMAGE);
+    for (uint32_t family = 0; family < 11; family++) {      /* la table s'arrête où commence la suivante */
+        uint32_t other = bank | hd_r16(m, 0x09B258 + family * 2);
+        for (uint32_t number = 0; number <= OBJECT_KINDS[family]; number++) {
+            uint32_t next = number ? bank | hd_r16(m, other + number * 2 - 2) : other;
+            if (next > images && images + image * 3 >= next)
+                return false;
+        }
+    }
+    return object_exists(m, object) && rom_address(hd_r24(m, images + image * 3));
 }
 /* Le rectangle de cette image est en ROM : table $2A:9AE3 par famille, puis numéro, puis image. */
 static bool domain_object_box(const hd_machine *m, const hd_regs *r)
@@ -735,6 +798,15 @@ static bool domain_shake(const hd_machine *m, const hd_regs *r)
     (void)r;
     int shake = hd_r16(m, G_SHAKE);
     return !(shake & 0x8000) || ((shake - 1) >> 8 & 15) < 4;
+}
+
+/* Suites de boutons : 66 dans la table $2A:BC2E. */
+static bool domain_sequence(const hd_machine *m, const hd_regs *r) { return domain_commands(m, r) && (r->a & 0xFF) < 66; }
+/* $2A:B2AF teste une retenue au lieu d'une comparaison ; son seul appelant arrive toujours avec la retenue à zéro. */
+static bool domain_keep_action(const hd_machine *m, const hd_regs *r) { (void)m; return !(r->p & F_C); }
+static bool domain_ai_object(const hd_machine *m, const hd_regs *r)
+{
+    return r->y >= OBJECTS && r->y < OBJECTS_END && !(r->y & 15) && object_exists(m, r->y);
 }
 
 /* --- Arguments au hasard */
@@ -1253,6 +1325,83 @@ static void any_move(hd_machine *m, hd_regs *r, uint32_t random)
             hd_w16(m, fighter + FT_KI, (int)(next(&p) % 2));
     }
 }
+/* L'ordinateur : niveau, action, étape et compteurs près des limites que son code compare, deux combattants plus ou moins proches. */
+static void any_ai(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint8_t TIMES[] = { 0x1E, 0x3C, 0x5A, 0x78, 0x96, 0xF0, 4, 8, 0x0A, 0x14, 6, 0x0C, 0x12, 0x40, 0x60, 0xB4, 0x80, 0xA0, 0xC0, 0xFA, 0xFF };
+    static const uint8_t OWN[] = { 0, 0x60, 0x40, 0x84, 0x1F, 0x0E, 0x10, 0x12, 0x73, 0xFE, 0xFF, 0xE0, 0xE5, 0xE8, 0xA5, 0x94, 0xA9, 0x71, 5 };
+    static const uint8_t OTHER[] = { 0, 0x40, 0x84, 0x7F, 0x0C, 0x71, 0x95, 0x98, 0x1E, 0x12, 0x11, 0x94, 0xA5, 0xA7, 0x0D, 0x1B };
+    static const uint8_t FAR[] = { 0x3F, 0x7F, 0xBF, 0x30, 0x60, 0x80 };
+    hd_picker p = { .seed = random };
+    read_compared_values(m, &p, (uint32_t)r->pb << 16 | r->pc);
+    any_fighter(m, r, random >> 5);
+    r->p = (uint8_t)((r->p | F_M) & ~(F_X | F_C));
+    uint32_t fighter = r->x, other = fighter_opponent(r->x), what = next(&p), small = next(&p);
+#define TIME() (TIMES[next(&p) % sizeof TIMES] + (int)(next(&p) % 3) - 1)
+    hd_w8(m, fighter + FT_LEVEL, (int)(next(&p) % 5));
+    hd_w8(m, fighter + FT_AI_FLAGS, small % 5 ? 0x80 : 0);
+    hd_w8(m, fighter + FT_AI_ACTION, (int)(next(&p) & 0xFF));
+    hd_w8(m, fighter + FT_STATE_COUNT, small & 0x100 ? (int)(small % 4) : (int)(small % 13));
+    for (uint32_t i = FT_AI_OBJECT_TIME; i <= FT_AI_CALM_TIME; i++)
+        hd_w8(m, fighter + i, TIME());
+    hd_w16(m, fighter + FT_AI_STEP_TIME, what & 1 ? TIME() : what & 2 ? 0 : (int)(small & 0x3F));
+    if (what & 4)
+        hd_w8(m, fighter + FT_STATE, OWN[next(&p) % sizeof OWN]);
+    if (what % 7 == 0) {                                     /* une des techniques que $2A:AAC7 charge */
+        uint32_t list = 0x2A0000 | hd_r16(m, 0x2AAB27 + hd_r8(m, fighter) % 10u * 2);
+        hd_w8(m, fighter + FT_STATE, hd_r8(m, list + (next(&p) & 1 && hd_r8(m, list + 1) ? 1u : 0u)));
+        hd_w16(m, fighter + FT_STATE_TIME, (next(&p) & 1 ? 0x20 : 0x2C) + (int)(next(&p) % 3) - 1);
+    }
+    if (what & 8)
+        hd_w8(m, other + FT_STATE, what & 16 ? OTHER[next(&p) % sizeof OTHER] : (int)(next(&p) & 0xFF));
+    if (what & 32)
+        hd_w16(m, fighter + FT_STATE_TIME, next(&p) & 1 ? 0x20 + (int)(next(&p) % 14) : (int)(next(&p) % 3));
+    if (what & 64)
+        hd_w8(m, fighter + FT_PHASE, (int)(next(&p) % 9));
+    hd_w8(m, G_FLIGHT, small & 0x200 ? 2 : 0);
+    hd_w8(m, I_FREEZE, small & 0x400 ? 6 : 0);
+    static const uint16_t LUCK[] = { 0x2000, 0x5000, 0xA000, 0xF000 };
+    hd_w16(m, G_RANDOM, small & 0x1000 ? LUCK[hd_r8(m, fighter + FT_LEVEL) & 3] + (int)(next(&p) % 3) - 1 : (int)(next(&p) << 1 | (small & 1)));
+    hd_w8(m, G_FRAME, (int)(next(&p) & (small & 0x800 ? 0xFF : 0x3F)));
+    if (what & 0x180) {
+        int side = next(&p) & 1 ? 1 : -1, x = 0x100 + (int)(next(&p) % 0xE0) - 0x70;
+        uint32_t near = next(&p);
+        hd_w16(m, fighter + FT_X_INT, near % 4 ? x : near & 8 ? 0x3F + (int)(near >> 4 & 1) : 0x1BF + (int)(near >> 4 & 1));
+        hd_w16(m, other + FT_X_INT, hd_r16(m, fighter + FT_X_INT) + side * (FAR[next(&p) % 6] + (int)(next(&p) % 3) - 1));
+        hd_w16(m, fighter + FT_Y_INT, next(&p) & 1 ? 200 : 0xA0);
+        hd_w16(m, other + FT_Y_INT, next(&p) & 1 ? 0xB0 - (int)(next(&p) & 1) : hd_r16(m, fighter + FT_Y_INT) + side * (0x1F + (int)(next(&p) & 1)));
+    }
+    if (what & 0x200)
+        hd_w8(m, fighter + FT_FACING, (int)(next(&p) & 0x40));
+    if (what & 0x400)
+        hd_w16(m, fighter + FT_KI, 0x50 + (int)(next(&p) & 1));
+    if (what & 0x800)
+        hd_w8(m, fighter + FT_WORK_3, 1 << next(&p) % 6);
+    if (what & 0x1000)
+        hd_w8(m, fighter + FT_FRAME_TIME, 0xF0);
+    if (what & 0x2000)
+        hd_w8(m, fighter + FT_SITUATION + 2u, 0x40);
+    small = next(&p);
+    if (small % 3 == 0) {
+        hd_w8(m, fighter + FT_STATE, 0xA9);
+        hd_w8(m, fighter + FT_ANIMATION_SET, 9);
+    }
+    for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
+        uint32_t family = next(&p) % 11;
+        hd_w16(m, at, small & 8 ? 0 : (int)((next(&p) % OBJECT_KINDS[family]) << 8 | family | (next(&p) & 3 ? 0 : 0xC0)));
+        hd_w16(m, at + OB_X, hd_r16(m, fighter + FT_X_INT) + (next(&p) & 1 ? 1 : -1) * (FAR[next(&p) % 6] + (int)(next(&p) % 3) - 1));
+        hd_w16(m, at + OB_Y, hd_r16(m, fighter + FT_Y_INT) + (int)(next(&p) % 0x60) - 0x30);
+    }
+#undef TIME
+    r->a = (uint16_t)(next(&p) & 0xFF);
+    r->y = (uint16_t)other;
+}
+/* Avec un projectile dans Y. */
+static void any_ai_object(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_ai(m, r, random);
+    r->y = (uint16_t)(OBJECTS + (random >> 9) % 5 * 0x20 + (r->x == PLAYER_1 ? OBJECT_SIZE : 0u));
+}
 /* Les outils des objets, sur un objet quelconque. */
 static void any_object_tool(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -1359,6 +1508,12 @@ static void any_sa1_source(hd_machine *m, hd_regs *r, uint32_t random)
 #define OBJECT_ROUTINE(at, function) \
     { .address = at, .name = #function, .run = run_##at, .cpu = CPU_MAIN, .outputs = "XYm", STATE_SCRATCH, .exit = 0xB47D, .wide = 1, \
       .quiet = 1, .domain = domain_object_step, .arguments = any_object },
+/* L'ordinateur. Une ligne par action de la table $2A:AE91, toutes jouées par la même fonction. */
+#define AI(at, function, given, ...) \
+    MAIN(at, function, given, SCRATCH({ 0x00, 0x07 }, { 0x10, 0x11 }, { 0x64, 0x65 }), .domain = domain_commands, .arguments = any_ai, __VA_ARGS__)
+#define AI_PART(at, function, given, ...) \
+    MAIN(at, function, given, SCRATCH({ 0x00, 0x07 }, { 0x10, 0x11 }, { 0x64, 0x65 }), __VA_ARGS__)
+#define AI_ACTION(at) AI(at, ai_action, "Y", .exit = EXIT_PLP)
 #define OBJECT_TOOL .domain = domain_object_tool, .arguments = any_object_tool
 #define OBJECT_HIT SCRATCH({ 0x3000, 0x3003 }, { 0x3064, 0x3065 }), .arguments = any_object_hit
 #define LZSS_SCRATCH { 0xBD, 0xC4 }
@@ -1671,6 +1826,81 @@ const hd_routine HD_ROUTINES[] = {
     SA1(0x008157, sa1_fighter_draw, "XYm", SCRATCH({ 0x3000, 0x301F }), .domain = domain_draw),
     SA1(0x008212, sa1_fighter_shadow, "XY", SCRATCH({ 0x3000, 0x301F }), .domain = domain_oam),
     SA1(0x00843F, sa1_object_draw, "XY", SCRATCH({ 0x3000, 0x301F }), .domain = domain_object_draw),
+
+    AI(0x2AAA26, ai_update, "Y", .exit = EXIT_RTL),
+    AI(0x2AAA95, ai_hurry_up, "Yc", .exit = EXIT_RTS),
+    AI(0x2AAAC7, ai_hit_when_down, "Yc", .exit = EXIT_RTS),
+    AI(0x2AAB59, ai_knocked_up, "Yc", .exit = EXIT_RTS),
+    AI(0x2AAB7F, ai_after_guard, "Yc", .exit = EXIT_RTS),
+    AI(0x2AABE3, ai_blow_exchange, "Yc", .exit = EXIT_RTS),
+    AI(0x2AAC19, ai_scene_buttons, "Yc", .exit = EXIT_RTS),
+    AI(0x2AAC5B, ai_piccolo_scene, "Yc", .exit = EXIT_RTS),
+    AI(0x2AAC75, ai_answer_object, "Yc", .exit = EXIT_RTL),
+    AI(0x2AACCD, ai_answer_close, "Yc", .exit = EXIT_RTL),
+    AI(0x2AAD89, ai_choose_often, "Yc", .exit = EXIT_RTL),
+    AI(0x2AADD3, ai_choose_idle, "Yc", .exit = EXIT_RTS),
+    AI(0x2AAE03, ai_choose_rarely, "Yc", .exit = EXIT_RTS),
+    AI(0x2AAE3C, ai_action_run, "Y", .exit = EXIT_RTL),
+    AI_PART(0x2AB2AF, ai_keep_action, "Yc", .domain = domain_keep_action, .arguments = any_ai),
+    AI(0x2AB38F, ai_ignores_opponent, "Yc", .exit = EXIT_RTL),
+    AI(0x2AB405, ai_choose, "Y", .exit = EXIT_RTL),
+    AI(0x2AB47E, ai_choose_after_guard, "Y", .exit = EXIT_RTL),
+    AI_PART(0x2AB4E1, ai_choose_against_object, "Y", .domain = domain_ai_object, .arguments = any_ai_object),
+    AI(0x2AB546, ai_choose_calm, "Y", .exit = EXIT_RTL),
+    AI(0x2AB597, ai_choose_bored, "Y", .exit = EXIT_RTL),
+    AI(0x2AB5E8, ai_choose_knocked_up, "Y", .exit = EXIT_RTL),
+    AI(0x2AB62D, ai_distance, "a", .exit = EXIT_RTL),
+    AI_PART(0x2AB65F, ai_object_distance, "a", .domain = domain_ai_object, .arguments = any_ai_object),
+    AI(0x2AB691, ai_much_ki, "a", .exit = EXIT_RTL),
+    AI(0x2AB6A5, ai_opponent_doing, "a", .exit = EXIT_RTL),
+    AI(0x2AB9A5, ai_position, "a", .exit = EXIT_RTL),
+    AI_PART(0x2ABA17, ai_object_position, "a", .domain = domain_ai_object, .arguments = any_ai_object),
+    AI_PART(0x2ABA89, ai_object_sort, "a", .domain = domain_ai_object, .arguments = any_ai_object),
+    AI(0x2ABB8A, ai_action_set, "", .exit = EXIT_RTL),
+    AI(0x2ABBB0, ai_hold_ahead, "", .exit = EXIT_RTL),
+    AI_PART(0x2ABBC4, ai_play_sequence, "Y", .domain = domain_sequence, .arguments = any_ai),
+    AI(0x2ABEFC, ai_hold_toward, "Y", .exit = EXIT_RTL),
+    AI(0x2ABF1A, ai_dares, "c", .exit = EXIT_RTL),
+    AI(0x2ABF4B, ai_next_step_if_frozen, "", .exit = EXIT_RTL),
+    AI(0x2ABF5F, ai_object_coming, "c", .exit = EXIT_RTL),
+    AI(0x2ABF8D, ai_opponent_long_attack, "c", .exit = EXIT_RTL),
+    AI(0x2ABF97, ai_long_attack, "c", .exit = EXIT_RTL),
+    AI(0x2AC00E, ai_next_step, "", .exit = EXIT_RTL),
+    AI_ACTION(0x2AC07A), AI_ACTION(0x2AC09F), AI_ACTION(0x2AC0C6), AI_ACTION(0x2AC0ED), AI_ACTION(0x2AC114), AI_ACTION(0x2AC13B),
+    AI_ACTION(0x2AC162), AI_ACTION(0x2AC189), AI_ACTION(0x2AC1B0), AI_ACTION(0x2AC1D7), AI_ACTION(0x2AC1FE), AI_ACTION(0x2AC225),
+    AI_ACTION(0x2AC24C), AI_ACTION(0x2AC273), AI_ACTION(0x2AC29A), AI_ACTION(0x2AC2C1), AI_ACTION(0x2AC2E8), AI_ACTION(0x2AC30F),
+    AI_ACTION(0x2AC336), AI_ACTION(0x2AC35D), AI_ACTION(0x2AC384), AI_ACTION(0x2AC3AB), AI_ACTION(0x2AC3D2), AI_ACTION(0x2AC3F9),
+    AI_ACTION(0x2AC420), AI_ACTION(0x2AC447), AI_ACTION(0x2AC46E), AI_ACTION(0x2AC495), AI_ACTION(0x2AC4BC), AI_ACTION(0x2AC4E3),
+    AI_ACTION(0x2AC50A), AI_ACTION(0x2AC531), AI_ACTION(0x2AC558), AI_ACTION(0x2AC57F), AI_ACTION(0x2AC5A6), AI_ACTION(0x2AC5CF),
+    AI_ACTION(0x2AC5F8), AI_ACTION(0x2AC621), AI_ACTION(0x2AC64A), AI_ACTION(0x2AC673), AI_ACTION(0x2AC69C), AI_ACTION(0x2AC6C5),
+    AI_ACTION(0x2AC6EE), AI_ACTION(0x2AC717), AI_ACTION(0x2AC740), AI_ACTION(0x2AC769), AI_ACTION(0x2AC792), AI_ACTION(0x2AC7BB),
+    AI_ACTION(0x2AC7E4), AI_ACTION(0x2AC80D), AI_ACTION(0x2AC836), AI_ACTION(0x2AC85F), AI_ACTION(0x2AC888), AI_ACTION(0x2AC8AF),
+    AI_ACTION(0x2AC8D6), AI_ACTION(0x2AC901), AI_ACTION(0x2AC92C), AI_ACTION(0x2AC95B), AI_ACTION(0x2AC98A), AI_ACTION(0x2AC9B5),
+    AI_ACTION(0x2AC9E4), AI_ACTION(0x2ACA0F), AI_ACTION(0x2ACA36), AI_ACTION(0x2ACA61), AI_ACTION(0x2ACA8C), AI_ACTION(0x2ACABB),
+    AI_ACTION(0x2ACAE2), AI_ACTION(0x2ACB09), AI_ACTION(0x2ACB30), AI_ACTION(0x2ACB61), AI_ACTION(0x2ACB92), AI_ACTION(0x2ACBBB),
+    AI_ACTION(0x2ACBE4), AI_ACTION(0x2ACC0B), AI_ACTION(0x2ACC32), AI_ACTION(0x2ACC59), AI_ACTION(0x2ACC80), AI_ACTION(0x2ACCA7),
+    AI_ACTION(0x2ACCCE), AI_ACTION(0x2ACCF5), AI_ACTION(0x2ACD1C), AI_ACTION(0x2ACD43), AI_ACTION(0x2ACD6A), AI_ACTION(0x2ACD91),
+    AI_ACTION(0x2ACDB8), AI_ACTION(0x2ACDDF), AI_ACTION(0x2ACE06), AI_ACTION(0x2ACE2D), AI_ACTION(0x2ACE54), AI_ACTION(0x2ACE85),
+    AI_ACTION(0x2ACEBA), AI_ACTION(0x2ACEEB), AI_ACTION(0x2ACF1A), AI_ACTION(0x2ACF45), AI_ACTION(0x2ACF76), AI_ACTION(0x2ACFA3),
+    AI_ACTION(0x2ACFCE), AI_ACTION(0x2ACFFD), AI_ACTION(0x2AD02C), AI_ACTION(0x2AD05D), AI_ACTION(0x2AD096), AI_ACTION(0x2AD0C7),
+    AI_ACTION(0x2AD0F8), AI_ACTION(0x2AD127), AI_ACTION(0x2AD152), AI_ACTION(0x2AD181), AI_ACTION(0x2AD1B2), AI_ACTION(0x2AD1E3),
+    AI_ACTION(0x2AD210), AI_ACTION(0x2AD241), AI_ACTION(0x2AD272), AI_ACTION(0x2AD2A7), AI_ACTION(0x2AD2D8), AI_ACTION(0x2AD307),
+    AI_ACTION(0x2AD332), AI_ACTION(0x2AD35D), AI_ACTION(0x2AD388), AI_ACTION(0x2AD3B3), AI_ACTION(0x2AD3E0), AI_ACTION(0x2AD40D),
+    AI_ACTION(0x2AD43E), AI_ACTION(0x2AD469), AI_ACTION(0x2AD49E), AI_ACTION(0x2AD4D7), AI_ACTION(0x2AD508), AI_ACTION(0x2AD533),
+    AI_ACTION(0x2AD564), AI_ACTION(0x2AD595), AI_ACTION(0x2AD5C6), AI_ACTION(0x2AD5F7), AI_ACTION(0x2AD628), AI_ACTION(0x2AD661),
+    AI_ACTION(0x2AD692), AI_ACTION(0x2AD6C7), AI_ACTION(0x2AD6F4), AI_ACTION(0x2AD71F), AI_ACTION(0x2AD754), AI_ACTION(0x2AD78D),
+    AI_ACTION(0x2AD7BC), AI_ACTION(0x2AD7F1), AI_ACTION(0x2AD822), AI_ACTION(0x2AD855), AI_ACTION(0x2AD886), AI_ACTION(0x2AD8B1),
+    AI_ACTION(0x2AD8E6), AI_ACTION(0x2AD911), AI_ACTION(0x2AD946), AI_ACTION(0x2AD973), AI_ACTION(0x2AD99E), AI_ACTION(0x2AD9C9),
+    AI_ACTION(0x2AD9F4), AI_ACTION(0x2ADA1F), AI_ACTION(0x2ADA50), AI_ACTION(0x2ADA7B), AI_ACTION(0x2ADAAE), AI_ACTION(0x2ADADF),
+    AI_ACTION(0x2ADB14), AI_ACTION(0x2ADB49), AI_ACTION(0x2ADB7E), AI_ACTION(0x2ADBB1), AI_ACTION(0x2ADBD8), AI_ACTION(0x2ADC09),
+    AI_ACTION(0x2ADC3A), AI_ACTION(0x2ADC6F), AI_ACTION(0x2ADC9A), AI_ACTION(0x2ADCCF), AI_ACTION(0x2ADCFE), AI_ACTION(0x2ADD35),
+    AI_ACTION(0x2ADD62), AI_ACTION(0x2ADD8D), AI_ACTION(0x2ADDB4), AI_ACTION(0x2ADDDB), AI_ACTION(0x2ADE02), AI_ACTION(0x2ADE2D),
+    AI_ACTION(0x2ADE54), AI_ACTION(0x2ADE7B), AI_ACTION(0x2ADEA2), AI_ACTION(0x2ADEC9), AI_ACTION(0x2ADEF0), AI_ACTION(0x2ADF17),
+    AI_ACTION(0x2ADF3E), AI_ACTION(0x2ADF65), AI_ACTION(0x2ADF8C), AI_ACTION(0x2ADFB3), AI_ACTION(0x2ADFDA), AI_ACTION(0x2AE001),
+    AI_ACTION(0x2AE028), AI_ACTION(0x2AE04F), AI_ACTION(0x2AE076), AI_ACTION(0x2AE09D), AI_ACTION(0x2AE0C4), AI_ACTION(0x2AE0EB),
+    AI_ACTION(0x2AE112), AI_ACTION(0x2AE139), AI_ACTION(0x2AE160), AI_ACTION(0x2AE187), AI_ACTION(0x2AE1AE), AI_ACTION(0x2AE1D5),
+    AI_ACTION(0x2AE1FC), AI_ACTION(0x2AE223), AI_ACTION(0x2AE24A), AI_ACTION(0x2AE271), AI_ACTION(0x2AE298), AI_ACTION(0x2AE2BF),
+    AI_ACTION(0x2AE2E6), AI_ACTION(0x2AE30D), AI_ACTION(0x2AE338),
 
     MAIN(0x00A002, rotation_set, "X", SCRATCH({ 0x10, 0x10 }), .arguments = any_angle),
     MAIN(0x00BC94, background_scroll, "XY", SCRATCH({ 0x10, 0x10 }, { 0x64, 0x65 }), .wide = 1, .arguments = any_word_x),

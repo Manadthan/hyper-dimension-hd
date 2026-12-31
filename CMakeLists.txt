@@ -29,13 +29,14 @@ add_library(hd_decomp STATIC
   decomp/main_cpu/characters/gohan.c decomp/main_cpu/characters/goku.c decomp/main_cpu/characters/gotenks.c
   decomp/main_cpu/characters/mr_buu.c decomp/main_cpu/characters/piccolo.c decomp/main_cpu/characters/shared.c
   decomp/main_cpu/characters/vegeta.c decomp/main_cpu/characters/vegetto.c
+  decomp/main_cpu/computer/actions.c decomp/main_cpu/computer/decisions.c
   decomp/main_cpu/objects/object_table.c decomp/main_cpu/objects/object_tools.c
   decomp/main_cpu/objects/family_0.c decomp/main_cpu/objects/family_1.c decomp/main_cpu/objects/family_2.c
   decomp/main_cpu/objects/family_3.c decomp/main_cpu/objects/family_4.c decomp/main_cpu/objects/family_5.c
   decomp/main_cpu/objects/family_6.c decomp/main_cpu/objects/family_7.c decomp/main_cpu/objects/family_8.c
   decomp/main_cpu/objects/family_9.c decomp/main_cpu/objects/family_a.c
   decomp/sa1_cpu/collisions.c decomp/sa1_cpu/object_hits.c decomp/sa1_cpu/sprites.c)
-target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/main_cpu decomp/main_cpu/characters decomp/main_cpu/objects
+target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/main_cpu decomp/main_cpu/characters decomp/main_cpu/computer decomp/main_cpu/objects
                                             decomp/sa1_cpu)
 target_link_libraries(hd_decomp PUBLIC hd_memory PRIVATE hd_warnings)
 

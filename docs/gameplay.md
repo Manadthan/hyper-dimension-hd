@@ -193,8 +193,36 @@ personnage. (`$0D:F9BD`)
 ## Ordinateur
 
 `$2A:AA26` remplace la manette d'un combattant géré par l'ordinateur : il essaie des comportements dans l'ordre et
-garde le premier qui répond. `$2A:AE3C` exécute l'action `$54` par la table `$2A:AE91` (256 actions, puis
-256 en vol), dont 75 routines sur 207 ont été observées. L'ordinateur passe donc par les mêmes entrées qu'un joueur. (C)
+garde le premier qui répond. L'ordinateur passe par les mêmes entrées qu'un joueur : il tient et frappe des boutons, et ses
+manipulations entrent dans le même historique. Un seul avantage trouvé dans
+le code reconstruit : il n'a pas à tenir la direction des manipulations à charger (`$0D:F27C`). Code : `decomp/main_cpu/computer/`. (C)
+
+**Chaque trame**, dans cet ordre :
+
+1. au sol, il martèle A pour se relever ; pendant certaines techniques à charger, il tient A si l'adversaire est loin ou à terre ;
+2. projeté en l'air ou juste après une garde, il choisit une riposte ;
+3. pendant les scènes où un bouton est demandé, il en choisit un ;
+4. sinon, il garde l'action en cours, ou en change : adversaire à portée de prise, projectile qui arrive, délai écoulé.
+
+**Choix d'une action.** Une table par personnage (`$2A:B291`, vers `$0A:C7C7` et suivantes, 1 120 octets chacune). La ligne dépend de
+la distance (4 valeurs au sol, 8 places en vol), de ce que fait l'adversaire (16 genres, tables `$2A:B719` et `$2A:B761`) et du
+ki, au-dessus de 80 ou non. Chaque ligne contient 4 actions, départagées par le hasard.
+
+**Action.** Une action est une suite d'étapes : attendre, avancer, reculer donc garder, sauter, frapper un bouton après un délai,
+jouer une manipulation (66 suites, `$2A:BC2E`). Un changement d'état du combattant fait passer à l'étape suivante. `$2A:AE91` contient
+256 actions au sol et 256 en vol, jouées par 207 routines ; 206 sont le même fragment de code suivi d'une liste d'étapes.
+
+**Niveau** (`$52`, de 0 à 3 ; au-delà, comme 3) :
+
+| Réglage | 0 | 1 | 2 | 3 |
+|---|---:|---:|---:|---:|
+| Trames entre deux choix d'action | 19 | 11 | 9 | 5 |
+| Trames avant de réagir à un projectile | 19 | 13 | 7 | 1 |
+| Saisit une occasion de riposte après une garde | jamais | 4/16 | 8/16 | 14/16 |
+| Réagit à un adversaire à portée de prise, par trame | 2/16 | 4/16 | 6/16 | 8/16 |
+| Appuie sur A pour se relever, une trame sur | 16 | 8 | 4 | 2 |
+
+Une exception : si l'adversaire est à terre ou recharge son ki, un nouveau choix n'a lieu que toutes les 65 trames, à tous les niveaux.
 
 ## Hasard
 
@@ -205,4 +233,5 @@ moteur, le choix reste à faire en phase 5.
 
 ## À établir
 
-Rôle précis de chaque état et de chaque technique, signification des drapeaux restants, réglages de l'ordinateur.
+Rôle précis de chaque état et de chaque technique, signification des drapeaux restants, réglages du menu qui donnent son
+niveau à l'ordinateur.

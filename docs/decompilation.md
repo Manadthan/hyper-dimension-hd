@@ -1,19 +1,19 @@
 # Décompilation : état des fonctions
 
-**La décompilation n'est pas terminée.** 804 routines sont écrites en C et vérifiées ; elles représentent 32 434 des
-57 923 instructions du jeu, soit 56 %. Elles remplacent 90 % des instructions exécutées pendant nos combats de contrôle. Les noms
+**La décompilation n'est pas terminée.** 1 050 routines sont écrites en C et vérifiées ; elles représentent 37 775 des
+57 923 instructions du jeu, soit 65 %. Elles remplacent 92 % des instructions exécutées pendant nos combats de contrôle. Les noms
 sont des noms de travail, pas des symboles d'origine.
 
 | Partie du jeu | État |
 |---|---|
-| Boucle du combat, commandes, historique, manipulations | reconstruit, sauf l'ordinateur |
+| Boucle du combat, commandes, historique, manipulations | reconstruit |
 | Déplacements, vol, saut, garde, caméra | reconstruit, sauf la publication des plans du décor (`$00:BF6D`) |
 | Collisions (commande 10 du SA-1), dégâts, réactions, suites d'un projectile qui touche | reconstruit |
 | Lecture des animations, sprites du combat, tuiles, barres de ki | reconstruit |
 | États des combattants, communs et propres à chaque personnage | reconstruit : 431 routines |
 | Projectiles et effets | reconstruit : 151 routines, 190 sortes d'objets |
 | Files de musique, d'effets et de voix | reconstruit ; l'envoi au SPC700 ne l'est pas |
-| Ordinateur (207 routines) | rien |
+| Ordinateur | reconstruit : 39 outils et décisions, 207 actions, 104 étapes |
 | Étapes du combat | 1 sur 32 : le combat lui-même. Chargements, présentation, changements de décor restent à faire |
 | Menus, histoire, sélection, crédits, chargement des décors, pilote SPC700 | rien |
 
@@ -35,8 +35,8 @@ ni durée. Elle exécute la ROM fournie et sert à cinq contrôles :
 | Contrôle | Ce qui est comparé | Résultat |
 |---|---|---|
 | Console et Mesen | mémoire après chaque trame, 4 combats joués dans Mesen 2 | 5 653 trames identiques |
-| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 9 417 842 appels, 0 écart |
-| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 5 976 499 variantes, 0 écart |
+| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 10 165 006 appels, 0 écart |
+| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 7 810 382 variantes, 0 écart |
 | Remplacement | 34 combats entiers joués avec le C à la place de l'original | 63 979 trames identiques |
 | Tour des techniques | 150 combats où les manettes font les manipulations de chaque personnage | 339 359 trames identiques |
 
@@ -60,17 +60,23 @@ en conséquence. Depuis, sur 114 fautes qui compilent :
 | sans effet dans le jeu, d'après une relecture une par une | 10 |
 | réellement manquées | 3 |
 
-Deux de ces trois tenaient à la hauteur du combattant, que les variantes visent maintenant aussi. Il reste donc sans doute
+Deux de ces trois tenaient à la hauteur du combattant, que les variantes visent maintenant aussi.
+
+Pour l'ordinateur, 80 fautes de plus : 52 signalées, 23 sans effet (surtout des colonnes de la table des étapes que l'étape en
+question n'utilise pas), 5 réellement manquées. Ces cinq portaient sur des durées et des seuils de hasard ; les variantes les visent
+depuis, et les cinq fautes sont signalées. Il reste donc sans doute
 quelques fautes de cet ordre : une constante ou une limite fausse d'une unité, dans un cas rare.
 
 ### Ce que ces contrôles ne prouvent pas
 
-- Une branche jamais exécutée n'est vérifiée que par la lecture : 150 instructions sur 32 434, dans 31 routines. Une partie
+- Une branche jamais exécutée n'est vérifiée que par la lecture : 148 instructions sur 37 775, dans 35 routines. Une partie
   est du code mort (un saut derrière une condition toujours vraie).
 - **Tout n'a pas été vu en jeu.** 376 des 431 routines d'état et 114 des 151 routines d'objet ont été jouées dans le tour. Si l'on
   ajoute les 34 combats, 41 états et 36 objets ne l'ont été nulle part (12 de ces objets et 2 de ces états ne font rien) : ils sont
   seulement comparés sur des entrées fabriquées. La liste est dans le rapport du tour.
-- 16 outils n'ont jamais été appelés dans les 34 combats, dont `music_play`, `sa1_command_07_lzss` et `sa1_command_11_rle`.
+- 107 des 207 actions de l'ordinateur n'ont pas été choisies dans les 34 combats. Elles ont le même code que les autres ; seule
+  change leur suite d'étapes, et chaque étape a été comparée.
+- 20 outils n'ont jamais été appelés dans les 34 combats, dont `music_play`, `sa1_command_07_lzss` et `sa1_command_11_rle`.
 - Une variante impossible dans le jeu est écartée (image ou sorte d'objet inexistante, par exemple). Ces conditions sont
   écrites dans `routines.c`, fonctions `domain_…` ; une condition trop large cacherait un écart.
 - La fin d'un combat (`$0D:CEC5`) efface la pile et lance un autre mode : 15 de ses instructions ne sont pas comparées.
@@ -86,7 +92,6 @@ pas encore tourner sans la ROM exécutée**. Chaque appel porte « PAS ENCORE RE
 
 | Adresse | Rôle |
 |---|---|
-| `$2A:AA26` | décision de l'ordinateur |
 | `$0D:E158` | passage au décor suivant après un coup fort |
 | `$00:BF6D`, `$00:C15F` | position des plans et animation du décor |
 | `$00:DA04`, `$00:DA1D`, `$00:DDA2`, `$00:DF40` | envoi des voix, remise à zéro et arrêt du son |
@@ -96,6 +101,16 @@ Un autre passe par une table : l'étape du combat (`$0E:8387`).
 ## Particularités de l'original, conservées
 
 Vérifiées par la comparaison ; les corriger changerait le jeu.
+
+- **Ordinateur : deux décisions jamais prises.** `$2A:AD89` rend toujours « décision prise », donc `$2A:ADD3` et `$2A:AE03`, essayées
+  après elle, ne servent jamais. Les deux lignes de table qu'elles liraient non plus.
+- **Ordinateur : étape à l'envers.** `$2A:E34B` devait tenir « bas » 90 trames ; sa comparaison est inversée et l'étape passe aussitôt.
+- **Ordinateur : liste mal lue.** `$2A:BF97` lit par groupes de trois octets une liste écrite par paires état et durée : la durée
+  n'est jamais respectée et les états suivants sont manqués.
+- **Ordinateur : cas prévus, jamais possibles.** Contre une attaque basse, `$2A:E3AC` réserve la garde debout à un genre d'action
+  qu'aucun état ne porte. `$2A:ACCD` compare à 12 un tirage déjà limité à 8.
+- **Ordinateur : retenue au lieu d'une comparaison.** `$2A:B2AF` masque l'état puis teste la retenue, qui vient d'une routine
+  précédente ; elle vaut toujours 0 à cet endroit. Le C suppose cette valeur.
 
 - **Le joueur 2 a un avantage.** Après un coup du joueur 1, le SA-1 ne regarde plus ses projectiles pour cette trame ; après un
   coup du joueur 2, un saut différent fait que les siens sont regardés aussi (`$2A:811E`).
@@ -552,6 +567,252 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$0D:F983` | S-CPU | `fighter_try_charge` | `decomp/main_cpu/commands.c` |
 | `$0D:FE5D` | S-CPU | `fighter_tapped_twice` | `decomp/main_cpu/commands.c` |
 | `$0D:FEC8` | S-CPU | `fighter_try_attack` | `decomp/main_cpu/commands.c` |
+| `$2A:AE3C` | S-CPU | `ai_action_run` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:BB8A` | S-CPU | `ai_action_set` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:BBB0` | S-CPU | `ai_hold_ahead` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:BBC4` | S-CPU | `ai_play_sequence` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:BEFC` | S-CPU | `ai_hold_toward` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:BF4B` | S-CPU | `ai_next_step_if_frozen` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C00E` | S-CPU | `ai_next_step` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C07A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C09F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C0C6` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C0ED` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C114` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C13B` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C162` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C189` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C1B0` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C1D7` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C1FE` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C225` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C24C` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C273` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C29A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C2C1` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C2E8` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C30F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C336` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C35D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C384` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C3AB` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C3D2` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C3F9` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C420` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C447` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C46E` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C495` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C4BC` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C4E3` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C50A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C531` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C558` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C57F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C5A6` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C5CF` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C5F8` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C621` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C64A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C673` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C69C` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C6C5` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C6EE` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C717` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C740` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C769` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C792` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C7BB` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C7E4` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C80D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C836` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C85F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C888` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C8AF` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C8D6` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C901` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C92C` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C95B` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C98A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C9B5` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:C9E4` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CA0F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CA36` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CA61` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CA8C` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CABB` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CAE2` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CB09` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CB30` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CB61` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CB92` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CBBB` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CBE4` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CC0B` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CC32` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CC59` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CC80` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CCA7` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CCCE` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CCF5` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CD1C` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CD43` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CD6A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CD91` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CDB8` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CDDF` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CE06` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CE2D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CE54` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CE85` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CEBA` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CEEB` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CF1A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CF45` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CF76` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CFA3` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CFCE` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:CFFD` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D02C` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D05D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D096` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D0C7` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D0F8` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D127` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D152` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D181` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D1B2` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D1E3` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D210` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D241` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D272` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D2A7` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D2D8` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D307` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D332` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D35D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D388` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D3B3` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D3E0` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D40D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D43E` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D469` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D49E` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D4D7` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D508` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D533` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D564` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D595` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D5C6` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D5F7` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D628` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D661` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D692` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D6C7` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D6F4` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D71F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D754` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D78D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D7BC` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D7F1` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D822` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D855` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D886` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D8B1` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D8E6` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D911` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D946` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D973` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D99E` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D9C9` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:D9F4` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DA1F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DA50` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DA7B` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DAAE` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DADF` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DB14` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DB49` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DB7E` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DBB1` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DBD8` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DC09` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DC3A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DC6F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DC9A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DCCF` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DCFE` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DD35` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DD62` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DD8D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DDB4` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DDDB` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DE02` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DE2D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DE54` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DE7B` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DEA2` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DEC9` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DEF0` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DF17` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DF3E` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DF65` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DF8C` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DFB3` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:DFDA` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E001` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E028` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E04F` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E076` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E09D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E0C4` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E0EB` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E112` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E139` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E160` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E187` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E1AE` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E1D5` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E1FC` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E223` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E24A` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E271` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E298` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E2BF` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E2E6` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E30D` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:E338` | S-CPU | `ai_action` | `decomp/main_cpu/computer/actions.c` |
+| `$2A:AA26` | S-CPU | `ai_update` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AA95` | S-CPU | `ai_hurry_up` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AAC7` | S-CPU | `ai_hit_when_down` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AB59` | S-CPU | `ai_knocked_up` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AB7F` | S-CPU | `ai_after_guard` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:ABE3` | S-CPU | `ai_blow_exchange` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AC19` | S-CPU | `ai_scene_buttons` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AC5B` | S-CPU | `ai_piccolo_scene` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AC75` | S-CPU | `ai_answer_object` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:ACCD` | S-CPU | `ai_answer_close` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AD89` | S-CPU | `ai_choose_often` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:ADD3` | S-CPU | `ai_choose_idle` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:AE03` | S-CPU | `ai_choose_rarely` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B2AF` | S-CPU | `ai_keep_action` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B38F` | S-CPU | `ai_ignores_opponent` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B405` | S-CPU | `ai_choose` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B47E` | S-CPU | `ai_choose_after_guard` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B4E1` | S-CPU | `ai_choose_against_object` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B546` | S-CPU | `ai_choose_calm` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B597` | S-CPU | `ai_choose_bored` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B5E8` | S-CPU | `ai_choose_knocked_up` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B62D` | S-CPU | `ai_distance` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B65F` | S-CPU | `ai_object_distance` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B691` | S-CPU | `ai_much_ki` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B6A5` | S-CPU | `ai_opponent_doing` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:B9A5` | S-CPU | `ai_position` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:BA17` | S-CPU | `ai_object_position` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:BA89` | S-CPU | `ai_object_sort` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:BF1A` | S-CPU | `ai_dares` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:BF5F` | S-CPU | `ai_object_coming` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:BF8D` | S-CPU | `ai_opponent_long_attack` | `decomp/main_cpu/computer/decisions.c` |
+| `$2A:BF97` | S-CPU | `ai_long_attack` | `decomp/main_cpu/computer/decisions.c` |
 | `$0D:CF33` | S-CPU | `fighter_guard_result` | `decomp/main_cpu/damage.c` |
 | `$0D:D05E` | S-CPU | `fighter_hit_result` | `decomp/main_cpu/damage.c` |
 | `$0D:D10C` | S-CPU | `fighter_knocked_out` | `decomp/main_cpu/damage.c` |

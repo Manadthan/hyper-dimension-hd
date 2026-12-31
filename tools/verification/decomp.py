@@ -400,13 +400,18 @@ def sources() -> dict[str, str]:
 
 
 def described(files: dict[str, str]) -> dict[str, str]:
-    """Adresse -> fichier dont un commentaire la documente en tête de fonction ou de groupe."""
+    """Adresse -> fichier dont un commentaire la documente en tête de fonction ou de groupe. « $A à $B » documente l'intervalle."""
     out: dict[str, str] = {}
+    known = [_address(r.address) for r in registry()]
     for path, text in files.items():
         for comment in re.findall(r"/\*.*?\*/", text, re.S):
             if re.search(r"S-CPU|SA-1", comment):
                 for address in re.findall(r"\$[0-9A-F]{2}:[0-9A-F]{4}", comment):
                     out.setdefault(address, path)
+                for first, last in re.findall(r"(\$[0-9A-F]{2}:[0-9A-F]{4}) à (\$[0-9A-F]{2}:[0-9A-F]{4})", comment):
+                    for address in known:
+                        if first <= address <= last:
+                            out.setdefault(address, path)
     return out
 
 

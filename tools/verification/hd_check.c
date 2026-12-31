@@ -104,6 +104,10 @@ static int differences(const uint8_t *expected, const uint8_t *got, uint32_t bas
     if (!memcmp(expected, got, size))
         return 0;
     for (uint32_t i = 0; i < size; i++) {
+        while (!(i & 63) && i + 64 <= size && !memcmp(expected + i, got + i, 64))
+            i += 64;
+        if (i >= size)
+            break;
         uint32_t address = base + i;
         if (expected[i] == got[i] || (r && in_scratch(r, address)) || (address > stack_low && address <= stack_high))
             continue;

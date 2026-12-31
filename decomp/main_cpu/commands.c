@@ -1,4 +1,5 @@
 #include "commands.h"
+#include "computer.h"
 #include "fighter.h"
 #include "game.h"
 #include "movement.h"
@@ -60,12 +61,10 @@ void fighters_input(hd_machine *m)
         uint16_t fighter = FIGHTERS[i];
         bool ignored = fight_step_scripted(m);
         if (!ignored) {
-            if (hd_r8(m, fighter + FT_FLAGS_26) & 0x10) {
-                hd_call call = { .x = fighter };
-                m->hardware->original(m, 0x2AAA26, &call);  /* ai_update : PAS ENCORE RECONSTRUIT */
-            } else {
+            if (hd_r8(m, fighter + FT_FLAGS_26) & 0x10)
+                ai_update(m, fighter);
+            else
                 fighter_input_pad(m, fighter, (uint16_t)(2 * i));
-            }
             ignored = (hd_r8(m, fighter + FT_FLAGS_25) & 1) || (hd_r8(m, fighter + FT_FLAGS_26) & 2);
         }
         if (ignored)

@@ -58,6 +58,10 @@ class Code:
 
     def concerned(self, file: Path, line: int) -> set[str]:
         found = {n for n, (f, first, last, _) in self.functions.items() if f == file and first <= line <= last}
+        if not found:                           # une table du fichier : les fonctions qui la lisent
+            above = "\n".join(file.read_text(encoding="utf-8").split("\n")[:line + 1])
+            if tables := re.findall(r"^static const [^;=]*?(\w+)\[[^=]*= *\{", above, re.M):
+                found = {n for n, (f, *_, body) in self.functions.items() if f == file and re.search(rf"\b{tables[-1]}\b", body)}
         for _ in range(3):
             if found & self.registered:
                 break
@@ -85,7 +89,7 @@ def attempt(rom: Path, code: Code, spot: tuple[Path, int, int, int], up: bool) -
         for combat in COMBATS:
             state, frames = FIGHTS / combat / "state.bin", FIGHTS / combat / "frames.bin"
             run = subprocess.run([copy / "hd_check", "calls", rom, state, frames, copy / "executed",
-                                  *(["1500", ",".join(names)] if names else ["30"])], capture_output=True, text=True)
+                                  *([str(max(150, min(1500, 60000 // len(names)))), ",".join(names)] if names else ["30"])], capture_output=True, text=True)
             if run.returncode not in (0, 1) or any(r.split("\t")[6] != "0" for r in run.stdout.splitlines() if r.count("\t") >= 6):
                 return "vue", where
         return "PAS VUE", where

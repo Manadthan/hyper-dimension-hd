@@ -45,7 +45,16 @@ enum {
     FT_FRAME_TIME = 0x4A,
     FT_SITUATION = 0x4C,
     FT_COMMAND_LIST = 0x4F,    /* 24 bits */
-    FT_STATE_COUNT = 0x5A,     /* changements d'état depuis la dernière décision de l'ordinateur */
+    FT_LEVEL = 0x52,           /* ordinateur : niveau, de 0 à 3 */
+    FT_AI_FLAGS = 0x53,        /* bit 7 : une action est en cours */
+    FT_AI_ACTION = 0x54,
+    FT_AI_OBJECT_TIME = 0x56,  /* trames depuis la dernière réaction à un projectile */
+    FT_AI_CHOICE_TIME = 0x57,
+    FT_AI_IDLE_TIME = 0x58,
+    FT_AI_CALM_TIME = 0x59,
+    FT_STATE_COUNT = 0x5A,     /* ordinateur : étape de l'action ; un changement d'état mène à la suivante */
+    FT_AI_WAITED = 0x5B,       /* écrit par les étapes, jamais relu */
+    FT_AI_STEP_TIME = 0x5C,    /* mot : trames passées dans l'action */
     FT_KI = 0x60,
     FT_KI_MAX = 0x62,
     FT_KI_SHOWN = 0x64,
