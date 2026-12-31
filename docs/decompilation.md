@@ -1,7 +1,7 @@
 # Décompilation : état des fonctions
 
-**La décompilation n'est pas terminée.** 1 255 routines sont écrites en C et vérifiées ; elles représentent 47 826 des
-57 923 instructions du jeu, soit 83 %. Elles remplacent 99 % des instructions exécutées pendant nos parties de contrôle ; le reste est le saut
+**La décompilation n'est pas terminée.** 1 335 routines sont écrites en C et vérifiées ; elles représentent 53 376 des
+57 923 instructions trouvées dans le jeu, soit 92 %. Elles remplacent 98,8 % des instructions exécutées pendant nos parties de contrôle ; le reste est le saut
 du vecteur d'interruption (`$00:FF01`) et la boucle où le SA-1 attend ses commandes (`$00:8083`). Les noms
 sont des noms de travail, pas des symboles d'origine.
 
@@ -41,19 +41,23 @@ ni durée. Elle part de la mise sous tension, ou d'un état relevé en combat. E
 
 | Contrôle | Ce qui est comparé | Résultat |
 |---|---|---|
-| Console et Mesen | mémoire après chaque trame, 4 combats et 4 sessions depuis la mise sous tension joués dans Mesen 2 | 18 540 trames identiques |
-| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 15 620 591 appels, 0 écart |
-| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 8 475 252 variantes, 0 écart |
-| Remplacement | 42 combats et 16 sessions de menus entiers joués avec le C à la place de l'original | 137 742 trames identiques |
+| Console et Mesen | mémoire après chaque trame, 4 combats et 9 sessions de menus, de tournoi et d'histoire joués dans Mesen 2 | 43 500 trames identiques |
+| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 22 502 178 appels, 0 écart |
+| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 14 400 374 variantes, 0 écart |
+| Remplacement | 42 combats et 59 autres sessions entières jouées avec le C à la place de l'original | 287 097 trames identiques |
 | Tour des techniques | 175 combats où les manettes font les manipulations de chaque personnage, dont un par suite de décors | 437 500 trames identiques |
 
 Les 42 combats font jouer les 10 personnages, au sol et en vol, par des manettes tirées au hasard ou par l'ordinateur ; dix
 commencent avec 25 de ki pour aller jusqu'au KO, et huit sont pris dès leur préparation, avec des suites de décors différentes. Détail par routine : `reports/decompilation.md` et
 `reports/decompilation_tour.md`, écrits à chaque passage.
 
-**Menus.** Quatre sessions relevées dans Mesen partent de la mise sous tension : introduction jusqu'à la démonstration, options, entraînement, combat contre
-l'ordinateur. Douze autres parcourent les menus avec des boutons au hasard et s'arrêtent 120 trames après le début du combat. La boucle
+**Menus.** Six sessions relevées dans Mesen partent de la mise sous tension : introduction jusqu'à la démonstration, options, entraînement, combat contre
+l'ordinateur, tournoi entre huit ordinateurs jusqu'à l'écran du champion, début de l'histoire. Douze autres parcourent les menus avec des boutons au hasard et s'arrêtent 120 trames après le début du combat. La boucle
 d'attente des menus tire des nombres au hasard sans arrêt : la graine est donc relevée dans Mesen à l'entrée de chaque interruption, puis imposée.
+
+**Tournoi et histoire.** Trois autres sessions de Mesen partent du titre avec quelques octets modifiés, pour atteindre « continuer », la fin puis le générique, et le
+dernier écran. 31 sessions commencent à la préparation d'un de ces modes : inscription, répliques, scènes avant et après chaque combat gagné ou perdu, essais
+restants, génériques court et complet. Sept autres partent d'un combat presque fini et enchaînent : histoire, tournoi, « continuer », répliques, démonstration.
 
 **Variantes visées.** Pour un état ou un objet, le programme lit dans la ROM les valeurs que la routine compare et sa table
 d'étapes, puis place le combattant sur ces valeurs et leurs voisines. Une limite décalée d'une trame se voit ainsi, même
@@ -89,16 +93,19 @@ Pour le démarrage, les menus, les rayons et les rotations du SA-1 : 120 fautes,
 variables déjà nulles dans nos sessions. Les préparations partent maintenant aussi de mémoires remplies au hasard, comme une vraie
 console à la mise sous tension, et ces fautes sont signalées.
 
+Pour le tournoi, l'histoire et ce qui la suit : 184 fautes, dont 170 signalées, 11 sans effet et 3 manquées au premier essai. Une session de générique s'arrêtait trop tôt,
+aucun champion n'occupait une place impaire de l'écran de sélection, et l'essai des fautes ne jouait pas la fin pour les dialogues. Les sessions ont été complétées et ces trois fautes sont signalées.
+
 ### Ce que ces contrôles ne prouvent pas
 
-- Une branche jamais exécutée n'est vérifiée que par la lecture : 247 instructions sur 47 826, dans 46 routines. Une partie
+- Une branche jamais exécutée n'est vérifiée que par la lecture : 187 instructions sur 53 376, dans 49 routines. Une partie
   est du code mort (un saut derrière une condition toujours vraie).
-- **Tout n'a pas été vu en jeu.** 380 des 431 routines d'état et 115 des 151 routines d'objet ont été jouées dans le tour. Si l'on
-  ajoute les 42 combats, 39 états et 35 objets ne l'ont été nulle part (12 de ces objets et 2 de ces états ne font rien) : ils sont
+- **Tout n'a pas été vu en jeu.** 383 des 431 routines d'état et 115 des 151 routines d'objet ont été jouées dans le tour. Si l'on
+  ajoute les autres parties, 27 états et 31 objets ne l'ont été nulle part (une douzaine d'entre eux ne fait rien) : ils sont
   seulement comparés sur des entrées fabriquées. La liste est dans le rapport du tour.
-- 107 des 207 actions de l'ordinateur n'ont pas été choisies dans les 42 combats. Elles ont le même code que les autres ; seule
+- 102 des 207 actions de l'ordinateur n'ont pas été choisies dans ces parties. Elles ont le même code que les autres ; seule
   change leur suite d'étapes, et chaque étape a été comparée.
-- 24 outils et étapes n'ont été appelés dans aucune partie, dont `sa1_command_07_lzss`, `sa1_command_11_rle`, et les réglages du niveau et de la
+- Hors du tour, qui ne compte pas les appels, 45 outils et étapes n'ont été appelés dans aucune partie, dont `sa1_command_07_lzss`, `sa1_command_11_rle`, et les réglages du niveau et de la
   musique avant un combat (`$02:B844`, `$02:B883`) : ils sont comparés sur des entrées fabriquées. Les 18 décors
   ont été joués dans le tour, et toutes les étapes sauf 24, 30 et 33.
 - **Le processeur sonore est simulé** : il répond toujours, tout de suite. Le cas où il ne répond plus n'est essayé que pour les voix,
@@ -184,6 +191,8 @@ Vérifiées par la comparaison ; les corriger changerait le jeu.
 - **Variables inutiles.** `$1A23` et `$1A25` sont écrites par l'écran de sélection et ne sont lues nulle part.
 - **Tournoi : trait arrêté trop tôt.** Vers une demi-finale, l'animation du trait s'arrête au cran 60, mais le tableau redessiné utilise l'image 59.
 - **Tournoi : Freezer.** Vainqueur d'un combat tiré au hasard, il dit la voix `$2A`, d'un autre rang que celles des neuf autres.
+- **Histoire : combat 2 jamais joué.** La scène d'avant le combat 3 augmente le compteur une fois de trop (`$02:DDC9`). Les tables gardent ce combat, et sa défaite
+  mènerait à une scène sans code (`$02:0000`).
 - **Histoire : textes jamais tout à fait noirs.** `$02:E5D2` réutilise deux fondus ; les couleurs du texte restent un cran au-dessus du noir.
 - **Histoire : voix.** La préparation des scènes charge les voix de Goku pour les deux combattants, quels qu'ils soient.
 - **« Continuer » : curseur.** Sa place dépend en partie de `$02` et `$03`, laissés par une routine précédente.

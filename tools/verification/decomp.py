@@ -68,13 +68,13 @@ MODES = {
     "histoire_essais_1": (10, 0, 400, STORY(13, 1), 1200, 1), "histoire_essais_2": (10, 0, 400, STORY(14, 2), 1200, 1),
     "continuer_3": (11, 0, 0, STORY(3), 1500, 1), "continuer_1": (11, 0, 0, STORY(5, 1), 1500, 2), "continuer_0": (11, 0, 0, STORY(8, 0), 1800, 3),
     "fin": (12, 0, 400, {0x1B24: 0, 0x1B25: 0}, 6000, 1), "generique": (14, 0, 400, {0x1B24: 3, 0x1B25: 0}, 20500, 1),
-    "generique_court": (14, 0, 400, {0x1B24: 0, 0x1B25: 0}, 17500, 1),
+    "generique_court": (14, 0, 400, {0x1B24: 0, 0x1B25: 0}, 19800, 1),
 }
 # Combats presque finis (25 de ki), puis ce qui les suit : (type de partie, démonstration, octets modifiés, trames, graine).
 BRACKET = {0x1AB7 + n: n for n in range(8)} | {0x1AA5 + n: (n // 2) * (1 - n % 2) for n in range(16)}
 ENDED = {
     "suivi_histoire_1": (0, 0, STORY(1), 2600, 1), "suivi_histoire_3": (0, 0, STORY(3), 2600, 2), "suivi_histoire_15": (0, 0, STORY(15), 2600, 3),
-    "suivi_tournoi_1": (2, 0, BRACKET | {0x1AB5: 1, 0x1AF7: 0}, 3000, 1), "suivi_tournoi_7": (2, 0, BRACKET | {0x1ABF + n: w for n, w in enumerate((0, 2, 4, 6, 0, 4, 0))} | {0x1AB5: 7, 0x1AF7: 0}, 3000, 2),
+    "suivi_tournoi_1": (2, 0, BRACKET | {0x1AB5: 1, 0x1AF7: 0}, 3000, 1), "suivi_tournoi_7": (2, 0, BRACKET | {0x1ABF + n: w for n, w in enumerate((1, 3, 5, 7, 3, 7, 0))} | {0x1AB5: 7, 0x1AF7: 0}, 3000, 2),
     "suivi_versus": (1, 0, {}, 3000, 3), "suivi_demo": (1, 1, {}, 1500, 4),
 }
 # Sessions jouées au hasard dans les menus depuis la mise sous tension : autant de graines, et la durée au plus.

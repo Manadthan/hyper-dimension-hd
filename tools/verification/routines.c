@@ -2288,12 +2288,12 @@ static bool domain_story(const hd_machine *m, const hd_regs *r) { (void)r; retur
 /* --- Tournoi et répliques */
 enum { TEXT_COUNT = 0x7A };                            /* textes de la table $06:8386 */
 
-/* Une fois sur quatre, des couleurs quelconques, montrées et gardées pour les fondus : un fondu trop court ou trop long se voit alors. */
+/* Une fois sur deux, des couleurs quelconques, montrées et gardées pour les fondus : un fondu trop court ou trop long se voit alors. */
 static void any_palettes(hd_machine *m, hd_picker *p)
 {
     enum { KEPT = 0x0300, SIZE = 0x0200 };
-    uint32_t first = next(p) & 1 ? KEPT : G_PALETTES;
-    if (next(p) % 4 == 0)
+    uint32_t first = next(p) % 4 ? KEPT : G_PALETTES;
+    if (next(p) & 1)
         for (uint32_t i = 0; i < SIZE; i += 2)
             hd_w16(m, first + i, (int)(next(p) & 0x7FFF));
 }

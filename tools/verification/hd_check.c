@@ -131,10 +131,10 @@ static int compare_memories(const hd_console *o, const hd_console *c, const hd_r
     return n;
 }
 
-/* Changement de mode : la pile est vidée, les routines en cours ne reviendront pas. */
+/* Changement de mode, par le S-CPU seul : la pile est vidée, les routines en cours ne reviendront pas. */
 static bool leaving(const hd_regs *r) { return !r->pb && r->pc == 0x92B7; }
 
-static int compare_registers(const hd_regs *o, const hd_regs *c, const char *outputs, char *text, size_t room)
+static int compare_registers(int id, const hd_regs *o, const hd_regs *c, const char *outputs, char *text, size_t room)
 {
     int count = 0;
     uint8_t flags = F_M | F_X;
@@ -158,7 +158,7 @@ static int compare_registers(const hd_regs *o, const hd_regs *c, const char *out
     count += y && o->y != c->y;
     count += ((o->p ^ c->p) & flags) != 0;
     count += o->db != c->db || o->d != c->d;
-    if (leaving(o) || leaving(c))
+    if (id == CPU_MAIN && (leaving(o) || leaving(c)))
         count = leaving(o) != leaving(c) || (uint8_t)o->a != (uint8_t)c->a;
     if (count) {
         size_t used = strlen(text);
@@ -194,7 +194,7 @@ static bool judge(const hd_console *original, hd_console *entry, int number, int
     if (r->exit == EXIT_LOOP)
         n += !console_idle(entry);
     else
-        n += compare_registers(&original->cpu[id], &entry->cpu[id], r->outputs, text, room);
+        n += compare_registers(id, &original->cpu[id], &entry->cpu[id], r->outputs, text, room);
     if (original->written != entry->written) {
         size_t used = strlen(text);
         snprintf(text + used, room - used, " écritures matérielles différentes");
