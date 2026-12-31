@@ -6,6 +6,8 @@
 #ifndef HD_GAME_H
 #define HD_GAME_H
 
+#include <stdint.h>
+
 /* Structure d'un combattant : 256 octets en $3100 et $3200. */
 enum { PLAYER_1 = 0x3100, PLAYER_2 = 0x3200 };
 
@@ -103,6 +105,9 @@ enum {
     I_PAUSE = 0x30DE,
     I_OVERLAP = 0x30DC         /* paire de rectangles qui se touche, de 0 à 3 */
 };
+
+/* Zone de 16 octets du rayon d'un combattant. */
+static inline uint32_t beam_of(uint16_t fighter) { return fighter == PLAYER_1 ? I_BEAM_1 : I_BEAM_2; }
 
 /* Variables communes. */
 enum {

@@ -4,6 +4,15 @@
 
 #include "machine.h"
 
+/* Coup donné par la routine d'une projection ou d'une technique, sans passer par les collisions. */
+typedef struct {
+    uint16_t damage, state;     /* état pris par la victime */
+    uint16_t facing;            /* bit 6 : elle part vers la gauche */
+    uint16_t speed_x, speed_y;
+    uint16_t stun;
+} hd_scripted_hit;
+
+uint16_t fighter_scripted_damage(hd_machine *m, uint16_t attacker, const hd_scripted_hit *hit);
 void fighter_hit_result(hd_machine *m, uint16_t victim);
 void fighter_guard_result(hd_machine *m, uint16_t victim);
 void hit_by_fighter(hd_machine *m, uint16_t victim);

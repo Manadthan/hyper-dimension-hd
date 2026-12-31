@@ -17,6 +17,8 @@
 #include "hud.h"
 #include "movement.h"
 #include "objects.h"
+#include "reactions.h"
+#include "scenes.h"
 #include "situation.h"
 #include "sound.h"
 #include "sprites.h"
@@ -271,6 +273,74 @@ ON_X(state_walking)
 ON_X(state_crouching)
 ON_X(state_rising)
 ON_X(state_jumping)
+ON_X(state_idle)
+ON_X(state_beam_follow)
+ON_X(state_guarding)
+ON_X(state_guarding_crouched)
+ON_X(state_guard_start)
+ON_X(state_guard_crouched_start)
+ON_X(state_jump_start)
+ON_X(state_hit)
+ON_X(state_hit_crouched)
+ON_X(state_knocked_back)
+ON_X(state_knocked_back_6)
+ON_X(state_falling)
+ON_X(state_thrown_spinning)
+ON_X(state_thrown)
+ON_X(state_knocked_down)
+ON_X(state_knocked_down_6)
+ON_X(state_getting_up)
+ON_X(state_blinking)
+ON_X(state_released)
+ON_X(state_landing)
+ON_X(state_stunned_flying)
+ON_X(state_stunned)
+ON_X(state_turning)
+ON_X(state_dive)
+ON_X(state_dive_end)
+ON_X(state_shaken)
+ON_X(state_absorbed)
+ON_X(state_acting)
+ON_X(state_sinking_dead)
+ON_X(state_sinking)
+ON_X(state_hit_flying)
+ON_X(state_ending)
+ON_X(state_ending_crouched)
+ON_X(state_duel_attacker)
+ON_X(state_duel_move_up)
+ON_X(state_duel_move_down)
+ON_X(state_duel_defender)
+ON_X(state_duel_deflect)
+ON_X(state_duel_struck)
+ON_X(state_duel_blasted)
+ON_X(state_duel_dodge)
+ON_X(state_duel_start)
+ON_X(state_duel_over)
+ON_X(state_duel_approach)
+ON_X(state_clash)
+ON_X(state_reload)
+ON_X(state_round_over)
+ON_X(state_victory)
+ON_X(state_ending_jump)
+ON_X(object_dust)
+ON_X(fighter_down)
+ON_X(fighter_bounce)
+ON_X(fighter_friction)
+ON_X(fighter_charge)
+ON_X(fighter_charge_palette)
+ON_X(state_rest_crouched)
+ON_X(ko_fade)
+ON_X(fighter_extra_restore)
+ADAPT(state_carried) { state_carried(m, r->x, r->y); }
+ADAPT(object_spawn_on_screen) { (void)r; object_spawn_on_screen(m, (uint8_t)r->a); }
+ADAPT(fighter_extra_graphics_load) { fighter_extra_graphics_load(m, r->x, r->a, r->y); }
+ADAPT(fighter_extra_palette_load) { fighter_extra_palette_load(m, r->x, r->a); }
+ADAPT(fighter_palette_flash) { fighter_palette_flash(m, r->x, r->a, r->y); }
+ADAPT(fighter_scripted_damage)
+{
+    hd_scripted_hit hit = { hd_r16(m, 0x00), hd_r16(m, 0x02), hd_r16(m, 0x04), hd_r16(m, 0x06), hd_r16(m, 0x08), hd_r16(m, 0x0A) };
+    r->y = fighter_scripted_damage(m, r->x, &hit);
+}
 ON_X(fighter_graphics_load)
 ON_X(fighter_graphics_update)
 ADAPT(hud_ki_number) { hud_ki_number(m, r->x, r->y); }
@@ -357,20 +427,32 @@ static bool domain_hit(const hd_machine *m, const hd_regs *r)
 }
 static bool domain_hit_fighter(const hd_machine *m, const hd_regs *r) { return !(hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 4) && domain_hit(m, r); }
 static bool domain_hit_object(const hd_machine *m, const hd_regs *r) { return (hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 4) && domain_hit(m, r); }
+static bool rom_address(uint32_t address) { return (address & 0x408000) == 0x8000; }
 static bool domain_oam(const hd_machine *m, const hd_regs *r)
 {
     (void)r;
     int next = hd_r16(m, I_OAM_NEXT), last = hd_r16(m, 0x3026);
-    return next >= 0x3400 && next <= I_OAM_END && !(next & 3) && last >= 0x3400 && last <= I_OAM_END && !(last & 3);
+    return next >= 0x33C0 && next <= I_OAM_END && !(next & 3) && last >= 0x33C0 && last <= I_OAM_END && !(last & 3);
 }
 static bool domain_object_draw(const hd_machine *m, const hd_regs *r);
+static bool object_image_exists(const hd_machine *m, uint32_t object);
 /* La table des images est celle du personnage ($09:87D2), et l'image y a une adresse en ROM. */
 static bool domain_draw(const hd_machine *m, const hd_regs *r)
 {
     for (uint32_t fighter = PLAYER_1; fighter <= PLAYER_2; fighter += 0x100) {
         uint32_t images = hd_r24(m, 0x0987D2 + hd_r8(m, fighter) * 3u);
         uint32_t image = hd_r24(m, images + hd_r16(m, fighter + FT_IMAGE) * 3u);
-        if (hd_r16(m, fighter + FT_IMAGE) >= 0x400 || hd_r24(m, fighter + FT_ANIMATIONS) != images || !(image & 0x8000) || image >= 0x400000)
+        uint32_t count = 0x400;                    /* la table s'arrête où commence la suivante */
+        for (uint32_t i = 0; i < 20; i++) {
+            uint32_t next = hd_r24(m, 0x0987D2 + i * 3);
+            if (next > images && (next - images) / 3 < count)
+                count = (next - images) / 3;
+        }
+        if (hd_r16(m, fighter + FT_IMAGE) >= count || hd_r24(m, fighter + FT_ANIMATIONS) != images || !rom_address(image))
+            return false;
+    }
+    for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
+        if ((hd_r8(m, at) & 0x80) && !object_image_exists(m, at))
             return false;
     }
     return domain_oam(m, r);
@@ -405,20 +487,47 @@ static bool domain_objects(const hd_machine *m, const hd_regs *r)
     (void)r;
     for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
         int type = hd_r8(m, at);
-        if ((type & 0x80) && ((type & 15) > 10 || hd_r8(m, at + OB_NUMBER) >= KINDS[type & 15]))
+        if (type && ((type & 15) > 10 || hd_r8(m, at + OB_NUMBER) >= KINDS[type & 15]))
             return false;
     }
     return true;
+}
+static bool domain_object(const hd_machine *m, const hd_regs *r)
+{
+    static const uint8_t KINDS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
+    int family = hd_r8(m, r->x) & 15;
+    return family <= 10 && hd_r8(m, r->x + OB_NUMBER + 0u) < KINDS[family];
 }
 static bool domain_speed(const hd_machine *m, const hd_regs *r) { return (r->x == PLAYER_1 || r->x == PLAYER_2) && !hd_r8(m, r->x + 1u); }
 static bool domain_state(const hd_machine *m, const hd_regs *r)
 {
     return domain_commands(m, r) && domain_animation(m, r);
 }
+static bool domain_flash(const hd_machine *m, const hd_regs *r) { (void)m; return (r->x == PLAYER_1 || r->x == PLAYER_2) && r->y <= 0x180; }
+/* Tables de routines indexées par un octet du combattant, propres à un état : au-delà, l'original saute n'importe où. */
+static bool domain_steps(const hd_machine *m, const hd_regs *r)
+{
+    static const struct { uint32_t address; uint8_t at, count; } STEPS[] = {
+        { 0x0FA190, FT_PHASE, 3 }, { 0x10AEB6, FT_PHASE, 5 }, { 0x0FA203, FT_PHASE, 5 }, { 0x0FA217, FT_PHASE, 5 },
+        { 0x0FA297, FT_PHASE, 8 }, { 0x10AF8E, FT_PHASE, 9 }, { 0x0FA67F, 0xF0, 9 }, { 0x0FAA84, 0xF0, 4 }, { 0x0FAB60, 0xF0, 4 },
+    };
+    uint32_t states = 0x0F0000 | hd_r16(m, 0x0F8061 + hd_r8(m, r->x) * 2u);
+    uint32_t address = hd_r24(m, states + hd_r8(m, r->x + FT_STATE + 0u) * 3u);
+    for (unsigned i = 0; i < sizeof STEPS / sizeof *STEPS; i++) {
+        if (STEPS[i].address == address)
+            return hd_r8(m, r->x + STEPS[i].at + 0u) < STEPS[i].count;
+    }
+    return true;
+}
+static bool domain_resource(const hd_machine *m, const hd_regs *r) { (void)m; return r->a < 4000; }
+static bool domain_palette(const hd_machine *m, const hd_regs *r) { (void)m; return r->a < 400; }
+static bool domain_fighter_palette(const hd_machine *m, const hd_regs *r) { return hd_r16(m, r->x + FT_PALETTE + 0u) < 390; }
+static bool domain_fighter_palette_other(const hd_machine *m, const hd_regs *r) { return hd_r16(m, fighter_opponent(r->x) + FT_PALETTE + 0u) < 390; }
 /* La phase indexe parfois une table propre à l'état ; aucune animation n'en compte autant. */
 static bool domain_run_state(const hd_machine *m, const hd_regs *r)
 {
-    return domain_state(m, r) && domain_hit(m, r) && hd_r16(m, r->x + FT_PHASE + 0u) < 0x40;
+    bool hit = hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 8, guard = hd_r8(m, r->x + FT_FLAGS_26 + 0u) & 1;
+    return domain_state(m, r) && (!(hit || guard) || domain_hit(m, r)) && hd_r16(m, r->x + FT_PHASE + 0u) < 0x40 && domain_steps(m, r);
 }
 static bool domain_graphics(const hd_machine *m, const hd_regs *r)
 {
@@ -431,14 +540,18 @@ static bool domain_frame(const hd_machine *m, const hd_regs *r)
     first.x = PLAYER_1;
     second.x = PLAYER_2;
     return domain_run_state(m, &first) && domain_run_state(m, &second) && domain_draw(m, r) && domain_shake(m, r) &&
-           domain_fight_goes_on(m, r) && domain_objects(m, r);
+           domain_fight_goes_on(m, r) && domain_objects(m, r) && domain_ki_shown(m, r) &&
+           hd_r16(m, PLAYER_1 + 0x66) < 78 && hd_r16(m, PLAYER_2 + 0x66) < 78;
+}
+static bool object_image_exists(const hd_machine *m, uint32_t object)
+{
+    uint32_t bank = 0x090000, numbers = bank | hd_r16(m, 0x09B258 + (hd_r8(m, object) & 15u) * 2);
+    uint32_t images = bank | hd_r16(m, numbers + hd_r8(m, object + OB_NUMBER) * 2u);
+    return rom_address(hd_r24(m, images + hd_r8(m, object + OB_IMAGE) * 3u));
 }
 static bool domain_object_draw(const hd_machine *m, const hd_regs *r)
 {
-    uint32_t bank = 0x090000, numbers = bank | hd_r16(m, 0x09B258 + (hd_r8(m, r->x) & 15u) * 2);
-    uint32_t images = bank | hd_r16(m, numbers + hd_r8(m, r->x + OB_NUMBER + 0u) * 2u);
-    uint32_t image = hd_r24(m, images + hd_r8(m, r->x + OB_IMAGE + 0u) * 3u);
-    return domain_oam(m, r) && (image & 0x8000) && image < 0x400000;
+    return domain_oam(m, r) && (!(hd_r8(m, r->x) & 0x80) || object_image_exists(m, r->x));
 }
 static bool domain_sprite(const hd_machine *m, const hd_regs *r)
 {
@@ -462,6 +575,89 @@ static void any_state(hd_machine *m, hd_regs *r, uint32_t random)
 {
     any_fighter(m, r, random);
     r->a = (uint16_t)(random >> 8);
+}
+/* Un état commandé par le temps, la phase ou les variables +$F0 à +$F3 : l'arbitre vise les valeurs que son code compare
+ * (`cmp #n`), lues dans la ROM à partir de l'adresse de la routine. */
+typedef struct {
+    uint32_t seed;
+    unsigned count;
+    uint8_t values[64];
+} hd_picker;
+
+static uint32_t next(hd_picker *p)
+{
+    p->seed = p->seed * 1103515245u + 12345u;
+    return p->seed >> 16 & 0x7FFF;
+}
+static int pick(hd_picker *p)
+{
+    uint32_t way = next(p) % 12, value = next(p);
+    return (int)(p->count && way < 9 ? p->values[value % p->count] : way < 11 ? value % 5 : value & 0xFF);
+}
+static void read_compared_values(const hd_machine *m, hd_picker *p, uint32_t address)
+{
+    for (uint32_t at = address; p->count < 64 && at < address + 0x180 && (at & 0xFFFF) < 0xFFF0; at++) {
+        if (hd_r8(m, at) == 0xC9)
+            p->values[p->count++] = hd_r8(m, at + 1);
+    }
+}
+/* Un personnage, celui qui est là si possible, et un de ses états qui emploie cette routine. */
+static void choose_state(hd_machine *m, hd_picker *p, uint16_t fighter, uint32_t address)
+{
+    uint32_t character = hd_r8(m, fighter), first = next(p);
+    for (int tried = 0; tried < 10; tried++, character = (character + 1) % 10) {
+        uint32_t states = 0x0F0000 | hd_r16(m, 0x0F8061 + character * 2);
+        for (uint32_t n = 0; n < 256; n++) {
+            uint32_t state = (first + n) & 255;
+            if (hd_r24(m, states + state * 3) == address) {
+                hd_w8(m, fighter, (int)character);
+                hd_w8(m, fighter + (uint32_t)FT_STATE, (int)state);
+                return;
+            }
+        }
+    }
+}
+static void any_running(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    uint32_t address = (uint32_t)r->pb << 16 | r->pc;
+    hd_picker p = { .seed = random };
+    read_compared_values(m, &p, address);
+    r->x = next(&p) & 1 ? PLAYER_1 : PLAYER_2;
+    r->p |= F_M;
+    choose_state(m, &p, r->x, address);
+    uint32_t fighter = r->x, other = fighter_opponent(r->x), what = next(&p), one = next(&p) & 1, small = next(&p);
+    if (what & 1)
+        hd_w16(m, fighter + FT_STATE_TIME, pick(&p));
+    if (what & 2)
+        hd_w16(m, fighter + FT_PHASE, (int)(small % 12));
+    if (what & 4)
+        hd_w8(m, fighter + FT_FRAME_TIME, pick(&p));
+    if (what & 8)
+        hd_w8(m, fighter + 0xF0, pick(&p));
+    if (what & 16) {
+        hd_w8(m, fighter + 0xF1, pick(&p));
+        hd_w8(m, fighter + 0xF2, pick(&p));
+        hd_w8(m, other + 0xF2, (int)(next(&p) & 3));
+    }
+    if (what & 32)
+        hd_w8(m, fighter + 0xF3, pick(&p));
+    if (what & 64)
+        hd_w8(m, other + FT_STATE, pick(&p));
+    if (what & 128)
+        hd_w8(m, G_FLIGHT, (int)one);
+    if (what & 256)
+        hd_w16(m, (one ? fighter : other) + FT_KI, (int)(small % 60));
+    if (what & 512)
+        hd_w16(m, fighter + FT_Y_INT, 0xC0 + (int)(small % 16));
+    if (what & 1024)
+        hd_w8(m, 0x62, (int)(small & 0xF8));
+    if (what & 2048)
+        hd_w8(m, fighter + FT_HELD_RAW + one, small & 2 ? 0x40 : 0x80);
+    if (what & 4096)
+        hd_w8(m, other + 0xF0, pick(&p));
+    if (what & 0x2000)
+        hd_w8(m, fighter + FT_FLAGS_26, (int)(small >> 7));
+    r->y = (uint16_t)(small & 0x7F);
 }
 static void any_reaction(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -492,6 +688,33 @@ static void any_word_x(hd_machine *m, hd_regs *r, uint32_t random)
     (void)m;
     r->x = (uint16_t)(random & 0x10000 ? random : (random & 0x1F) - 16);
 }
+static void any_number(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_fighter(m, r, random);
+    r->a = (uint16_t)((random >> 8) % 390);
+    r->y = 0x6C00;
+}
+static void any_flash(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_fighter(m, r, random);
+    r->a = (uint16_t)(random >> 8);
+    r->y = random & 2 ? 0x100 : 0x180;
+}
+static void any_blow(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_fighter(m, r, random);
+    hd_w16(m, 0x00, (int)(random >> 8 & 0x7F));
+    hd_w16(m, 0x02, random & 2 ? 0x1B : 0x75);
+    hd_w16(m, 0x04, (int)(random & 0x40));
+    hd_w16(m, 0x06, (int)(random >> 16 & 0x7FF));
+    hd_w16(m, 0x08, (int)(random >> 12 & 0xFFFF));
+    hd_w16(m, 0x0A, (int)(random >> 24 & 15));
+}
+static void any_word_on_screen(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    (void)m;
+    r->a = (uint16_t)(random % 3);
+}
 static void any_angle(hd_machine *m, hd_regs *r, uint32_t random)
 {
     (void)m;
@@ -511,6 +734,8 @@ static void any_sa1_source(hd_machine *m, hd_regs *r, uint32_t random)
 #define MAIN(...) ROUTINE(CPU_MAIN, __VA_ARGS__)
 #define SA1(...) ROUTINE(CPU_SA1, __VA_ARGS__)
 #define SCRATCH(...) .scratch = { __VA_ARGS__ }
+#define STATE_SCRATCH SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH)
+#define STATE(at, function) MAIN(at, function, "Y", STATE_SCRATCH, .exit = EXIT_PLP, .wide = 1, .domain = domain_run_state, .arguments = any_running)
 #define LZSS_SCRATCH { 0xBD, 0xC4 }
 #define SA1_DONE 0x80BA            /* fin commune des commandes du SA-1 */
 
@@ -547,7 +772,7 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x0DEA89, ko_check, "XY"),
     MAIN(0x0DF652, fighter_situation, "Y", SCRATCH({ 0x00, 0x14 })),
     MAIN(0x0185FD, animation_step, "", SCRATCH({ 0x00, 0x19 }), .domain = domain_animation),
-    MAIN(0x018597, fighter_animate, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_run_state),
+    MAIN(0x018597, fighter_animate, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_run_state),
 
     MAIN(0x0DD05E, fighter_hit_result, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_hit),
     MAIN(0x0DCF33, fighter_guard_result, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_hit),
@@ -599,15 +824,93 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x0DFD7A, fighter_try_guard, "Yc", .exit = EXIT_RTS),
     MAIN(0x0DF9BD, fighter_try_walk, "Y", SCRATCH({ 0x00, 0x05 }, { 0x64, 0x65 }), .domain = domain_state),
     MAIN(0x0DEC98, fighter_palette_cycle, "Y", SCRATCH({ 0x0E, 0x0F }, LZSS_SCRATCH), .wide = 1),
-    MAIN(0x0F8004, fighter_run_state, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_run_state),
-    MAIN(0x0F9EB1, state_try_attack, "Yc", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_state),
+    MAIN(0x0F8004, fighter_run_state, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_run_state),
+    MAIN(0x0F9EB1, state_try_attack, "Yc", STATE_SCRATCH, .domain = domain_state),
     MAIN(0x0F9FA3, state_rest, "Y"),
     MAIN(0x0F9FB8, state_land, "Y"),
-    MAIN(0x0F9E94, state_standing, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .exit = EXIT_PLP, .domain = domain_state),
-    MAIN(0x0F9EC6, state_walking, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .exit = EXIT_PLP, .domain = domain_state),
-    MAIN(0x0F9F35, state_crouching, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .exit = EXIT_PLP, .domain = domain_state),
-    MAIN(0x0F9F4E, state_rising, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .exit = EXIT_PLP, .domain = domain_state),
-    MAIN(0x0F9F60, state_jumping, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .exit = EXIT_PLP, .wide = 1, .domain = domain_state),
+    STATE(0x0F9E94, state_standing),
+    STATE(0x0F9EC6, state_walking),
+    STATE(0x0F9F35, state_crouching),
+    STATE(0x0F9F4E, state_rising),
+    STATE(0x0F9F60, state_jumping),
+
+    MAIN(0x0DDE6C, object_dust, "", .arguments = any_fighter),
+    MAIN(0x0DEB45, object_spawn_on_screen, "", .arguments = any_word_on_screen),
+    MAIN(0x0DEBB8, fighter_down, "", .arguments = any_fighter),
+    MAIN(0x0DEBCC, ko_fade, "", .arguments = any_fighter),
+    MAIN(0x0DEC12, fighter_bounce, "", .arguments = any_fighter),
+    MAIN(0x0DEC5F, fighter_friction, "", .arguments = any_fighter),
+    MAIN(0x0FA072, fighter_charge_palette, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_fighter_palette, .arguments = any_fighter),
+    MAIN(0x0FA10D, state_rest_crouched, "", .arguments = any_fighter),
+    MAIN(0x0184B3, fighter_extra_graphics_load, "Y", SCRATCH({ 0x00, 0x05 }), .domain = domain_resource, .arguments = any_number),
+    MAIN(0x0184EF, fighter_extra_palette_load, "Y", STATE_SCRATCH, .wide = 1, .domain = domain_palette, .arguments = any_number),
+    MAIN(0x018418, fighter_extra_restore, "Y", STATE_SCRATCH, .wide = 1, .arguments = any_fighter),
+    MAIN(0x0DE041, fighter_palette_flash, "Y", SCRATCH({ 0x00, 0x03 }), .domain = domain_flash, .arguments = any_flash),
+    MAIN(0x0FB321, fighter_scripted_damage, "", STATE_SCRATCH, .wide = 1, .domain = domain_fighter_palette_other, .arguments = any_blow),
+    STATE(0x0FA020, fighter_charge),
+    STATE(0x0F9E75, state_idle),
+    STATE(0x0FA3BE, state_idle),
+    STATE(0x0FA3CF, state_idle),
+    STATE(0x0FA3D1, state_idle),
+    STATE(0x0FA3D3, state_idle),
+    STATE(0x0FA4B5, state_idle),
+    STATE(0x0FA67D, state_idle),
+    STATE(0x0FAB13, state_idle),
+    STATE(0x0FAFEF, state_idle),
+    STATE(0x0FB21C, state_idle),
+    STATE(0x0F9E77, state_beam_follow),
+    STATE(0x0FA081, state_guarding),
+    STATE(0x0FA099, state_guarding_crouched),
+    STATE(0x0FA0B1, state_guard_start),
+    STATE(0x0FA0E4, state_guard_crouched_start),
+    STATE(0x0FA12E, state_jump_start),
+    STATE(0x0FA14C, state_hit),
+    STATE(0x0FA16E, state_hit_crouched),
+    STATE(0x0FA190, state_knocked_back),
+    STATE(0x10AEB6, state_knocked_back_6),
+    STATE(0x0FA1E0, state_falling),
+    STATE(0x0FA203, state_thrown_spinning),
+    STATE(0x0FA217, state_thrown),
+    STATE(0x0FA297, state_knocked_down),
+    STATE(0x10AF8E, state_knocked_down_6),
+    STATE(0x0FA35E, state_getting_up),
+    STATE(0x0FA3C0, state_blinking),
+    STATE(0x0FA3D5, state_released),
+    STATE(0x0FA451, state_landing),
+    STATE(0x0FA47B, state_stunned_flying),
+    STATE(0x0FA47F, state_stunned),
+    STATE(0x0FA499, state_turning),
+    STATE(0x0FA4B7, state_dive),
+    STATE(0x0FA560, state_dive_end),
+    STATE(0x0FA64B, state_shaken),
+    STATE(0x0FA67F, state_absorbed),
+    STATE(0x0FA954, state_acting),
+    STATE(0x0FA966, state_sinking_dead),
+    STATE(0x0FA9A4, state_sinking),
+    STATE(0x0FAA21, state_hit_flying),
+    STATE(0x0FAA54, state_ending),
+    STATE(0x0FAA6C, state_ending),
+    STATE(0x0FAA78, state_ending),
+    STATE(0x20BDF8, state_ending),
+    STATE(0x20BE04, state_ending),
+    STATE(0x0FAA60, state_ending_crouched),
+    STATE(0x0FAA84, state_duel_attacker),
+    STATE(0x0FAB15, state_duel_move_up),
+    STATE(0x0FAB2D, state_duel_move_down),
+    STATE(0x0FAB60, state_duel_defender),
+    STATE(0x0FABEF, state_duel_deflect),
+    STATE(0x0FACB1, state_duel_struck),
+    STATE(0x0FADA4, state_duel_blasted),
+    STATE(0x0FAE14, state_duel_dodge),
+    STATE(0x0FAE9D, state_duel_start),
+    STATE(0x0FAF01, state_duel_over),
+    STATE(0x0FAF3D, state_duel_approach),
+    STATE(0x0FAFF1, state_clash),
+    STATE(0x0FB21E, state_reload),
+    STATE(0x0FB263, state_round_over),
+    STATE(0x0FB31B, state_victory),
+    STATE(0x20BABA, state_ending_jump),
+    STATE(0x0FA5A8, state_carried),
 
     MAIN(0x018382, fighter_graphics_load, "Y", SCRATCH({ 0x00, 0x05 }), .wide = 1, .domain = domain_graphics),
     MAIN(0x018369, fighter_graphics_update, "Y", SCRATCH({ 0x00, 0x05 }), .wide = 1, .domain = domain_graphics),
@@ -619,10 +922,10 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x00C731, hud_recharge_number, "", SCRATCH({ 0x00, 0x0F }), .wide = 1, .domain = domain_recharge),
     MAIN(0x00C71C, hud_recharge_update, "XY", SCRATCH({ 0x00, 0x0F }), .wide = 1, .domain = domain_recharge),
 
-    MAIN(0x0FB445, objects_update, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_objects),
+    MAIN(0x0FB445, objects_update, "XY", STATE_SCRATCH, .wide = 1, .domain = domain_objects),
     MAIN(0x0DC4E5, fight_quit_check, ""),
-    MAIN(0x0E85E6, fight_step_play, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_frame),
-    MAIN(0x0E836B, fight_step_dispatch, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH), .wide = 1, .domain = domain_frame),
+    MAIN(0x0E85E6, fight_step_play, "XY", STATE_SCRATCH, .wide = 1, .domain = domain_frame),
+    MAIN(0x0E836B, fight_step_dispatch, "XY", STATE_SCRATCH, .wide = 1, .domain = domain_frame),
     MAIN(0x0DCEC5, fight_end_check, "XY", .domain = domain_fight_goes_on),
     MAIN(0x0E821C, fight_frame, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x6A }, { 0xDA, 0xDC }, LZSS_SCRATCH, { 0x3000, 0x301F }), .wide = 1, .domain = domain_frame),
 
@@ -631,13 +934,13 @@ const hd_routine HD_ROUTINES[] = {
     SA1(0x0DD932, object_effect_slot, "Ac", .arguments = any_effect),
     MAIN(0x0FB613, object_owner, ""),
     SA1(0x0FB613, object_owner, ""),
-    MAIN(0x0FB4ED, object_destroy, "", SCRATCH({ 0x00, 0x03 })),
-    SA1(0x0FB4ED, object_destroy, "", SCRATCH({ 0x3000, 0x3003 })),
+    MAIN(0x0FB4ED, object_destroy, "", SCRATCH({ 0x00, 0x03 }), .domain = domain_object),
+    SA1(0x0FB4ED, object_destroy, "", SCRATCH({ 0x3000, 0x3003 }), .domain = domain_object),
 
     SA1(0x2A8004, sa1_fighter_boxes, "Y", SCRATCH({ 0x3000, 0x3003 }, { 0x300E, 0x3019 })),
     SA1(0x2A87DE, sa1_boxes_world_1, "", .exit = EXIT_RTS),
     SA1(0x2A886A, sa1_boxes_world_2, "", .exit = EXIT_RTS),
-    SA1(0x2A88F6, sa1_boxes_world_object, "Y", SCRATCH({ 0x3000, 0x3007 }), .exit = EXIT_RTS),
+    SA1(0x2A88F6, sa1_boxes_world_object, "Y", SCRATCH({ 0x3000, 0x3007 }), .exit = EXIT_RTS, .domain = domain_object),
     SA1(0x2A89D0, sa1_boxes_overlap, "Yn", SCRATCH({ 0x3019, 0x301F }), .exit = EXIT_RTS),
     SA1(0x2A80ED, sa1_bodies_touch, "XY", SCRATCH({ 0x3000, 0x301F })),
     SA1(0x2A8A66, sa1_bodies_separate, "", SCRATCH({ 0x3000, 0x3005 }), .exit = EXIT_RTS),

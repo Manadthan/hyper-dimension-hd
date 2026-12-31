@@ -56,3 +56,37 @@ void object_destroy(hd_machine *m, uint16_t object)
         hd_w8(m, object & OBJECT_SIZE ? I_BEAM_2 + 1 : I_BEAM_1 + 1, 1);
     hd_w8(m, object, 0);
 }
+
+/* Fragment répété dans l'original : pose un objet immobile dans une place. */
+void object_spawn(hd_machine *m, uint16_t object, uint16_t type_number, uint16_t x, uint16_t y)
+{
+    hd_w16(m, object, type_number);
+    hd_w16(m, object + OB_IMAGE, 0);
+    hd_w16(m, object + OB_FLAGS, 4);
+    hd_w16(m, object + OB_X, x);
+    hd_w16(m, object + OB_Y, y);
+    hd_w16(m, object + OB_TIME, 0);
+}
+
+/* $0D:DE6C — S-CPU. Poussière sous un combattant qui touche le sol, s'il reste une place. */
+void object_dust(hd_machine *m, uint16_t fighter)
+{
+    uint16_t object = object_free_slot(m, fighter);
+    if (object)
+        object_spawn(m, object, 0x0D8A, hd_r16(m, fighter + FT_X_INT), 0x00C8);
+}
+
+/* $0D:EB45 — S-CPU. Objet placé dans l'image, d'après la table $0D:EB88 : 1, double KO ; 2, KO. L'octet
+ * haut de la hauteur est remis à 0. */
+void object_spawn_on_screen(hd_machine *m, uint8_t which)
+{
+    uint32_t from = 0x0DEB88 + which * 16u;
+    hd_w16(m, OBJECTS, hd_r16(m, from));
+    hd_w16(m, OBJECTS + OB_IMAGE, hd_r16(m, from + 2));
+    hd_w16(m, OBJECTS + OB_FLAGS, hd_r16(m, from + 4));
+    hd_w16(m, OBJECTS + OB_X, hd_r16(m, from + 6) + hd_r16(m, G_CAMERA_X_INT));
+    hd_w16(m, OBJECTS + OB_Y, hd_r16(m, from + 9) + hd_r16(m, G_CAMERA_Y_INT));
+    hd_w16(m, OBJECTS + 0x0A, 0);
+    hd_w16(m, OBJECTS + 0x0C, 0);
+    hd_w16(m, OBJECTS + 0x0E, 0);
+}

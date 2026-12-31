@@ -395,3 +395,40 @@ void fighter_guard_result(hd_machine *m, uint16_t victim)
     fighter_set_state(m, victim, (uint8_t)state);
     hd_add16(m, victim + FT_STATE_TIME, 1);
 }
+
+/* $0F:B321 — S-CPU. Rend la victime. */
+uint16_t fighter_scripted_damage(hd_machine *m, uint16_t attacker, const hd_scripted_hit *hit)
+{
+    uint16_t victim = fighter_opponent(attacker);
+    bool flight = hd_r8(m, G_FLIGHT);
+    fighter_palette_load(m, victim, hd_r16(m, victim + FT_PALETTE));
+    damage_apply_modifiers(m, victim, (uint8_t)hit->damage);
+    int ki = (int16_t)(hd_r16(m, victim + FT_KI) - hd_r16(m, victim + FT_DAMAGE));
+    hd_w16(m, victim + FT_KI, ki > 0 ? ki : 0);
+    if (ki <= 0) {
+        if (flight) {
+            int recoil = hd_r16(m, victim + FT_RECOIL_Y);
+            hd_w16(m, victim + 0xF0u, recoil ? recoil : 0xFFFF);
+            hd_w16(m, victim + FT_RECOIL_Y, 0);
+            hd_w16(m, victim + 0xF2u, 0);
+            hd_w16(m, victim + 0xF3u, 0);
+        }
+        fighter_set_state(m, victim, flight ? 0x7E : 0x1C);
+        fighter_knocked_out(m, victim);
+    } else {
+        hd_add16(m, victim + FT_STUN, -hit->stun);
+        if ((int16_t)hd_r16(m, victim + FT_STUN) >= 0) {
+            fighter_set_state(m, victim, (uint8_t)hit->state);
+        } else {
+            fighter_set_reaction(m, victim, 4);
+            fighter_set_state(m, victim, flight ? 0x7F : 0x1D);
+            hd_w16(m, victim + FT_STUN, 0x14);
+        }
+    }
+    int speed = hit->facing & 0x40 ? -hit->speed_x : hit->speed_x;
+    hd_w16(m, victim + FT_SPEED_X, speed);
+    hd_w16(m, victim + FT_RECOIL_X, speed);
+    hd_w16(m, victim + FT_SPEED_Y, hit->speed_y);
+    fighter_palette_load(m, victim, hd_r16(m, victim + FT_PALETTE));
+    return victim;
+}

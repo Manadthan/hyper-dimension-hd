@@ -344,6 +344,8 @@ static bool possible(const hd_console *c, const hd_routine *r)
     }
     for (uint32_t at = OBJECTS; at < OBJECTS_END; at += OBJECT_SIZE) {
         uint32_t type = hd_r8(&c->m, at), bank = 0x2A0000;
+        if ((type & 0xC0) != 0xC0)
+            continue;                              /* libre, ou simple effet : les collisions l'ignorent */
         uint32_t numbers = bank | hd_r16(&c->m, 0x2A9AE3 + (type & 15) * 2);
         uint32_t images = bank | hd_r16(&c->m, numbers + hd_r8(&c->m, at + OB_NUMBER) * 2u);
         uint32_t box = hd_r16(&c->m, images + hd_r8(&c->m, at + OB_IMAGE) * 2u);
@@ -368,6 +370,8 @@ static void vary(int number, int count, const hd_console *start)
         regs->pb = (uint8_t)(r->address >> 16);
         hd_w16(&state->m, regs->s - 2u + (r->cpu ? 0x3000 : 0), 0x7FFF);
         regs->s = (uint16_t)(regs->s - 3);
+        if (r->exit == EXIT_PLP)
+            hd_w8(&state->m, regs->s-- + 0u, regs->p);
         r->arguments(&state->m, regs, next_random());
         count *= 4;
     }
