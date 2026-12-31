@@ -70,6 +70,13 @@ MODES = {
     "fin": (12, 0, 400, {0x1B24: 0, 0x1B25: 0}, 6000, 1), "generique": (14, 0, 400, {0x1B24: 3, 0x1B25: 0}, 20500, 1),
     "generique_court": (14, 0, 400, {0x1B24: 0, 0x1B25: 0}, 17500, 1),
 }
+# Combats presque finis (25 de ki), puis ce qui les suit : (type de partie, démonstration, octets modifiés, trames, graine).
+BRACKET = {0x1AB7 + n: n for n in range(8)} | {0x1AA5 + n: (n // 2) * (1 - n % 2) for n in range(16)}
+ENDED = {
+    "suivi_histoire_1": (0, 0, STORY(1), 2600, 1), "suivi_histoire_3": (0, 0, STORY(3), 2600, 2), "suivi_histoire_15": (0, 0, STORY(15), 2600, 3),
+    "suivi_tournoi_1": (2, 0, BRACKET | {0x1AB5: 1, 0x1AF7: 0}, 3000, 1), "suivi_tournoi_7": (2, 0, BRACKET | {0x1ABF + n: w for n, w in enumerate((0, 2, 4, 6, 0, 4, 0))} | {0x1AB5: 7, 0x1AF7: 0}, 3000, 2),
+    "suivi_versus": (1, 0, {}, 3000, 3), "suivi_demo": (1, 1, {}, 1500, 4),
+}
 # Sessions jouées au hasard dans les menus depuis la mise sous tension : autant de graines, et la durée au plus.
 MENUS = {f"menus_{seed}": (6000, seed) for seed in (1, 2, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21)}
 # Routines qui tiennent dans une table de cas : assez de variantes pour les voir tous.
@@ -213,6 +220,13 @@ def _mode_played(rom: Path, name: str, mode: int, kind: int, ki: int | tuple[int
     return _play(rom, name, s, count, seed, "techniques")
 
 
+def _ended(rom: Path, name: str, kind: int, demo: int, changed: dict[int, int], count: int, seed: int) -> str:
+    s = _begin("sol_0_1", (0x3200,), {0x3100: 25, 0x3200: 25})
+    for address, value in ({0x1A02: kind, 0x1B15: demo} | changed).items():
+        s[address] = value
+    return _play(rom, name, s, count, seed, "techniques")
+
+
 def prepare_starts(rom: Path) -> None:
     if not HD_TRACE.exists():
         raise CheckError("hd_trace absent (scripts/bootstrap_tracer.sh)")
@@ -231,6 +245,7 @@ def prepare(rom: Path) -> list[str]:
         made = [pool.submit(_played, rom, s, p, 7 * i + 1) for i, (s, p) in enumerate(jobs)]
         made += [pool.submit(_prepared, rom, n, *fight) for n, fight in PREPARED.items()]
         made += [pool.submit(_mode_played, rom, n, *session) for n, session in MODES.items()]
+        made += [pool.submit(_ended, rom, n, *session) for n, session in ENDED.items()]
         made += [pool.submit(_play, rom, n, b"", count, seed, "menus") for n, (count, seed) in MENUS.items()]
         return names + [f.result() for f in made]
 

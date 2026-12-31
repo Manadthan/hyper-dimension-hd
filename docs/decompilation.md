@@ -20,7 +20,9 @@ sont des noms de travail, pas des symboles d'origine.
 | Commandes du SA-1 | 11 sur les 12 qui font un travail ; il reste la 9 |
 | Démarrage, changement de mode, interruption d'image | reconstruit |
 | Introduction, titre, menu, options, choix des combattants, du décor et des réglages | reconstruit |
-| Tournoi, histoire, fin et crédits, menu d'essai, pilote SPC700 | rien |
+| Tournoi, réplique du vainqueur | reconstruit |
+| Histoire, « continuer », fins, générique, dernier écran | reconstruit |
+| Menu d'essai, pilote SPC700 | rien |
 
 ## Méthode
 
@@ -105,7 +107,6 @@ console à la mise sous tension, et ces fautes sont signalées.
   vitesse et les voix par-dessus. La console n'a pas de durées : ce cas n'est pas vérifié.
 - Une variante impossible dans le jeu est écartée (image ou sorte d'objet inexistante, par exemple). Ces conditions sont
   écrites dans `routines.c`, fonctions `domain_…` ; une condition trop large cacherait un écart.
-- La fin d'un combat (`$0D:CEC5`) mène au tournoi, à l'histoire ou à la démonstration : 15 de ses instructions ne sont pas comparées, faute de ces modes.
 - **Cône et rotation simple du SA-1.** La sorte 6 des rayons et la commande 12 n'ont été vues dans aucune partie : elles ne sont comparées que sur
   des entrées fabriquées.
 - Les durées ne sont pas reproduites. Le jeu réel prend parfois du retard sur une trame ; la console jamais.
@@ -115,10 +116,11 @@ console à la mise sous tension, et ces fautes sont signalées.
 
 ### Trous
 
-Le C n'appelle plus l'original, ni pour le S-CPU ni pour le SA-1, du démarrage à la fin d'un combat « versus » ou d'entraînement. Il reste à écrire :
+Le C n'appelle plus l'original, ni pour le S-CPU ni pour le SA-1, du démarrage au dernier écran. Il reste à écrire :
 
 | Adresse | Rôle |
 |---|---|
+| `$00:CB4C` à `$00:D74B` | menu d'essai (mode 0) |
 | `$02:BE74`, `$02:C021` ; `$02:C08E`, `$02:C2C9` | modes 7 et 8 : inscription et tableau du tournoi |
 | `$02:A503`, `$02:A634` | mode 9 : phrase du vainqueur |
 | `$02:D720` à `$02:F90B` et leurs suites | modes 10 à 14 : histoire, suite, fin, crédits |
@@ -180,6 +182,15 @@ Vérifiées par la comparaison ; les corriger changerait le jeu.
 - **Un octet de trop.** `$00:98AE` efface les palettes et l'octet qui suit, en `$0300`.
 - **Diviseur sur deux octets.** Les fondus (`$02:896F`) écrivent 16 en `$4206` sur 16 bits et mettent donc aussi `$4207` à zéro.
 - **Variables inutiles.** `$1A23` et `$1A25` sont écrites par l'écran de sélection et ne sont lues nulle part.
+- **Tournoi : trait arrêté trop tôt.** Vers une demi-finale, l'animation du trait s'arrête au cran 60, mais le tableau redessiné utilise l'image 59.
+- **Tournoi : Freezer.** Vainqueur d'un combat tiré au hasard, il dit la voix `$2A`, d'un autre rang que celles des neuf autres.
+- **Histoire : textes jamais tout à fait noirs.** `$02:E5D2` réutilise deux fondus ; les couleurs du texte restent un cran au-dessus du noir.
+- **Histoire : voix.** La préparation des scènes charge les voix de Goku pour les deux combattants, quels qu'ils soient.
+- **« Continuer » : curseur.** Sa place dépend en partie de `$02` et `$03`, laissés par une routine précédente.
+- **Fin : boules dessinées deux fois.** Chaque trame dessine deux fois les mêmes sprites. La préparation (`$02:EFD7`) fait aussi un tour de boucle de trop et
+  écrit en `$00:8000`, dans la ROM, ce qui est sans effet.
+- **Dernier écran : aucune sortie.** Son étape 9 mènerait au titre, mais l'étape 8 n'y passe jamais : il faut éteindre la console.
+- **Dernier écran : étoiles.** Huit suites de places de départ étaient prévues (`$02:FE24`) ; leurs huit pointeurs sont identiques, donc une seule sert.
 - **Réaction commune.** `$0F:E81F` met toujours aussi le joueur 2 dans l'état `$FA`.
 
 ## Fonctions reconstruites

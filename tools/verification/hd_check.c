@@ -827,8 +827,10 @@ static int play(hd_console *c, int count, uint32_t seed, const char *manner, FIL
         c->pads[1] = frame[2];
         c->steps = 0;
         c->limit = 50000000;                       /* la préparation du combat et les chargements sont longs */
-        if (!console_nmi(c))
+        if (!console_nmi(c)) {
+            fprintf(stderr, "partie arrêtée à la trame %d : %s en $%06X\n", i, c->error, (unsigned)c->error_pc);
             break;
+        }
         for (int k = 0; k < 3; k++) {
             fputc(frame[k] & 0xFF, out);
             fputc(frame[k] >> 8, out);

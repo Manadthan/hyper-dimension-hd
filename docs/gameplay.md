@@ -18,7 +18,7 @@ L'octet `+$00` de la structure donne le personnage (E : relevé pour chaque choi
 
 ## Modes de jeu
 
-L'octet `$32` choisit le mode (table `$00:9315`). Les modes 2 et 3 n'existent pas ; 0 et `$0D` n'ont jamais été observés.
+L'octet `$32` choisit le mode (table `$00:9315`). Les modes 2 et 3 n'existent pas ; 0 (menu d'essai) n'a jamais été observé en jeu normal.
 
 | Mode | Écran vu | Mode | Écran vu |
 |---|---|---|---|
@@ -26,12 +26,12 @@ L'octet `$32` choisit le mode (table `$00:9315`). Les modes 2 et 3 n'existent pa
 | 4 | titre, menu, options | `$0A` | scènes de l'histoire |
 | 5 | introduction | `$0B` | senzu (continuer ?), GAME OVER |
 | 6 | choix des combattants | `$0C` | texte de fin |
-| 7 | inscription au tournoi | `$0E` | générique |
-| 8 | tableau du tournoi | | |
+| 7 | inscription au tournoi | `$0D` | dernier écran, après le générique |
+| 8 | tableau du tournoi | `$0E` | générique |
 
 - `$1A02` : type de partie (0 histoire, 1 versus, 2 tournoi, 3 entraînement, 4 options). `$1B15` non nul :
   démonstration. (E)
-- `$1B28` : avancement de l'histoire, augmenté avant chaque combat. Combats vus aux étapes 1, 3, 4, 5, 6, 8, 9 et 14. (E)
+- `$1B28` : avancement de l'histoire, augmenté avant chaque combat, de 1 à 15 (voir [Histoire](#histoire)). (E)
 - `$37` : étape du combat sur 6 bits ; 4 = combat en cours. Table de 32 routines, 22 observées. (E)
 
 ## Structure d'un combattant
@@ -226,6 +226,44 @@ jouer une manipulation (66 suites, `$2A:BC2E`). Un changement d'état du combatt
 | Appuie sur A pour se relever, une trame sur | 16 | 8 | 4 | 2 |
 
 Une exception : si l'adversaire est à terre ou recharge son ki, un nouveau choix n'a lieu que toutes les 65 trames, à tous les niveaux.
+
+## Tournoi
+
+Huit places, sept combats : quatre quarts de finale, deux demi-finales, la finale. Code : `decomp/main_cpu/menus/tournament.c`. (E)
+
+- L'ordinateur joue au niveau 1 en quart de finale, 2 en demi-finale, 3 en finale (`$02:C2F6`).
+- Entre deux ordinateurs, le combat n'est pas joué : le vainqueur est tiré au hasard.
+- Select, avant un combat, échange les manettes des deux adversaires.
+- À l'inscription, Start confie toutes les places à l'ordinateur.
+
+**Réplique du vainqueur** (mode 9) : une par couple (vainqueur, vaincu), table `$02:BDFA`. (E)
+
+## Histoire
+
+Quatorze combats, numérotés de 1 à 15 : le 2 n'existe que dans les tables. L'ordinateur y joue toujours au niveau 2 (`$02:D720`). Adversaires, table `$02:DA22`. (E)
+
+| Combat | Joueur | Ordinateur | Après une défaite |
+|---:|---|---|---|
+| 1 | Piccolo | Freezer | l'histoire continue, autre scène |
+| 3 | Goku | Freezer | « continuer ? » |
+| 4 | Vegeta | Cell | l'histoire continue, autre scène |
+| 5 | Goku | Cell | « continuer ? » |
+| 6 | Goku | Vegeta | l'histoire continue, autre scène |
+| 7 | Vegeta | Mr. Buu | l'histoire continue, autre scène |
+| 8, 9 | Goku | Mr. Buu, puis Buu | « continuer ? » |
+| 10, 11 | Vegeta, puis Mr. Buu | Buu | l'histoire continue, même scène |
+| 12 | Goku | Buu | « continuer ? » |
+| 13 | Gohan | Gotenks | « continuer ? », ou fin 0 s'il ne reste aucun essai |
+| 14 | Goku | Gohan | « continuer ? », ou fin 1 s'il en reste un |
+| 15 | Gohan | Vegetto | « continuer ? », ou fin 2 s'il en reste deux |
+
+Le compteur saute de 1 à 3, car la scène d'avant le combat 3 l'augmente aussi (`$02:DDC9`). Après une défaite au combat 2, la table des
+scènes mènerait en `$02:0000`, où il n'y a pas de code. (E)
+
+Il y a trois essais. **Les trois derniers combats dépendent de ceux qui restent** : une victoire au 13e ne mène au 14e qu'avec au moins
+deux essais, sinon c'est la fin 1 ; une victoire au 14e ne mène au 15e qu'avec les trois, sinon c'est la fin 2. Gagner le 15e donne la fin 3. (E)
+
+Le numéro de la fin est en `$1B24`. Il ne change que le nombre d'images montrées à la fin du générique ; seule la fin 3 les montre toutes. (E)
 
 ## Hasard
 

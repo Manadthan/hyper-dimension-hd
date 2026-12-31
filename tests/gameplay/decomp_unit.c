@@ -13,7 +13,9 @@
 #include "settings.h"
 #include "sound.h"
 #include "stage_change.h"
+#include "story.h"
 #include "text_map.h"
+#include "tournament.h"
 #include "walk.h"
 
 #include <stdio.h>
@@ -207,6 +209,50 @@ static void test_menus(void)
     CHECK(hd_r8(&m, G_DIGITS) == 7 && !hd_r8(&m, G_DIGITS + 1) && hd_r8(&m, G_DIGITS + 2) == 9);
 }
 
+static void new_pads(uint16_t first, uint16_t second)
+{
+    hd_w16(&m, G_NEW_PADS, first);
+    hd_w16(&m, G_NEW_PADS + 2, second);
+}
+
+static void test_tournament_and_story(void)
+{
+    static const hd_hardware PAD = { .write = mute_write, .read = pad_read, .sa1 = no_sa1 };
+    reset();
+    rom[0x1CC] = rom[0x1CD] = 0xFF;                /* fin du texte $06:81CC, vide ici */
+    m.hardware = &PAD;
+    new_pads(0, BUTTON_SELECT);                    /* les deux manettes commandent le tableau */
+    match_wait(&m);
+    CHECK(hd_r8(&m, T_SWAPPED) == 1);
+    match_wait(&m);
+    CHECK(!hd_r8(&m, T_SWAPPED) && !hd_r8(&m, M_STEP));
+    new_pads(BUTTON_A, 0);
+    match_wait(&m);
+    CHECK(hd_r8(&m, M_STEP) == 1);
+
+    reset();
+    m.hardware = &PAD;
+    hd_w16(&m, T_MATCH, 4);                        /* quatrième quart de finale joué, le joueur 2 l'a perdu */
+    hd_w16(&m, PLAYER_1 + FT_KI, 1);
+    hd_w8(&m, T_BRACKET + 6, 5);
+    hd_w8(&m, T_BRACKET + 7, 2);
+    match_prepare(&m);
+    CHECK(hd_r8(&m, T_WINNERS + 3) == 5 && hd_r8(&m, PLAYER_2 + FT_LEVEL) == 2);
+    hd_w16(&m, T_SWAPPED, 1);                      /* manettes échangées : le ki lu est celui de l'autre */
+    match_prepare(&m);
+    CHECK(hd_r8(&m, T_WINNERS + 3) == 2 && !hd_r16(&m, T_SWAPPED));
+
+    reset();
+    m.hardware = &PAD;
+    new_pads(0, BUTTON_A);
+    story_continue_wait(&m);
+    CHECK(!hd_r8(&m, M_STEP));                     /* l'histoire n'écoute que le joueur 1 */
+    new_pads(BUTTON_A, 0);
+    story_continue_wait(&m);
+    CHECK(hd_r8(&m, M_STEP) == 1);
+    rom[0x1CC] = rom[0x1CD] = 0;
+}
+
 int main(void)
 {
     test_memory();
@@ -219,6 +265,7 @@ int main(void)
     test_stages();
     test_devices();
     test_menus();
+    test_tournament_and_story();
     printf("%d échec(s)\n", failures);
     return failures != 0;
 }

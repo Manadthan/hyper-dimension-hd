@@ -980,13 +980,7 @@ static bool domain_draw(const hd_machine *m, const hd_regs *r)
     }
     return domain_oam(m, r);
 }
-/* Le combat ne se termine pas pendant cet appel. */
 static bool domain_shake(const hd_machine *m, const hd_regs *r);
-static bool domain_fight_goes_on(const hd_machine *m, const hd_regs *r)
-{
-    (void)r;
-    return hd_r8(m, 0x0506) != 1;
-}
 static bool domain_ki(const hd_machine *m, const hd_regs *r)
 {
     (void)m;
@@ -1160,7 +1154,7 @@ static bool domain_frame(const hd_machine *m, const hd_regs *r)
     first.x = PLAYER_1;
     second.x = PLAYER_2;
     return domain_run_state(m, &first) && domain_run_state(m, &second) && domain_draw(m, r) && domain_shake(m, r) &&
-           domain_fight_goes_on(m, r) && domain_objects(m, r) && domain_ki_shown(m, r) && graphics_known(m, PLAYER_1) &&
+           domain_objects(m, r) && domain_ki_shown(m, r) && graphics_known(m, PLAYER_1) &&
            graphics_known(m, PLAYER_2) &&
            hd_r16(m, PLAYER_1 + 0x66) < 78 && hd_r16(m, PLAYER_2 + 0x66) < 78;
 }
@@ -2294,6 +2288,15 @@ static bool domain_story(const hd_machine *m, const hd_regs *r) { (void)r; retur
 /* --- Tournoi et répliques */
 enum { TEXT_COUNT = 0x7A };                            /* textes de la table $06:8386 */
 
+/* Une fois sur quatre, des couleurs quelconques, montrées et gardées pour les fondus : un fondu trop court ou trop long se voit alors. */
+static void any_palettes(hd_machine *m, hd_picker *p)
+{
+    enum { KEPT = 0x0300, SIZE = 0x0200 };
+    uint32_t first = next(p) & 1 ? KEPT : G_PALETTES;
+    if (next(p) % 4 == 0)
+        for (uint32_t i = 0; i < SIZE; i += 2)
+            hd_w16(m, first + i, (int)(next(p) & 0x7FFF));
+}
 static void any_dialogue_part(hd_machine *m, hd_picker *p)
 {
     static const uint8_t STATES[] = { DIALOGUE_WRITES, DIALOGUE_WRITES, DIALOGUE_DONE, DIALOGUE_TURNED, DIALOGUE_WAITS };
@@ -2339,6 +2342,7 @@ static void any_entry(hd_machine *m, hd_regs *r, uint32_t random)
     hd_w16(m, T_AUTO, next(&p) % 4 == 0);
     static const uint8_t TIMES[] = { 0, 1, 14, 15, 16, 0xDE, 0xDF };
     hd_w16(m, T_AUTO_TIME, TIMES[next(&p) % 7]);
+    any_palettes(m, &p);
 }
 static void any_match(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -2367,6 +2371,7 @@ static void any_match(hd_machine *m, hd_regs *r, uint32_t random)
     hd_w8(m, G_FADE_STEP, next(&p) & 1 ? 15 : (int)(next(&p) % 16));
     hd_w16(m, PLAYER_1 + FT_KI, next(&p) & 1 ? 0 : 400);
     hd_w16(m, PLAYER_2 + FT_KI, next(&p) & 1 ? 0 : 400);
+    any_palettes(m, &p);
 }
 static void any_result(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -2385,6 +2390,7 @@ static void any_result(hd_machine *m, hd_regs *r, uint32_t random)
     hd_w8(m, 0x1B01, (int)(next(&p) % 10));
     hd_w16(m, M_ALONE_1, next(&p) & 1);
     hd_w16(m, M_ALONE_2, next(&p) & 1);
+    any_palettes(m, &p);
 }
 static bool domain_frame_at(const hd_machine *m, const hd_regs *r) { (void)r; return hd_r16(m, 0x10) < 0x6000 && hd_r16(m, 0x00) < 0x0800; }
 static bool domain_name_at(const hd_machine *m, const hd_regs *r) { (void)r; return hd_r16(m, 0x00) < 0x0800; }
@@ -2495,6 +2501,7 @@ static void any_scene(hd_machine *m, hd_regs *r, uint32_t random)
     hd_w8(m, P_INIDISP, next(&p) & 1 ? 0 : (int)(next(&p) % 16));
     if (next(&p) & 1)
         hd_w8(m, G_FRAME, 0);
+    any_palettes(m, &p);
 }
 static void any_continue(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -2519,6 +2526,7 @@ static void any_continue(hd_machine *m, hd_regs *r, uint32_t random)
         hd_w16(m, ST_TIME + 2, 1 + (int)(next(&p) % (next(&p) & 1 ? 3 : 0x261)));
     hd_w8(m, G_FADE_STEP, (int)(next(&p) % 16));
     hd_w8(m, P_INIDISP, next(&p) & 1 ? 0 : (int)(next(&p) % 16));
+    any_palettes(m, &p);
 }
 static void any_ending(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -2533,6 +2541,7 @@ static void any_ending(hd_machine *m, hd_regs *r, uint32_t random)
         for (uint32_t i = 0; i < 7; i++)
             hd_w16(m, INTRO_BALL_AGES + i * 2, next(&p) % 4 ? 0x70 + (int)(next(&p) % 0x50) : (int)(next(&p) % 3));
     hd_w8(m, P_INIDISP, next(&p) & 1 ? 0 : (int)(next(&p) % 16));
+    any_palettes(m, &p);
 }
 static void any_epilogue(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -2554,6 +2563,7 @@ static void any_epilogue(hd_machine *m, hd_regs *r, uint32_t random)
     if (next(&p) & 1)
         hd_w8(m, G_FRAME, 0);
     hd_w8(m, P_INIDISP, next(&p) & 1 ? 0 : (int)(next(&p) % 16));
+    any_palettes(m, &p);
 }
 static void any_credits(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -2568,6 +2578,7 @@ static void any_credits(hd_machine *m, hd_regs *r, uint32_t random)
     hd_w16(m, 0x1AE3, next(&p) & 1 ? 0x4F + (int)(next(&p) % 2) : (int)(next(&p) % 0x50));
     hd_w8(m, ST_ENDING, (int)(next(&p) % 4));
     hd_w8(m, P_INIDISP, next(&p) & 1 ? 0 : (int)(next(&p) % 16));
+    any_palettes(m, &p);
 }
 static void any_story_start(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -3062,7 +3073,7 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x018D17, change_height_arrive, "XY", CHANGE),
     MAIN(0x018DC1, change_height_end, "XY", CHANGE),
     MAIN(0x0E836B, fight_step_dispatch, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_step, .arguments = any_change),
-    MAIN(0x0DCEC5, fight_end_check, "XY", .domain = domain_fight_goes_on),
+    MAIN(0x0DCEC5, fight_end_check, "XY"),
     MAIN(0x0E821C, fight_frame, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_whole_frame, .arguments = any_frame),
 
     MAIN(0x0DD905, object_free_slot, "Ac"),
@@ -3338,7 +3349,7 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x02C2F6, match_prepare, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_match, .arguments = any_match, .menu = 1),
     MAIN(0x02D254, match_text_draw, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_match, .arguments = any_match, .menu = 1),
     MAIN(0x02D323, number_place, "XY", .exit = EXIT_RTS, .wide = 1, .domain = domain_number, .menu = 1),
-    MAIN(0x02CC2E, match_lines_draw, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_match, .menu = 1),
+    MAIN(0x02CC2E, match_lines_draw, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_match, .arguments = any_match, .menu = 1),
     MAIN(0x02CF2B, match_wait, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_match_joined, .arguments = any_match, .menu = 1),
     COPY(0x02C87D, match_line_at, match_line_at_1, "aXYm", .exit = EXIT_RTS, .domain = domain_line, .arguments = any_match, .menu = 1),
     COPY(0x02CA1F, match_line_draw, match_line_draw_1, "XYm", .exit = EXIT_RTS, .domain = domain_line, .wide = 1, .arguments = any_match, .menu = 1),
