@@ -522,6 +522,7 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
                 ignored[a] = 1;
         }
     }
+    uint64_t total[2] = { 0, 0 };                  /* instructions d'origine interprétées, sans puis avec le code C */
     for (size_t i = 0; i < count; i++) {
         hd_console *both[2] = { c, other };
         for (int k = 0; k < 2; k++) {
@@ -531,10 +532,12 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
             both[k]->lowest[0] = both[k]->cpu[0].s;
             both[k]->lowest[1] = both[k]->cpu[1].s;
             both[k]->written = 0;
+            uint64_t before = both[k]->steps;
             if (!console_frame(both[k], 0)) {
                 printf("trame %zu : %s, %s en $%06X\n", i, k ? "reconstruit" : "original", both[k]->error, (unsigned)both[k]->error_pc);
                 return 1;
             }
+            total[k] += both[k]->steps - before;
         }
         static uint8_t masked[2][LOW_WRAM];
         static uint8_t masked_iram[2][HD_IRAM_SIZE];
@@ -555,7 +558,7 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
             return 1;
         }
     }
-    printf("trames %zu\n", count);
+    printf("trames %zu %llu %llu\n", count, (unsigned long long)total[0], (unsigned long long)total[1]);
     return 0;
 }
 

@@ -3,7 +3,8 @@
 Reconstruction progressive du moteur de *Dragon Ball Z: Hyper Dimension* (Super Famicom, 1996), en vue d'un
 portage natif Android avec un mode Classic fidèle et un mode HD Pixel Art.
 
-**État : phase 3 (extraction des ressources).** Il n'y a pas encore de jeu jouable, ni de fonction du jeu reconstruite en C.
+**État : phase 4 (décompilation), en cours.** 141 routines du jeu sont écrites en C et comparées à l'original ; elles
+remplacent 90 % des instructions exécutées en combat, mais seulement 13 % du code total. Il n'y a pas encore de jeu jouable.
 Ce dépôt ne contient ni ROM, ni graphismes, ni sons, ni désassemblage du jeu : vous devez fournir votre propre ROM.
 
 ## Démarrage (Ubuntu 24.04)
@@ -40,6 +41,12 @@ python3 -m tracing run                      # tous les scénarios, environ 10 mi
 python3 -m tracing report                   # reports/execution.md et routines.csv
 ```
 
+Pour comparer le code C à l'original (après `cmake --build build` et `scripts/bootstrap_tracer.sh`) :
+
+```bash
+PYTHONPATH=tools python3 -m verification.decomp    # 40 secondes ; 2 à 3 minutes la première fois. reports/decompilation.md
+```
+
 Autres commandes : `scripts/analyze.sh identify` et `scripts/analyze.sh compare autre.sfc`. La ROM peut aussi être
 indiquée par `--rom` ou par la variable `HDHD_ROM`. Sans ROM, tout compile et les tests qui en dépendent sont ignorés.
 
@@ -55,7 +62,13 @@ indiquée par `--rom` ou par la variable `HDHD_ROM`. Sans ROM, tout compile et l
 | Exécutées pendant 59 minutes de jeu | 28 579 | 2 938 |
 | Exécutées mais inconnues de l'analyse | 0 | 0 |
 
-Détails : [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
+| Code C comparé à l'original | |
+|---|---:|
+| Routines reconstruites | 141 |
+| Appels réels comparés, sans écart | 7 846 338 |
+| Trames de combat identiques avec le code C | 64 653 |
+
+Détails : [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
 [architecture.md](docs/architecture.md) (rôle des deux processeurs, commandes du SA-1),
 [memory_map.md](docs/memory_map.md), [gameplay.md](docs/gameplay.md) (combattants, états, dégâts, décors),
 [graphics_pipeline.md](docs/graphics_pipeline.md), [audio.md](docs/audio.md),
@@ -77,7 +90,7 @@ Les règles relevées expliquent, à l'unité près, les 595 pertes de ki observ
 décompressées par nos outils sont identiques à celles du jeu.
 
 « Réassemblé à l'identique » concerne le désassemblage. Cela ne veut pas dire que les fonctions sont comprises ou
-décompilées.
+décompilées : seules celles de [decompilation.md](docs/decompilation.md) le sont.
 
 ## Règles du dépôt
 

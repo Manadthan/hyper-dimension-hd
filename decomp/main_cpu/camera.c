@@ -70,7 +70,7 @@ static int scroll_position(int position, int amount, uint16_t unbounded)
     return value < 0 ? 0 : value > 0xFF ? 0xFF : value;
 }
 
-/* $00:BC94 et $00:BC9A — S-CPU. Table $00:BCB5 : une branche par famille de décors. */
+/* $00:BC94, et $00:BC8C sans limites (suite commune en $00:BC9A) — S-CPU. Table $00:BCB5 : une branche par famille de décors. */
 void background_scroll(hd_machine *m, int amount, uint16_t unbounded)
 {
     int stage = hd_r8(m, G_STAGE), position = hd_r16(m, POSITION);

@@ -3,8 +3,10 @@
 #include "compression.h"
 #include "fighter.h"
 #include "game.h"
+#include "hud.h"
 #include "objects.h"
 #include "sound.h"
+#include "walk.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -83,6 +85,31 @@ static void test_pads(void)
     CHECK(hd_r16(&m, G_HISTORY_2) == 2 && !hd_r16(&m, G_HISTORY_1));
 }
 
+static void test_guard(void)
+{
+    reset();
+    hd_w16(&m, PLAYER_1 + FT_X_INT, 100);
+    hd_w16(&m, PLAYER_2 + FT_X_INT, 140);
+    hd_w8(&m, PLAYER_1 + FT_HELD_RAW + 1, 2);      /* gauche : s'éloigner du joueur 2 */
+    CHECK(!fighter_try_guard(&m, PLAYER_1));       /* rien ne menace */
+    hd_w8(&m, PLAYER_2 + FT_FLAGS_26, 0x20);
+    CHECK(fighter_try_guard(&m, PLAYER_1) && hd_r8(&m, PLAYER_1 + FT_STATE) == 0x0D);
+    hd_w8(&m, PLAYER_1 + FT_HELD_RAW + 1, 1);
+    CHECK(!fighter_try_guard(&m, PLAYER_1));       /* avancer n'est pas se garder */
+}
+
+static void test_hud(void)
+{
+    reset();
+    hd_w16(&m, PLAYER_1 + FT_KI, 398);
+    hd_w16(&m, PLAYER_1 + FT_KI_SHOWN, 400);
+    hud_ki_update(&m);
+    CHECK(hd_r16(&m, PLAYER_1 + FT_KI_SHOWN) == 399);
+    CHECK(hd_r8(&m, 0x7F7082) == 0x3E + 2 * 3 && hd_r8(&m, 0x7F7086 + 0x40) == 0x3F + 2 * 9);
+    hud_ki_color(&m, 81, 0x14);
+    CHECK(hd_r16(&m, G_PALETTES + 0x14) == 0x37FF);
+}
+
 int main(void)
 {
     test_memory();
@@ -90,6 +117,8 @@ int main(void)
     test_objects();
     test_sounds();
     test_pads();
+    test_guard();
+    test_hud();
     printf("%d échec(s)\n", failures);
     return failures != 0;
 }

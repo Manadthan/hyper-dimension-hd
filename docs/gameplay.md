@@ -141,6 +141,15 @@ dégât = valeur du coup + attaque de l'adversaire − défense      (0 si néga
 **Recharge.** Tenir B + Y : la jauge `$66` avance toutes les 2 trames ; après 12, elle repart de 0 et le ki gagne 5, sans
 dépasser le maximum. 66 entrées en recharge et 51 gains observés, aucun écart.
 
+**Garde.** Reculer suffit, sans autre bouton, si l'adversaire a une attaque enchaînable ou un projectile actif à l'écran, et
+s'il n'est pas du côté opposé de l'image. (`$0D:FD7A`)
+
+**Course et saut.** L ou R tenu accélère la marche et le vol. Un double appui donne un bond. En vol, une diagonale vaut les
+trois quarts de la vitesse sur chaque axe ; un saut en diagonale, une fois et demie. Vitesses : `$3D:9D9B`, 32 octets par
+personnage. (`$0D:F9BD`)
+
+**Ralenti.** À la fin du round (`$30B0` bit 1), une trame sur deux est sautée. (`$0E:821C`)
+
 ## Techniques
 
 `$0D:EDF8` parcourt la liste du personnage. Chaque entrée de 8 octets donne les conditions exigées (comparées à
@@ -160,7 +169,8 @@ garde le premier qui répond. `$2A:AE3C` exécute l'action `$54` par la table `$
 
 `$00:9720` calcule `$62 = 5 × $62 + 17` sur 16 bits, en boucle tant que le jeu attend la trame suivante. **La suite
 obtenue dépend du nombre exact de cycles restants à chaque trame.** Un moteur natif ne la reproduira pas à l'identique
-sans compter ces cycles ; ce sera un choix à faire en phase 4.
+sans compter ces cycles. Pour comparer le code C, la valeur relevée ou tirée au sort est imposée à chaque trame ; pour le
+moteur, le choix reste à faire en phase 5.
 
 ## À établir
 

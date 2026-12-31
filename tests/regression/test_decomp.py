@@ -31,8 +31,8 @@ def test_every_routine_matches(results):
 
 @needs_rom
 def test_fights_are_identical_with_reconstructed_code(results):
-    assert all(not bad for _, bad in results["swap"].values()), results["swap"]
-    assert sum(frames for frames, _ in results["swap"].values()) > 50_000
+    assert all(not bad for _, bad, *_ in results["swap"].values()), results["swap"]
+    assert sum(frames for frames, *_ in results["swap"].values()) > 50_000
 
 
 @needs_rom

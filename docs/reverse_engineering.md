@@ -147,6 +147,6 @@ dire que chacune de ses branches est comprise.
 
 ## Prochaines analyses
 
-1. Phase 4 : reconstruire en C les routines comprises, une par une, et les comparer au jeu.
+1. Phase 4, en cours : reconstruire les routines en C et les comparer au jeu ([decompilation.md](decompilation.md)).
 2. Compléter les états et les techniques propres à chaque personnage, avec des scénarios ciblés.
 3. Sprites composés des menus, texte du générique, zones jamais lues.

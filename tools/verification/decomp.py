@@ -193,13 +193,14 @@ def calls(rom: Path, name: str, variants: int) -> tuple[list[list[str]], bytes]:
     return [line.split("\t") for line in text.splitlines()], (folder / "executed.bin").read_bytes()
 
 
-def swap(rom: Path, name: str, only: str | None = None) -> tuple[int, str]:
-    """Combat joué deux fois, avec et sans le code C ; rend (trames identiques, premier écart)."""
+def swap(rom: Path, name: str, only: str | None = None) -> tuple[int, str, int, int]:
+    """Combat joué deux fois, sans puis avec le code C ; rend (trames identiques, premier écart, instructions d'origine
+    interprétées dans chaque cas)."""
     folder = FIGHTS / name
     text = run("swap", rom, folder / "state.bin", folder / "frames.bin", *([only] if only else []))
-    if found := re.search(r"^trames (\d+)$", text, re.M):
-        return int(found[1]), ""
-    return 0, re.search(r"^trame .*", text, re.M)[0]
+    if found := re.search(r"^trames (\d+) (\d+) (\d+)$", text, re.M):
+        return int(found[1]), "", int(found[2]), int(found[3])
+    return 0, re.search(r"^trame .*", text, re.M)[0], 0, 0
 
 
 def check(rom_path: Path, variants: int) -> dict:
@@ -247,16 +248,19 @@ def failures(doc: dict) -> list[str]:
     out = [f"console, {n} : {bad}" for n, (_, bad) in doc["replay"].items() if bad]
     out += [f"{r.name} : {r.mismatches} écart(s), {r.first}" for r in doc["routines"] if r.mismatches]
     out += [f"{r.name} : jamais comparée" for r in doc["routines"] if not r.calls + r.variants]
-    return out + [f"remplacement, {n} : {bad}" for n, (_, bad) in doc["swap"].items() if bad]
+    return out + [f"remplacement, {n} : {bad}" for n, (_, bad, *_) in doc["swap"].items() if bad]
 
 
 def write_report(doc: dict) -> None:
     rows = doc["routines"]
+    before, after = (sum(s[i] for s in doc["swap"].values()) for i in (2, 3))
     lines = ["# Contrôle du code reconstruit", "", "Fichier local, écrit par `python3 -m verification.decomp check`.", "",
              f"- Console et Mesen : {sum(n for n, _ in doc['replay'].values())} trames identiques.",
              f"- Appels comparés : {sum(r.calls for r in rows)} ; variantes : {sum(r.variants for r in rows)} ; "
              f"écarts : {sum(r.mismatches for r in rows)}.",
-             f"- Combats joués avec le code C : {sum(n for n, _ in doc['swap'].values())} trames identiques.", "",
+             f"- Combats joués avec le code C : {sum(s[0] for s in doc['swap'].values())} trames identiques.",
+             f"- Instructions d'origine exécutées dans ces combats : {before} ; encore interprétées avec le code C : {after} "
+             f"({100 * after / max(before, 1):.1f} %).", "",
              "« Instructions » : exécutées pendant ces comparaisons, sur le total de la routine d'origine.", "",
              "| Routine | Processeur | Adresse | Appels | Variantes | Écarts | Instructions |", "|---|---|---|---:|---:|---:|---:|"]
     for r in sorted(rows, key=lambda r: (r.cpu, r.address)):
@@ -289,9 +293,9 @@ def described(files: dict[str, str]) -> dict[str, str]:
 
 
 def missing_originals(files: dict[str, str]) -> list[tuple[str, str]]:
-    """Appels à des routines d'origine pas encore reconstruites : (adresse, fichier)."""
+    """Appels à des routines d'origine pas encore reconstruites, quand l'adresse est fixe : (adresse, fichier)."""
     found = {(_address(int(a, 16)), p) for p, text in files.items()
-             for a in re.findall(r"hardware->original\(m, 0x([0-9A-F]{6})", text)}
+             for a in re.findall(r"original\(m, 0x([0-9A-F]{6}),? ?[&)]", text)}
     return sorted(found)
 
 

@@ -75,7 +75,9 @@ tools/tracing           scénarios, traces, comparaison de l'analyse et des ress
                                                                                   -> tous les précédents
 tools/animation_editor  visionneuse des ressources ; l'édition viendra avec le mode HD   (aucune dépendance interne)
 tools/asset_extractor   écrit les ressources dans assets/classic   -> snes, disassembler, gamedata, rom_analyzer, animation_editor
-decomp/memory         bus SA-1 en C11, sans dépendance à la plateforme
+decomp/memory         mémoires du jeu et accès, bus SA-1, noms des variables  (C11, aucune dépendance)
+decomp/{main_cpu,sa1_cpu,graphics,audio,data}   routines reconstruites          -> decomp/memory et entre elles
+tools/verification    hd_check : console de contrôle, registre et comparaison   -> decomp ; jamais l'inverse
 decomp/annotations.json   entrées, tables et noms justifiés un par un
 ```
 
@@ -86,9 +88,20 @@ cahier des charges.
 Le programme `hd_trace` est à part : il est construit avec le cœur de Mesen 2 (GPLv3), téléchargé et corrigé par
 `scripts/bootstrap_tracer.sh`. Il n'est ni livré, ni lié au reste du projet. Le binaire obtenu relève de la GPLv3.
 
+### Code reconstruit et matériel
+
+Le code C garde les adresses et la disposition mémoire d'origine : `hd_r8(m, PLAYER_1 + FT_STATE)` lit `$3140`. C'est ce
+qui permet de comparer toute la mémoire octet par octet. Il ne connaît du matériel que trois fonctions, dans
+`hd_hardware` (`decomp/memory/machine.h`) : écrire un registre, faire exécuter une commande au SA-1, et appeler une
+routine d'origine pas encore reconstruite. La troisième disparaîtra avec la fin de la décompilation.
+
+Limites de la console de `hd_check` : pas de durées, la commande du SA-1 est exécutée jusqu'au bout avant de rendre la main,
+une interruption n'en coupe jamais une autre, le SPC700 se réduit à ses accusés de réception. Elle ne joue pas le jeu ; elle
+sert à comparer. Voir [decompilation.md](decompilation.md).
+
 ## Modules réservés
 
-`engine/`, `platform/`, `mods/`, `assets/` et les autres dossiers de `decomp/` et de `tools/` sont vides à dessein.
+`engine/`, `platform/`, `mods/`, `assets/`, `decomp/interrupts` et les autres dossiers de `tools/` sont vides à dessein.
 
 Règle prévue pour la suite : `engine/` ne connaîtra ni Android ni les outils ; `platform/` dépendra de `engine/`,
 jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifier.
@@ -99,6 +112,6 @@ jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifie
 |---|---|
 | `tests/cpu` | 256 opcodes × M/X contre asar et ca65 ; bus Python contre bus C ; lecture et comparaison des traces |
 | `tests/sa1` | Traceur sur programmes fabriqués et sur 4 programmes SA-1 libres ; formats de compression |
-| `tests/gameplay` | Contrôles des règles de combat, sur données fabriquées : ils acceptent le bon cas et voient l'écart |
+| `tests/gameplay` | Code reconstruit sur des mémoires fabriquées (`decomp_unit.c`, sans la ROM) ; contrôles des règles de combat, sur données fabriquées : ils acceptent le bon cas et voient l'écart |
 | `tests/graphics` | Formats (tuiles, PNG, sprites, animations, BRR, SPC700) sur données fabriquées ; contenu extrait de la vraie ROM |
-| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; absence de ROM dans Git |
+| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; code C comparé à l'original ; absence de ROM dans Git |
