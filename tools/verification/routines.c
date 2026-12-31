@@ -16,6 +16,7 @@
 #include "objects.h"
 #include "situation.h"
 #include "sound.h"
+#include "sprites.h"
 
 #define ADAPT(name) static void run_##name(hd_machine *m, hd_regs *r)
 #define PLAIN(name) ADAPT(name) { (void)r; name(m); }
@@ -219,6 +220,31 @@ ADAPT(sa1_spawn_guard_effect) { sa1_spawn_effect(m, r->y, 0x068A); }
 ADAPT(sa1_fighter_set_state) { sa1_fighter_set_state(m, r->x, (uint8_t)r->a); }
 PLAIN(sa1_command_10_collisions)
 
+/* --- Sprites */
+
+static hd_sprite sprite_arguments(const hd_machine *m)
+{
+    return (hd_sprite){ hd_r24(m, 0x3000), hd_r8(m, 0x3003), hd_r16(m, 0x300F), hd_r16(m, 0x3014), hd_r16(m, 0x3012) };
+}
+ADAPT(sa1_sprite_composite)
+{
+    (void)r;
+    hd_sprite sprite = sprite_arguments(m);
+    sa1_sprite_composite(m, &sprite);
+}
+ADAPT(sa1_sprite_composite_top)
+{
+    (void)r;
+    hd_sprite sprite = sprite_arguments(m);
+    sa1_sprite_composite_top(m, &sprite);
+}
+PLAIN(sa1_command_02_hide_sprites)
+PLAIN(sa1_command_03_draw_fight)
+static void width_after_shadow(hd_regs *r, bool drawn) { r->p = (uint8_t)(drawn ? r->p | F_M : r->p & ~F_M); }
+ADAPT(sa1_fighter_shadow) { width_after_shadow(r, sa1_fighter_shadow(m, r->x)); }
+ADAPT(sa1_fighter_draw) { sa1_fighter_draw(m, r->x); }
+ON_X(sa1_object_draw)
+
 /* --- Entrées possibles */
 
 /* Données compressées : en ROM, assez loin de la fin d'une banque, 8 Kio au plus. */
@@ -248,7 +274,7 @@ static bool domain_clash(const hd_machine *m, const hd_regs *r)
 {
     (void)r;
     int a = hd_r16(m, 0x30B4) - OBJECTS, b = hd_r16(m, 0x30B6) - OBJECTS;
-    return !(a & 0x1F) && a >= 0 && a < 0xA0 && (b & 0x1F) == 0x10 && b < 0xA0;
+    return !(a & 0x1F) && a >= 0 && a < 0xA0 && (b & 0x1F) == 0x10 && b >= 0 && b < 0xA0;
 }
 static bool a_player(int address) { return address == PLAYER_1 || address == PLAYER_2; }
 static bool domain_player(const hd_machine *m, const hd_regs *r) { (void)r; return a_player(hd_r16(m, 0x1C)); }
@@ -265,16 +291,39 @@ static bool domain_animation(const hd_machine *m, const hd_regs *r)
 {
     int set = hd_r8(m, r->x + FT_ANIMATION_SET + 0u), state = hd_r8(m, r->x + FT_STATE + 0u);
     uint32_t table = hd_r24(m, 0x0188DE + (uint32_t)set * 3);
-    return set <= 10 && hd_r8(m, r->x + 1u) == 0 && hd_r16(m, table + (uint32_t)state * 2) >= 0x8000;
+    return set <= 10 && hd_r8(m, PLAYER_1 + 1) == 0 && hd_r8(m, PLAYER_2 + 1) == 0 && hd_r16(m, table + (uint32_t)state * 2) >= 0x8000;
 }
 static bool domain_hit(const hd_machine *m, const hd_regs *r)
 {
+    if (hd_r16(m, r->x + FT_PALETTE + 0u) >= 400)   /* nombre de palettes du jeu */
+        return false;
     int state = hd_r8(m, r->x + FT_HIT_STATE + 0u), number = hd_r8(m, r->x + FT_HIT_PHASE + 0u);
     if (hd_r8(m, r->x + FT_FLAGS_25 + 0u) & 4) {
         uint32_t numbers = 0x3D0000u | hd_r16(m, 0x3D9624 + (uint32_t)(state & 15) * 2);
         return (state & 15) <= 10 && hd_r16(m, numbers + (uint32_t)number * 2) >= 0x9624;
     }
     return routine_move_exists(m, hd_r8(m, fighter_opponent(r->x)), state);
+}
+static bool domain_oam(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    int next = hd_r16(m, I_OAM_NEXT), last = hd_r16(m, 0x3026);
+    return next >= 0x3400 && next <= I_OAM_END && !(next & 3) && last >= 0x3400 && last <= I_OAM_END && !(last & 3);
+}
+/* La table des images est celle du personnage ($09:87D2), et l'image y a une adresse en ROM. */
+static bool domain_draw(const hd_machine *m, const hd_regs *r)
+{
+    for (uint32_t fighter = PLAYER_1; fighter <= PLAYER_2; fighter += 0x100) {
+        uint32_t images = hd_r24(m, 0x0987D2 + hd_r8(m, fighter) * 3u);
+        uint32_t image = hd_r24(m, images + hd_r16(m, fighter + FT_IMAGE) * 3u);
+        if (hd_r16(m, fighter + FT_IMAGE) >= 0x400 || hd_r24(m, fighter + FT_ANIMATIONS) != images || !(image & 0x8000) || image >= 0x400000)
+            return false;
+    }
+    return domain_oam(m, r);
+}
+static bool domain_sprite(const hd_machine *m, const hd_regs *r)
+{
+    return !(hd_r8(m, 0x3002) & 0x40) && hd_r16(m, 0x3000) >= 0x8000 && hd_r16(m, 0x3000) < 0xF000 && domain_oam(m, r);
 }
 static bool domain_shake(const hd_machine *m, const hd_regs *r)
 {
@@ -299,6 +348,25 @@ static void any_reaction(hd_machine *m, hd_regs *r, uint32_t random)
 {
     any_fighter(m, r, random);
     r->a = (uint16_t)((random >> 8) % 21);
+}
+static void any_sprite(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    (void)r;
+    uint32_t images = hd_r24(m, PLAYER_1 + FT_ANIMATIONS), image = hd_r24(m, images + (random & 63) * 3);
+    hd_w16(m, 0x3000, (int)(image & 0xFFFF));
+    hd_w8(m, 0x3002, (int)(image >> 16));
+    hd_w8(m, 0x3003, (int)(random >> 8));
+    hd_w16(m, 0x3012, (int)(random >> 16 & 0x1FF) - 0x80);
+    hd_w16(m, 0x3014, (int)(random >> 20 & 0x1FF) - 0x80);
+    hd_w16(m, I_OAM_NEXT, 0x3400);
+}
+/* Une fois sur deux, un effet de la famille 10 ou voisin occupe une place du combattant ou de l'autre. */
+static void any_effect(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint16_t KINDS[] = { 0x0D0A, 0x0E0A, 0x0E09, 0x0F09, 0x1009, 0x1109, 0x1209, 0x1309, 0x1409, 0x0C09 };
+    any_fighter(m, r, random);
+    if (random & 0x100)
+        hd_w16(m, OBJECTS + (random >> 9) % 10 * OBJECT_SIZE, KINDS[(random >> 16) % 10] | 0x80);
 }
 static void any_word_x(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -376,7 +444,7 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x0DF5E3, fighter_input_pad, "", SCRATCH({ 0x02, 0x04 })),
     MAIN(0x0DEDB2, input_history_push_1, "", .domain = domain_commands),
     MAIN(0x0DEDD5, input_history_push_2, "", .domain = domain_commands),
-    MAIN(0x0DED07, fighters_input, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH)),
+    MAIN(0x0DED07, fighters_input, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
     MAIN(0x0DF2CC, input_history_back, "", .exit = EXIT_RTS, .domain = domain_player),
     MAIN(0x0DF588, command_list_select, ""),
     MAIN(0x0DEF8D, command_blocked_by_object, "c", SCRATCH({ 0xDA, 0xDC }), .exit = EXIT_RTS, .domain = domain_player),
@@ -387,10 +455,10 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x0DFEC8, fighter_try_attack, "Yc", SCRATCH({ 0x00, 0x01 }), .arguments = any_fighter),
     MAIN(0x0DDCC2, fighter_late_charge, "Y"),
     MAIN(0x0DDCDF, fighter_late_command, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
-    MAIN(0x0DDD39, fighter_freeze_step, "Y", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
+    MAIN(0x0DDD39, fighter_freeze_step, "XY", SCRATCH({ 0x00, 0x1B }, { 0x64, 0x65 }, { 0xDA, 0xDC }, LZSS_SCRATCH), .domain = domain_commands),
 
     MAIN(0x00DE31, sound_effect_queue, "X"),
-    MAIN(0x00DE6F, music_queue, "X"),
+    MAIN(0x00DE6F, music_queue, "X", .arguments = any_state),
     MAIN(0x00DE5A, music_play, "X", SCRATCH({ 0x00, 0x01 }), .arguments = any_state),
     MAIN(0x00DE9F, voice_play, "XY", SCRATCH({ 0x00, 0x01 }), .domain = domain_player_x),
     MAIN(0x0DD82E, fighter_sound, ""),
@@ -410,7 +478,7 @@ const hd_routine HD_ROUTINES[] = {
 
     MAIN(0x0DD905, object_free_slot, "Ac"),
     SA1(0x0DD905, object_free_slot, "Ac"),
-    SA1(0x0DD932, object_effect_slot, "Ac"),
+    SA1(0x0DD932, object_effect_slot, "Ac", .arguments = any_effect),
     MAIN(0x0FB613, object_owner, ""),
     SA1(0x0FB613, object_owner, ""),
     MAIN(0x0FB4ED, object_destroy, "", SCRATCH({ 0x00, 0x03 })),
@@ -438,6 +506,14 @@ const hd_routine HD_ROUTINES[] = {
     SA1(0x2A8DE2, sa1_spawn_guard_effect, ""),
     SA1(0x018518, sa1_fighter_set_state, "", .arguments = any_state),
     SA1(0x008DCC, sa1_command_10_collisions, "XY", SCRATCH({ 0x3000, 0x301F }), .exit = SA1_DONE),
+
+    SA1(0x0084C2, sa1_sprite_composite, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .domain = domain_sprite),
+    SA1(0x008F02, sa1_sprite_composite_top, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .domain = domain_sprite, .arguments = any_sprite),
+    SA1(0x0080C4, sa1_command_02_hide_sprites, "XY", .exit = SA1_DONE, .domain = domain_oam),
+    SA1(0x0080E8, sa1_command_03_draw_fight, "XYm", SCRATCH({ 0x3000, 0x301F }), .exit = SA1_DONE, .domain = domain_draw),
+    SA1(0x008157, sa1_fighter_draw, "XYm", SCRATCH({ 0x3000, 0x301F }), .domain = domain_draw),
+    SA1(0x008212, sa1_fighter_shadow, "XY", SCRATCH({ 0x3000, 0x301F }), .domain = domain_oam),
+    SA1(0x00843F, sa1_object_draw, "XY", SCRATCH({ 0x3000, 0x301F }), .domain = domain_oam),
 
     MAIN(0x00A002, rotation_set, "X", SCRATCH({ 0x10, 0x10 }), .arguments = any_angle),
     MAIN(0x00BC94, background_scroll, "XY", SCRATCH({ 0x10, 0x10 }, { 0x64, 0x65 }), .wide = 1, .arguments = any_word_x),

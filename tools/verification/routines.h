@@ -18,7 +18,7 @@ typedef struct {
     /* Lit les arguments dans les registres, appelle la fonction et range ses résultats. */
     void (*run)(hd_machine *m, hd_regs *r);
     /* Registres rendus à l'appelant : « a » ou « A » (8 ou 16 bits), « c », « z », « n ». X et Y sont conservés, sauf « X » ou
-     * « Y » qui les déclare détruits. Ce qui n'est pas garanti est brouillé quand la fonction C remplace l'original. */
+     * « Y » qui les déclare détruits. « m » : la largeur de A rendue varie sans que l'appelant s'en serve. Ce qui n'est pas garanti est brouillé quand la fonction C remplace l'original. */
     const char *outputs;
     /* Temporaires que la fonction C ne reproduit pas, jusqu'à une plage nulle. */
     hd_range scratch[6];

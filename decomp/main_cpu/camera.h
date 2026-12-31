@@ -7,6 +7,5 @@
 void rotation_set(hd_machine *m, uint8_t angle, bool carry);
 void background_scroll(hd_machine *m, int amount, uint16_t unbounded);
 void background_loop(hd_machine *m);
-void camera_publish(hd_machine *m, uint16_t amount);
 
 #endif

@@ -481,7 +481,8 @@ static void freeze_attack(hd_machine *m, uint16_t fighter, int mask)
         hd_w16(m, fighter + 0x94u, 0);
 }
 
-/* $0D:DD39 — S-CPU. Pendant l'arrêt sur image : riposte après une garde, attaque à deux boutons ou enchaînement. */
+/* $0D:DD39 — S-CPU. Pendant l'arrêt sur image : riposte après une garde, attaque à deux boutons ou enchaînement. Quand le
+ * bouton a déjà été pressé, l'original rend dans X un index d'historique ; ses deux appelants rechargent X aussitôt. */
 void fighter_freeze_step(hd_machine *m, uint16_t fighter)
 {
     int state = hd_r8(m, fighter + FT_STATE);

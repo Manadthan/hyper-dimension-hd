@@ -1,0 +1,330 @@
+"""Compare le code reconstruit à l'original : python3 -m verification.decomp [check | table]
+
+check  joue des combats dans la console minimale (hd_check) et compare, sur la ROM locale :
+         - la console elle-même à Mesen, image par image, dans quatre combats ;
+         - chaque appel d'une routine à sa version C, sur le même état d'entrée, puis des variantes de ces états ;
+         - des combats entiers où le code C remplace l'original.
+       Résultats dans reports/decompilation.md. Les combats sont préparés une fois, dans reports/decomp.
+table  met à jour docs/decompilation.md, qui n'a besoin que du registre et des commentaires du code C.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import struct
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from rom_analyzer.locate import REPO, find_rom
+from snes.rom import RomError, load_rom
+from tracing.__main__ import HD_TRACE
+from tracing.scenarios import flight, versus
+from tracing.traces import snapshots
+
+FIGHTS = REPO / "reports/decomp"
+REPORT = REPO / "reports/decompilation.md"
+TABLE = REPO / "docs/decompilation.md"
+WRAM, IRAM, BWRAM, LOW = 0x20000, 0x800, 0x2000, 0x2000
+JOBS = min(4, os.cpu_count() or 1)
+
+# Combats relevés dans Mesen image par image : (scénario, image de départ).
+TRACED = {
+    "mesen_0_3": (versus(0, 3, 0, 4200), 2620), "mesen_7_8": (versus(7, 8, 1, 4200), 2700),
+    "mesen_vol_0_5": (flight(0, 5, 0, 4200), 2620), "mesen_vol_4_1": (flight(4, 1, 1, 4200), 2700),
+}
+# États de départ relevés dans Mesen, d'où hd_check joue avec des manettes tirées au hasard.
+PAIRS = ((0, 1, 0), (2, 3, 1), (4, 5, 2), (6, 7, 0), (8, 9, 1))
+STARTS = {f"sol_{a}_{b}": (versus, a, b, s, (2700,)) for a, b, s in PAIRS}
+STARTS |= {f"vol_{a}_{b}": (flight, a, b, s, (3000, 3300, 3600, 3900)) for a, b, s in PAIRS}
+# Suffixe : (joueurs confiés à l'ordinateur, ki de départ imposé, trames).
+PLAYS = {"manettes": ((), None, 2500), "ordinateur": ((0x3100, 0x3200), None, 2500), "ko": ((0x3200,), 25, 900)}
+
+
+class CheckError(Exception):
+    pass
+
+
+def hd_check() -> Path:
+    path = Path(os.environ.get("HD_CHECK", REPO / "build/hd_check"))
+    if not path.exists():
+        raise CheckError("hd_check absent (cmake -S . -B build -G Ninja && cmake --build build)")
+    return path
+
+
+def run(*args: object) -> str:
+    done = subprocess.run([str(hd_check()), *map(str, args)], capture_output=True, text=True, timeout=120)
+    if done.returncode not in (0, 1):
+        raise CheckError(f"hd_check {args[0]} {args[2] if len(args) > 2 else ''} : {done.stderr.strip()}")
+    return done.stdout
+
+
+# --- Combats
+
+def _trace(rom: Path, folder: Path, build, end: int, *lines: str) -> None:
+    """Joue un scénario dans Mesen, sauf s'il l'a déjà été."""
+    script = build()
+    script.lines[0] = f"end {end}"
+    for line in ("fast", *lines):
+        script.add(line)
+    note = folder / "scenario.txt"
+    if note.exists() and note.read_text() == script.text() and any(folder.glob("dump_*.bin")):
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    pending = folder / "en_cours.txt"
+    pending.write_text(script.text())
+    done = subprocess.run([HD_TRACE, rom, pending, folder], capture_output=True, text=True)
+    if done.returncode:
+        raise CheckError(f"{folder.name} : {done.stderr.strip()}")
+    pending.replace(note)
+
+
+def _state(path: Path) -> bytearray:
+    return bytearray(path.read_bytes()[:WRAM + IRAM + BWRAM])
+
+
+def _traced(rom: Path, name: str) -> str:
+    build, start = TRACED[name]
+    folder = FIGHTS / name
+    _trace(rom, folder, build, 4200, f"dump {start}", f"snap {start} 4200 1")
+    if not (folder / "frames.bin").exists():
+        (folder / "state.bin").write_bytes(_state(folder / f"dump_{start}.bin"))
+        shots = [s for s in snapshots(folder) if s.byte(0x3E) == 0]    # hors images de retard
+        (folder / "frames.bin").write_bytes(b"".join(
+            struct.pack("<HHH", a.word(0x62), b.word(0x6C), b.word(0x6E)) for a, b in zip(shots, shots[1:])))
+    return name
+
+
+def _start(rom: Path, name: str) -> str:
+    scenario, a, b, seed, dumps = STARTS[name]
+    _trace(rom, FIGHTS / f"depart_{name}", scenario(a, b, seed, dumps[-1] + 800), dumps[-1] + 5, *(f"dump {d}" for d in dumps))
+    return name
+
+
+def _played(rom: Path, start: str, suffix: str, seed: int) -> str:
+    computer, ki, count = PLAYS[suffix]
+    states = [_state(p) for p in sorted((FIGHTS / f"depart_{start}").glob("dump_*.bin"))]
+    iram = lambda s, a: s[WRAM + a - 0x3000] | s[WRAM + a - 0x2FFF] << 8
+    # Le premier relevé pris dans un vrai combat, les deux joueurs debout, dans le bon genre de décor.
+    good = [s for s in states if s[0x32] == 1 and iram(s, 0x3160) and iram(s, 0x3260)
+            and bool(s[0x552]) == start.startswith("vol")]
+    if not good:
+        raise CheckError(f"{start} : aucun relevé pendant un combat")
+    state = good[0]
+    for fighter in computer:
+        state[WRAM + fighter - 0x3000 + 0x26] |= 0x10
+    for fighter in (0x3100, 0x3200) if ki else ():
+        state[WRAM + fighter - 0x3000 + 0x60:WRAM + fighter - 0x3000 + 0x62] = struct.pack("<H", ki)
+    name = f"{start}_{suffix}"
+    folder = FIGHTS / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "state.bin").write_bytes(state)
+    run("play", rom, folder / "state.bin", count, seed, folder / "frames.bin")
+    return name
+
+
+def prepare(rom: Path) -> list[str]:
+    if not HD_TRACE.exists():
+        raise CheckError("hd_trace absent (scripts/bootstrap_tracer.sh)")
+    with ThreadPoolExecutor(JOBS) as pool:
+        traced = [pool.submit(_traced, rom, n) for n in TRACED]
+        starts = [pool.submit(_start, rom, n) for n in STARTS]
+        names = [f.result() for f in traced]
+        for f in starts:
+            f.result()
+        jobs = [(s, p) for s in STARTS for p in PLAYS]
+        return names + [f.result() for f in [pool.submit(_played, rom, s, p, 7 * i + 1) for i, (s, p) in enumerate(jobs)]]
+
+
+# --- Comparaisons
+
+def replay(rom: Path, name: str) -> tuple[int, str]:
+    """Rejoue l'original dans la console et le compare à Mesen ; rend (trames, premier écart)."""
+    folder = FIGHTS / name
+    out = folder / "replay.bin"
+    run("replay", rom, folder / "state.bin", folder / "frames.bin", out)
+    ours, size, count = memoryview(out.read_bytes()), LOW + IRAM + BWRAM, 0
+    # Non comparés : la graine $62, imposée ; la pile ; les dernières pages d'I-RAM, pile du SA-1.
+    parts = ((0, 0x62), (0x64, 0x1F00), (LOW, LOW + 0x7C0), (LOW + IRAM, size))
+    shots = (s for s in snapshots(folder) if s.byte(0x3E) == 0)
+    next(shots)
+    for i, s in enumerate(shots):
+        mine = ours[i * size:(i + 1) * size]
+        if len(mine) < size:
+            break
+        theirs = bytes(s.wram[:LOW]) + bytes(s.iram[:IRAM]) + bytes(s.bwram[:BWRAM])
+        for a, b in parts:
+            if mine[a:b] != theirs[a:b]:
+                at = next(k for k in range(a, b) if mine[k] != theirs[k])
+                return count, f"image {s.frame}, octet {at:04X}"
+        count += 1
+    out.unlink()
+    return count, ""
+
+
+@dataclass
+class Result:
+    cpu: str
+    address: int
+    name: str
+    calls: int = 0
+    variants: int = 0
+    mismatches: int = 0
+    first: str = ""
+    code: set[int] = field(default_factory=set)
+    covered: int = 0
+
+    @property
+    def proven(self) -> bool:
+        return not self.mismatches and self.calls + self.variants > 0
+
+
+def registry() -> list[Result]:
+    rows = [line.split("\t") for line in run("list").splitlines()]
+    return [Result("SA-1" if r[0] == "1" else "S-CPU", int(r[1], 16), r[2]) for r in rows]
+
+
+def calls(rom: Path, name: str, variants: int) -> tuple[list[list[str]], bytes]:
+    folder = FIGHTS / name
+    text = run("calls", rom, folder / "state.bin", folder / "frames.bin", folder / "executed.bin", variants)
+    return [line.split("\t") for line in text.splitlines()], (folder / "executed.bin").read_bytes()
+
+
+def swap(rom: Path, name: str, only: str | None = None) -> tuple[int, str]:
+    """Combat joué deux fois, avec et sans le code C ; rend (trames identiques, premier écart)."""
+    folder = FIGHTS / name
+    text = run("swap", rom, folder / "state.bin", folder / "frames.bin", *([only] if only else []))
+    if found := re.search(r"^trames (\d+)$", text, re.M):
+        return int(found[1]), ""
+    return 0, re.search(r"^trame .*", text, re.M)[0]
+
+
+def check(rom_path: Path, variants: int) -> dict:
+    names = prepare(rom_path)
+    results = {(r.cpu, r.address): r for r in registry()}
+    with ThreadPoolExecutor(JOBS) as pool:
+        replays = {n: pool.submit(replay, rom_path, n) for n in TRACED}
+        compared = [pool.submit(calls, rom_path, n, variants) for n in names]
+        swaps = {n: pool.submit(swap, rom_path, n) for n in names}
+        executed = None
+        for name, job in zip(names, compared):
+            rows, bits = job.result()
+            executed = int.from_bytes(bits, "little") | (executed or 0)
+            size = len(bits) // 2
+            for cpu, address, _, n, v, _, bad, first in rows:
+                r = results["SA-1" if cpu == "1" else "S-CPU", int(address, 16)]
+                r.calls, r.variants, r.mismatches = r.calls + int(n), r.variants + int(v), r.mismatches + int(bad)
+                r.first = r.first or (first and f"{name} : {first}")
+        doc = {"replay": {n: j.result() for n, j in replays.items()}, "swap": {n: j.result() for n, j in swaps.items()}}
+    _coverage(rom_path, results, executed.to_bytes(2 * size, "little"), size)
+    doc["routines"] = list(results.values())
+    return doc
+
+
+def _coverage(rom_path: Path, results: dict, bits: bytes, size: int) -> None:
+    """Part des instructions de chaque routine exécutées pendant ces comparaisons."""
+    from disassembler.annotations import load_annotations
+    from disassembler.system import analyze
+    from rom_analyzer.identify import identify
+    from snes.header import find_header
+    from tracing.routines import owners
+    rom = load_rom(rom_path)
+    a = analyze(rom, find_header(rom), annotations=load_annotations(identify(rom)["hashes"]["sha256"]))
+    for cpu, first in (("S-CPU", 0), ("SA-1", size)):
+        starts = {address for who, address in results if who == cpu}
+        for pc, func in owners(a, cpu).items():
+            if func in starts:
+                results[cpu, func].code.add(pc)
+        for (who, _), r in results.items():
+            if who == cpu:
+                r.covered = sum(bits[first + o // 8] >> (o % 8) & 1 for o in map(a.bus.rom_offset, r.code))
+
+
+def failures(doc: dict) -> list[str]:
+    out = [f"console, {n} : {bad}" for n, (_, bad) in doc["replay"].items() if bad]
+    out += [f"{r.name} : {r.mismatches} écart(s), {r.first}" for r in doc["routines"] if r.mismatches]
+    out += [f"{r.name} : jamais comparée" for r in doc["routines"] if not r.calls + r.variants]
+    return out + [f"remplacement, {n} : {bad}" for n, (_, bad) in doc["swap"].items() if bad]
+
+
+def write_report(doc: dict) -> None:
+    rows = doc["routines"]
+    lines = ["# Contrôle du code reconstruit", "", "Fichier local, écrit par `python3 -m verification.decomp check`.", "",
+             f"- Console et Mesen : {sum(n for n, _ in doc['replay'].values())} trames identiques.",
+             f"- Appels comparés : {sum(r.calls for r in rows)} ; variantes : {sum(r.variants for r in rows)} ; "
+             f"écarts : {sum(r.mismatches for r in rows)}.",
+             f"- Combats joués avec le code C : {sum(n for n, _ in doc['swap'].values())} trames identiques.", "",
+             "« Instructions » : exécutées pendant ces comparaisons, sur le total de la routine d'origine.", "",
+             "| Routine | Processeur | Adresse | Appels | Variantes | Écarts | Instructions |", "|---|---|---|---:|---:|---:|---:|"]
+    for r in sorted(rows, key=lambda r: (r.cpu, r.address)):
+        lines.append(f"| `{r.name}` | {r.cpu} | `{_address(r.address)}` | {r.calls} | {r.variants} | {r.mismatches} | {r.covered}/{len(r.code)} |")
+    problems = failures(doc)
+    lines += ["", "## Écarts", ""] + ([f"- {p}" for p in problems] or ["Aucun."])
+    REPORT.parent.mkdir(exist_ok=True)
+    REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+# --- État des fonctions, sans la ROM
+
+def _address(a: int) -> str:
+    return f"${a >> 16:02X}:{a & 0xFFFF:04X}"
+
+
+def sources() -> dict[str, str]:
+    return {str(p.relative_to(REPO)): p.read_text(encoding="utf-8") for p in sorted((REPO / "decomp").glob("*/*.c"))}
+
+
+def described(files: dict[str, str]) -> dict[str, str]:
+    """Adresse -> fichier dont un commentaire la documente en tête de fonction ou de groupe."""
+    out: dict[str, str] = {}
+    for path, text in files.items():
+        for comment in re.findall(r"/\*.*?\*/", text, re.S):
+            if re.search(r"S-CPU|SA-1", comment):
+                for address in re.findall(r"\$[0-9A-F]{2}:[0-9A-F]{4}", comment):
+                    out.setdefault(address, path)
+    return out
+
+
+def missing_originals(files: dict[str, str]) -> list[tuple[str, str]]:
+    """Appels à des routines d'origine pas encore reconstruites : (adresse, fichier)."""
+    found = {(_address(int(a, 16)), p) for p, text in files.items()
+             for a in re.findall(r"hardware->original\(m, 0x([0-9A-F]{6})", text)}
+    return sorted(found)
+
+
+def table() -> str:
+    text = TABLE.read_text(encoding="utf-8")
+    files = sources()
+    where = described(files)
+    rows = ["| Adresse | Processeur | Fonction | Fichier |", "|---|---|---|---|"]
+    for r in sorted(registry(), key=lambda r: (where.get(_address(r.address), ""), r.address, r.cpu)):
+        rows.append(f"| `{_address(r.address)}` | {r.cpu} | `{r.name}` | `{where.get(_address(r.address), '?')}` |")
+    return re.sub(r"(<!-- registre -->\n).*?(<!-- fin -->)", lambda m: m[1] + "\n".join(rows) + "\n" + m[2], text, flags=re.S)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="verification.decomp", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--rom")
+    parser.add_argument("command", nargs="?", default="check", choices=("check", "table"))
+    parser.add_argument("--variants", type=int, default=30, help="variantes par état d'entrée retenu")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "table":
+            TABLE.write_text(table(), encoding="utf-8")
+            return 0
+        doc = check(find_rom(args.rom), args.variants)
+    except (RomError, CheckError) as err:
+        print(f"Erreur : {err}", file=sys.stderr)
+        return 2
+    write_report(doc)
+    problems = failures(doc)
+    print("\n".join(problems[:20]) or "Aucun écart.")
+    print(f"Rapport : {REPORT}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

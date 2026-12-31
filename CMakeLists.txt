@@ -13,15 +13,35 @@ add_library(hd_warnings INTERFACE)
 target_compile_options(hd_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion $<$<BOOL:${HD_WERROR}>:-Werror>)
 
 # Code reconstruit : bibliothèques sans dépendance à la plateforme.
-add_library(hd_memory STATIC decomp/memory/sa1_bus.c)
+add_library(hd_memory STATIC decomp/memory/machine.c decomp/memory/sa1_bus.c)
 target_include_directories(hd_memory PUBLIC decomp/memory)
 target_link_libraries(hd_memory PRIVATE hd_warnings)
+
+add_library(hd_decomp STATIC
+  decomp/audio/sound.c
+  decomp/data/entries.c decomp/data/objects.c
+  decomp/graphics/compression.c
+  decomp/main_cpu/animation.c decomp/main_cpu/camera.c decomp/main_cpu/commands.c decomp/main_cpu/damage.c
+  decomp/main_cpu/fighter.c decomp/main_cpu/movement.c decomp/main_cpu/situation.c
+  decomp/sa1_cpu/collisions.c decomp/sa1_cpu/sprites.c)
+target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/main_cpu decomp/sa1_cpu)
+target_link_libraries(hd_decomp PUBLIC hd_memory PRIVATE hd_warnings)
+
+# Outil de comparaison avec l'original : il connaît le code reconstruit, jamais l'inverse.
+add_executable(hd_check tools/verification/hd_check.c tools/verification/console.c tools/verification/cpu65816.c
+                        tools/verification/routines.c)
+target_compile_definitions(hd_check PRIVATE _POSIX_C_SOURCE=200809L)
+target_link_libraries(hd_check PRIVATE hd_decomp hd_warnings)
+
+add_executable(decomp_unit tests/gameplay/decomp_unit.c)
+target_link_libraries(decomp_unit PRIVATE hd_decomp hd_warnings)
 
 add_executable(bus_dump tools/verification/bus_dump.c)
 target_link_libraries(bus_dump PRIVATE hd_memory hd_warnings)
 
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
-set(HD_ENV ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_SOURCE_DIR}/tools HD_BUS_DUMP=$<TARGET_FILE:bus_dump>)
+set(HD_ENV ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_SOURCE_DIR}/tools HD_BUS_DUMP=$<TARGET_FILE:bus_dump>
+    HD_CHECK=$<TARGET_FILE:hd_check>)
 
 add_custom_target(analyze COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m rom_analyzer
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} USES_TERMINAL COMMENT "Analyse de la ROM locale")
@@ -30,7 +50,9 @@ add_custom_target(analyze COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m rom_analyze
 enable_testing()
 foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus cpu/test_tracing sa1/test_tracer sa1/test_reference_roms
              sa1/test_compression gameplay/test_facts graphics/test_formats graphics/test_assets
-             regression/test_repository regression/test_local_rom regression/test_execution regression/test_rendering)
+             regression/test_repository regression/test_local_rom regression/test_execution regression/test_rendering
+             regression/test_decomp)
   add_test(NAME ${name} COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m pytest -q -rs tests/${name}.py
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
+add_test(NAME gameplay/decomp_unit COMMAND decomp_unit)

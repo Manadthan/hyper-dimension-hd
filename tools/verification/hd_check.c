@@ -5,6 +5,7 @@
  *   hd_check play   ROM ÉTAT N GRAINE TRAMES     joue N trames au plus, manettes et hasard tirés de GRAINE, et écrit TRAMES
  *   hd_check swap   ROM ÉTAT TRAMES [NOMS]       remplace l'original par le code reconstruit, et compare chaque trame ;
  *                                                NOMS limite le remplacement (a,b) ou en exclut (-a,b), pour isoler un écart
+ *   hd_check list                                écrit le registre : processeur, adresse, nom
  *
  * ÉTAT : WRAM, I-RAM et BW-RAM à la fin d'une image en mode combat (début d'un vidage de hd_trace).
  * TRAMES : par trame, trois mots de 16 bits : graine du hasard ($62), manette 1, manette 2.
@@ -139,6 +140,7 @@ static int compare_registers(const hd_regs *o, const hd_regs *c, const char *out
         case 'c': flags |= F_C; break;
         case 'z': flags |= F_Z; break;
         case 'n': flags |= F_N; break;
+        case 'm': flags &= (uint8_t)~F_M; break;
         default: break;
         }
     }
@@ -647,6 +649,11 @@ int main(int argc, char **argv)
 {
     static hd_console console;
     static hd_video video;
+    if (argc == 2 && !strcmp(argv[1], "list")) {
+        for (int i = 0; i < HD_ROUTINE_COUNT; i++)
+            printf("%d\t%06X\t%s\n", HD_ROUTINES[i].cpu, (unsigned)HD_ROUTINES[i].address, HD_ROUTINES[i].name);
+        return 0;
+    }
     if (argc < 5) {
         fprintf(stderr, "usage : voir l'en-tête de tools/verification/hd_check.c\n");
         return 2;

@@ -1,0 +1,95 @@
+/* Essais du code reconstruit qui ne demandent pas la ROM : règles pures, sur des mémoires construites ici. */
+#include "commands.h"
+#include "compression.h"
+#include "fighter.h"
+#include "game.h"
+#include "objects.h"
+#include "sound.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+#define CHECK(condition) \
+    do { if (!(condition)) { failures++; printf("%s:%d : %s\n", __FILE__, __LINE__, #condition); } } while (0)
+
+static hd_machine m;
+static uint8_t rom[0x8000];
+
+static void reset(void)
+{
+    memset(&m, 0, sizeof m);
+    m.rom = rom;
+    m.rom_size = sizeof rom;
+}
+
+static void test_memory(void)
+{
+    reset();
+    hd_w16(&m, 0x3123, 0x12C8);
+    CHECK(m.iram[0x123] == 0xC8 && m.iram[0x124] == 0x12);
+    hd_w8(&m, 0x7E0010, 0xAB);
+    CHECK(hd_r8(&m, 0x000010) == 0xAB);            /* les 8 premiers Kio de WRAM sont aussi en banque 0 */
+    hd_w16(&m, 0x600C, 0xFFFE);
+    CHECK(hd_rs16(&m, 0x600C) == -2);
+}
+
+static void test_fighter(void)
+{
+    reset();
+    CHECK(fighter_opponent(PLAYER_1) == PLAYER_2 && fighter_opponent(PLAYER_2) == PLAYER_1);
+    hd_w8(&m, PLAYER_1 + FT_FLAGS_25, 0x80);
+    hd_w16(&m, PLAYER_1 + FT_STATE_TIME, 55);
+    fighter_set_state(&m, PLAYER_1, 0x90);
+    CHECK(hd_r8(&m, PLAYER_1 + FT_STATE) == 0x90 && !hd_r16(&m, PLAYER_1 + FT_STATE_TIME));
+    CHECK(!(hd_r8(&m, PLAYER_1 + FT_FLAGS_25) & 0x80));
+    hd_w16(&m, PLAYER_1 + FT_STUN, 19);
+    stun_gauge_recover(&m, PLAYER_1);
+    stun_gauge_recover(&m, PLAYER_1);
+    CHECK(hd_r16(&m, PLAYER_1 + FT_STUN) == 20);   /* la jauge plafonne à 20 */
+}
+
+static void test_objects(void)
+{
+    reset();
+    CHECK(object_free_slot(&m, PLAYER_1) == 0x3300 && object_free_slot(&m, PLAYER_2) == 0x3310);
+    for (uint32_t at = 0x3310; at < OBJECTS_END; at += 2 * OBJECT_SIZE)
+        hd_w8(&m, at, 0x80);
+    CHECK(object_free_slot(&m, PLAYER_2) == 0 && object_free_slot(&m, PLAYER_1) == 0x3300);
+}
+
+static void test_sounds(void)
+{
+    reset();
+    memset(m.wram + 0xC7, 0xFF, 8);
+    for (uint8_t i = 1; i <= 5; i++)
+        sound_effect_queue(&m, i);
+    CHECK(!memcmp(m.wram + 0xCB, "\2\3\4\5", 4));  /* file pleine : la plus ancienne demande est perdue */
+    memcpy(m.wram + 0xCB, "\xB6\1\2\3", 4);
+    sound_effect_queue(&m, 4);
+    CHECK(!memcmp(m.wram + 0xCB, "\xB6\2\3\4", 4));
+}
+
+static void test_pads(void)
+{
+    reset();
+    hd_w16(&m, G_HELD_PADS, 0x0120);               /* droite et L */
+    hd_w8(&m, PLAYER_1 + FT_FACING, 0x40);
+    fighter_input_pad(&m, PLAYER_1, 0);
+    CHECK(hd_r16(&m, PLAYER_1 + FT_HELD_RAW) == 0x0120 && hd_r16(&m, PLAYER_1 + FT_HELD) == 0x0210);
+    CHECK(input_history_back(PLAYER_1, 0) == 0x1DE && input_history_back(PLAYER_2, 0x1E0) == 0x3BE);
+    for (int i = 0; i < 241; i++)
+        input_history_push(&m, PLAYER_2);
+    CHECK(hd_r16(&m, G_HISTORY_2) == 2 && !hd_r16(&m, G_HISTORY_1));
+}
+
+int main(void)
+{
+    test_memory();
+    test_fighter();
+    test_objects();
+    test_sounds();
+    test_pads();
+    printf("%d échec(s)\n", failures);
+    return failures != 0;
+}
