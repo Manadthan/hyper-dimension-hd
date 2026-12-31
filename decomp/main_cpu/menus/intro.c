@@ -54,6 +54,12 @@ void intro_disc_start(hd_machine *m)
     palette_script_start(m, 0, SCRIPT_ON, 0x02946A);
     palette_script_start(m, 1, SCRIPT_ON, 0x029476);
     hd_w16(m, M_TIME, 0x01B2);
+    intro_disc_window(m);
+}
+
+/* Le deuxième plan, au second écran, n'est vu qu'à travers la fenêtre ronde. */
+void intro_disc_window(hd_machine *m)
+{
     hdma_set_from(m, 1, 0x2641, 0x0293AD, 0x7E);
     hd_w8(m, P_HDMA, 2);
     m->hardware->write(m, 0x2123, 0x33);
@@ -78,13 +84,21 @@ static const ball_path BALLS[7] = {
 void intro_ball_step(hd_machine *m, unsigned number)
 {
     const ball_path *ball = &BALLS[number];
-    uint32_t age_at = 0x1ADB + number * 2;
+    uint32_t age_at = INTRO_BALL_AGES + number * 2;
     uint16_t age = hd_r16(m, age_at);
     bool gone = !number || hd_r16(m, age_at - 2) >= ball->leaves;
     if (number && hd_r16(m, age_at - 2) == ball->leaves)
         sound_effect_queue(m, SOUND_INTRO);
     if (gone && age < ball->last)
-        hd_w16(m, age_at, ++age);
+        hd_w16(m, age_at, age + 1);
+    intro_ball_draw(m, number);
+}
+
+/* Image et place d'une boule selon son âge. */
+void intro_ball_draw(hd_machine *m, unsigned number)
+{
+    const ball_path *ball = &BALLS[number];
+    uint16_t age = hd_r16(m, INTRO_BALL_AGES + number * 2);
     uint32_t image = (age & 0xFFu) >> 4, place = (age & 0xFFu) >> 2;
     const hd_sprite sprite = {
         .image = 0x060000u | hd_r16(m, 0x060000u | (ball->images + image * 2)), .flags = 0x30, .tiles = 0,
@@ -97,6 +111,16 @@ static bool time_over(hd_machine *m)
 {
     hd_add16(m, M_TIME, -1);
     return !hd_r16(m, M_TIME);
+}
+
+/* $02:8F1C — S-CPU. */
+void intro_balls_wait(hd_machine *m)
+{
+    if (!time_over(m))
+        return;
+    step_next(m);
+    hd_w16(m, M_TIME, 0x0360);
+    sound_effect_queue(m, SOUND_INTRO);
 }
 
 /* Seconde partie, chargée pendant une trame, l'interruption et l'écran éteints : le ciel, puis Goku. */
@@ -207,13 +231,7 @@ int intro_frame(hd_machine *m)
         intro_disc_start(m);
         step_next(m);
         break;
-    case STEP_WAIT:
-        if (time_over(m)) {
-            step_next(m);
-            hd_w16(m, M_TIME, 0x0360);
-            sound_effect_queue(m, SOUND_INTRO);
-        }
-        break;
+    case STEP_WAIT: intro_balls_wait(m); break;
     case STEP_BALLS:
         if (time_over(m)) {
             hd_w16(m, M_TIME, 0x90);

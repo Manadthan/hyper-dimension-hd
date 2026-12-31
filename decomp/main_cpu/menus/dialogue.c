@@ -119,6 +119,38 @@ static bool code_next(hd_machine *m)
     return !code;
 }
 
+/* $02:ED05 — S-CPU. Écrit toute une page à la fois. */
+void dialogue_write_all(hd_machine *m)
+{
+    while (!hd_r8(m, D_STATE))
+        code_next(m);
+}
+
+/* $02:ED39 — S-CPU. Texte qui avance seul : une page pleine reste deux secondes. */
+void dialogue_play(hd_machine *m)
+{
+    enum { WAITED = 0x1AD9, PAGE_TIME = 120 };
+    uint8_t state = hd_r8(m, D_STATE);
+    if (state == DIALOGUE_DONE)
+        return;
+    if (state & DIALOGUE_WAITS) {
+        hd_add8(m, WAITED, 1);
+        if (hd_r8(m, WAITED) < PAGE_TIME)
+            return;
+        hd_w8(m, D_STATE, DIALOGUE_WRITES);
+        hd_w8(m, D_FAST, 0);
+        hd_w16(m, D_COLUMN, NOTHING_YET);
+        dialogue_page_clear(m);
+        hd_w8(m, WAITED, 0);
+        return;
+    }
+    hd_add8(m, D_DELAY, 1);
+    if (hd_r8(m, D_DELAY) < 7)
+        return;
+    while (code_next(m)) {
+    }
+}
+
 /* $02:ECBE — S-CPU. Flèche qui clignote en bas du cadre ; douze trames montrée, douze cachée. */
 void dialogue_arrow_draw(hd_machine *m)
 {

@@ -28,7 +28,8 @@ enum {
 };
 
 /* Portrait et nom d'un concurrent, à gauche ; `at` : place dans la carte. Servent aussi au vainqueur d'un combat. */
-void entrant_frame_draw(hd_machine *m, uint16_t at);
+enum { FRAME_LEFT = 0x20C4, FRAME_RIGHT = 0x20EA };     /* cadres décodés en $7F */
+void entrant_frame_draw(hd_machine *m, uint16_t frame, uint16_t at);
 void entrant_name_draw(hd_machine *m, uint16_t at);
 void entrant_tiles_send(hd_machine *m);
 void entrant_palette_load(hd_machine *m);

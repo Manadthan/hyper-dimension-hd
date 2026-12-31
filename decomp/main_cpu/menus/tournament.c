@@ -30,9 +30,9 @@ static unsigned opponent(const hd_machine *m, unsigned match, unsigned second)
 /* --- Portraits */
 
 /* $02:CE5F — S-CPU. Cadre du grand portrait. */
-void entrant_frame_draw(hd_machine *m, uint16_t at)
+void entrant_frame_draw(hd_machine *m, uint16_t frame, uint16_t at)
 {
-    map_block_place(m, TILES, 0x20C4, (uint16_t)(0x6000 + at), 9, 11, 0x2E);
+    map_block_place(m, TILES, frame, (uint16_t)(0x6000 + at), 9, 11, 0x2E);
 }
 
 /* $02:CECF — S-CPU. */
@@ -139,7 +139,7 @@ void entry_setup(hd_machine *m)
     palettes_setup(m, PALETTES, sizeof PALETTES / sizeof *PALETTES);
     portraits_load(m);
     map_clear(m, 0, 0x0800);
-    entrant_frame_draw(m, 0x0244);
+    entrant_frame_draw(m, FRAME_LEFT, 0x0244);
     entrant_name_draw(m, 0x0504);
     entrant_tiles_send(m);
     entrant_palette_load(m);

@@ -262,6 +262,10 @@ static void bus_write(hd_console *c, int id, uint32_t address, uint8_t value)
         else
             main_write(c, (uint16_t)address, value);
         break;
+    case HD_MEM_ROM:
+        if (id == CPU_MAIN && address == 0x008000)
+            break;                                 /* $02:EFD7 : un tour de trop en vidant la BW-RAM ; sans effet sur la console */
+        /* fall through */
     default: fail(c, id, "écriture hors de toute mémoire"); break;
     }
 }
@@ -344,6 +348,11 @@ uint32_t console_main_loop(int mode)
     case 7: return 0x02C01A;
     case 8: return 0x02C2C2;
     case 9: return 0x02A61C;
+    case 10: return 0x02DA1F;
+    case 11: return 0x02E7FE;
+    case 12: return 0x02F089;
+    case 13: return 0x02F2EC;
+    case 14: return 0x02F908;
     default: return 0;
     }
 }

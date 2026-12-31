@@ -228,6 +228,37 @@ def tournament_computer() -> Script:
     return s
 
 
+def _story_from(end: int, fight: int, ki: int) -> tuple[Script, int]:
+    """Histoire commencée comme après le combat `fight`, fini avec ce ki (mémoire modifiée pendant le titre)."""
+    s = Script(end)
+    t = menu(s, "story")
+    for f in range(t, t + 60):
+        for address, value in ((STORY_FIGHT, fight), (0x3160, ki & 255), (0x3161, ki >> 8)):
+            s.add(f"poke {f} {address:X} {value:X} 7E0032 4")
+    return s, t
+
+
+def ending() -> Script:
+    """Dernier combat gagné : la fin, puis le générique."""
+    return _story_from(7000, 15, 400)[0]
+
+
+def epilogue() -> Script:
+    """La même, la fin et le générique aussitôt abrégés (mémoire modifiée), jusqu'au dernier écran."""
+    s, t = _story_from(6000, 15, 400)
+    s.add(f"poke {t + 900} 7E1A04 5 7E0036 C")
+    s.add(f"poke {t + 1300} 7E1A04 38 7E0036 E")
+    return s
+
+
+def defeat() -> Script:
+    """Combat perdu : « continuer », accepté, puis le même combat."""
+    s, t = _story_from(5000, 3, 0)
+    for f in range(t + 300, s.end, 90):
+        s.pad(1, f, "A", 4)
+    return s
+
+
 STAGE_FRAMES = tuple(780 + 90 * n for n in range(18))     # trame où chaque décor est affiché par stage_viewer
 
 
@@ -272,7 +303,6 @@ def options(end: int = 2600) -> Script:
 SCENARIOS: dict[str, Callable[[], Script]] = {
     "intro": intro, "controlled": controlled, "options": options, "practice": practice,
     "story": story(1, 12000), "tournament": tournament(2, 12000),
-    "tournament_computer": tournament_computer,
     "versus_cpu": versus(1, 7, seed=20, end=7000, cpu=True),
 }
 for _i, _name in enumerate(ROSTER):

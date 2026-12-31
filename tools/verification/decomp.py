@@ -26,7 +26,7 @@ from pathlib import Path
 from rom_analyzer.locate import REPO, find_rom
 from snes.rom import RomError, load_rom
 from tracing.__main__ import HD_TRACE
-from tracing.scenarios import SCENARIOS, flight, versus
+from tracing.scenarios import SCENARIOS, defeat, ending, epilogue, flight, intro, tournament_computer, versus
 from tracing.traces import Snapshot, interruptions, snapshots
 
 FIGHTS = REPO / "reports/decomp"
@@ -36,14 +36,15 @@ TABLE = REPO / "docs/decompilation.md"
 WRAM, IRAM, BWRAM, LOW = 0x20000, 0x800, 0x2000, 0x2000
 JOBS = min(4, os.cpu_count() or 1)
 
-# Combats relevés dans Mesen image par image : (scénario, image de départ).
+# Parties relevées dans Mesen image par image : (scénario, image de départ, dernière image). 0 : depuis la mise sous tension.
 TRACED = {
-    "mesen_0_3": (versus(0, 3, 0, 4200), 2620), "mesen_7_8": (versus(7, 8, 1, 4200), 2700),
-    "mesen_vol_0_5": (flight(0, 5, 0, 4200), 2620), "mesen_vol_4_1": (flight(4, 1, 1, 4200), 2700),
+    "mesen_0_3": (versus(0, 3, 0, 4200), 2620, 4200), "mesen_7_8": (versus(7, 8, 1, 4200), 2700, 4200),
+    "mesen_vol_0_5": (flight(0, 5, 0, 4200), 2620, 4200), "mesen_vol_4_1": (flight(4, 1, 1, 4200), 2700, 4200),
+    "mesen_menus": (SCENARIOS["versus_cpu"], 0, 2400), "mesen_options": (SCENARIOS["options"], 0, 2600),
+    "mesen_essai": (SCENARIOS["practice"], 0, 2400), "mesen_intro": (intro, 0, 6700),
+    "mesen_tournoi": (tournament_computer, 0, 10200), "mesen_histoire": (SCENARIOS["story"], 0, 5000),
+    "mesen_fin": (ending, 1000, 7000), "mesen_dernier": (epilogue, 2120, 5500), "mesen_continuer": (defeat, 1000, 3500),
 }
-# Sessions relevées dans Mesen depuis la mise sous tension : (scénario, dernière image).
-TRACED_MENUS = {"mesen_menus": ("versus_cpu", 2400), "mesen_options": ("options", 2600), "mesen_essai": ("practice", 2400),
-                "mesen_intro": ("intro", 6700), "mesen_tournoi": ("tournament_computer", 10200)}
 # États de départ relevés dans Mesen, d'où hd_check joue avec des manettes tirées au hasard.
 PAIRS = ((0, 1, 0), (2, 3, 1), (4, 5, 2), (6, 7, 0), (8, 9, 1))
 STARTS = {f"sol_{a}_{b}": (versus, a, b, s, (2700,)) for a, b, s in PAIRS}
@@ -56,6 +57,19 @@ PLAYS = {"techniques": ((), None, 2500, "techniques"), "ordinateur": ((0x3100, 0
 PREPARED = {f"suite_{circuit}": (pair, circuit, *rest) for pair, circuit, *rest in (
     ((0, 1), 0, 1, 0, 900, 3), ((2, 5), 6, 1, 0, 2000, 2), ((3, 6), 10, 0, 0, 2000, 3), ((8, 8), 16, 0, 0, 1500, 5),
     ((9, 4), 19, 1, 0, 1500, 6), ((7, 3), 22, 2, 0, 1500, 7), ((5, 0), 24, 1, 0, 1500, 8), ((0, 0), 5, 3, 1, 1500, 9))}
+# Autres modes pris dès leur préparation, sur le même état : (mode, type de partie, ki des joueurs, octets modifiés, trames, graine).
+STORY = lambda fight, left=3: {0x1B28: fight, 0x1B29: 0, 0x1AFD: left, 0x1AFE: 0, 0x1AF9: int(fight > 0), 0x1AFA: 0}
+MODES = {
+    **{f"tournoi_{seed}": (7, 2, 400, {0x1AC9: 60, 0x1ACA: 0, 0x1ACF: 60, 0x1AD0: 0}, 5000, seed) for seed in (1, 2, 3)},
+    **{f"replique_{seed}": (9, 1, ki, {0x1A95: seed & 1, 0x1A97: 0}, 1500, seed) for seed, ki in ((1, (400, 0)), (2, (0, 400)), (3, (0, 0)))},
+    **{f"histoire_{fight}_{'gagne' if ki else 'perdu'}": (10, 0, ki, STORY(fight), 1800, 2 * fight + 1)
+       for fight, ki in ((0, 400), (1, 0), (1, 400), (3, 400), (4, 0), (4, 400), (5, 400), (6, 0), (6, 400), (7, 400), (8, 400), (9, 400),
+                         (10, 0), (11, 400), (12, 400), (13, 400), (14, 400))},
+    "histoire_essais_1": (10, 0, 400, STORY(13, 1), 1200, 1), "histoire_essais_2": (10, 0, 400, STORY(14, 2), 1200, 1),
+    "continuer_3": (11, 0, 0, STORY(3), 1500, 1), "continuer_1": (11, 0, 0, STORY(5, 1), 1500, 2), "continuer_0": (11, 0, 0, STORY(8, 0), 1800, 3),
+    "fin": (12, 0, 400, {0x1B24: 0, 0x1B25: 0}, 6000, 1), "generique": (14, 0, 400, {0x1B24: 3, 0x1B25: 0}, 20500, 1),
+    "generique_court": (14, 0, 400, {0x1B24: 0, 0x1B25: 0}, 17500, 1),
+}
 # Sessions jouées au hasard dans les menus depuis la mise sous tension : autant de graines, et la durée au plus.
 MENUS = {f"menus_{seed}": (6000, seed) for seed in (1, 2, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21)}
 # Routines qui tiennent dans une table de cas : assez de variantes pour les voir tous.
@@ -129,12 +143,8 @@ def _aligned(folder: Path) -> list[tuple[int, Snapshot, Snapshot | None]]:
 
 def _traced(rom: Path, name: str) -> str:
     folder = FIGHTS / name
-    if name in TRACED:
-        build, start = TRACED[name]
-        end, lines = 4200, (f"dump {start}", f"snap {start} 4200 1")
-    else:
-        build, end = SCENARIOS[TRACED_MENUS[name][0]], TRACED_MENUS[name][1]
-        start, lines = 0, (f"snap 1 {end} 1",)
+    build, start, end = TRACED[name]
+    lines = (f"dump {start}", f"snap {start} {end} 1") if start else (f"snap 1 {end} 1",)
     if not (folder / "interruptions.bin").exists():
         (folder / "scenario.txt").unlink(missing_ok=True)
     if _trace(rom, folder, build, end, *lines) or not (folder / "frames.bin").exists():
@@ -182,10 +192,24 @@ def _played(rom: Path, start: str, suffix: str, seed: int) -> str:
 
 
 def _prepared(rom: Path, name: str, pair: tuple[int, int], circuit: int, kind: int, demo: int, count: int, seed: int) -> str:
-    """Le bit 7 de $32 dit à hd_check de commencer par la préparation du combat."""
-    s = _begin("sol_0_1", (), {})
-    s[0x32], s[0x37], s[0xDD], s[0x1A02], s[0x1B15], s[0x1B88] = s[0x32] | 0x80, 0, circuit, kind, demo, 0
+    s = _before(1)
+    s[0xDD], s[0x1A02], s[0x1B15], s[0x1B88] = circuit, kind, demo, 0
     s[WRAM + 0x100], s[WRAM + 0x200] = pair
+    return _play(rom, name, s, count, seed, "techniques")
+
+
+def _before(mode: int, ki: tuple[int, int] | None = None) -> bytearray:
+    """Le bit 7 de $32 dit à hd_check de commencer par la préparation du mode."""
+    s = _begin("sol_0_1", (), dict(zip((0x3100, 0x3200), ki)) if ki else {})
+    s[0x32], s[0x37] = mode | 0x80, 0
+    return s
+
+
+def _mode_played(rom: Path, name: str, mode: int, kind: int, ki: int | tuple[int, int], changed: dict[int, int], count: int, seed: int) -> str:
+    s = _before(mode, ki if isinstance(ki, tuple) else (ki, 400))
+    s[0x1A02], s[0x1B15] = kind, 0
+    for address, value in changed.items():
+        s[address] = value
     return _play(rom, name, s, count, seed, "techniques")
 
 
@@ -201,11 +225,12 @@ def prepare_starts(rom: Path) -> None:
 def prepare(rom: Path) -> list[str]:
     prepare_starts(rom)
     with ThreadPoolExecutor(JOBS) as pool:
-        traced = [pool.submit(_traced, rom, n) for n in [*TRACED, *TRACED_MENUS]]
+        traced = [pool.submit(_traced, rom, n) for n in TRACED]
         names = [f.result() for f in traced]
         jobs = [(s, p) for s in STARTS for p in PLAYS]
         made = [pool.submit(_played, rom, s, p, 7 * i + 1) for i, (s, p) in enumerate(jobs)]
         made += [pool.submit(_prepared, rom, n, *fight) for n, fight in PREPARED.items()]
+        made += [pool.submit(_mode_played, rom, n, *session) for n, session in MODES.items()]
         made += [pool.submit(_play, rom, n, b"", count, seed, "menus") for n, (count, seed) in MENUS.items()]
         return names + [f.result() for f in made]
 
@@ -279,7 +304,7 @@ def check(rom_path: Path, variants: int) -> dict:
     names = prepare(rom_path)
     results = {(r.cpu, r.address): r for r in registry()}
     with ThreadPoolExecutor(JOBS) as pool:
-        replays = {n: pool.submit(replay, rom_path, n) for n in [*TRACED, *TRACED_MENUS]}
+        replays = {n: pool.submit(replay, rom_path, n) for n in TRACED}
         compared = [pool.submit(calls, rom_path, n, variants) for n in names]
         compared += [pool.submit(calls, rom_path, names[-1], n, only) for only, n in DEEP.items()]
         swaps = {n: pool.submit(swap, rom_path, n) for n in names}

@@ -18,7 +18,7 @@ typedef enum {
     MODE_STORY = 10,
     MODE_CONTINUE = 11,
     MODE_ENDING = 12,
-    MODE_13 = 13,              /* jamais observé */
+    MODE_EPILOGUE = 13,        /* dernier écran, après le générique */
     MODE_CREDITS = 14,
     MODE_COUNT
 } hd_mode;

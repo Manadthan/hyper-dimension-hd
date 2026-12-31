@@ -56,7 +56,7 @@ void quote_text_setup(hd_machine *m)
 void quote_portrait_draw(hd_machine *m)
 {
     hd_w8(m, T_CURRENT, 0);
-    entrant_frame_draw(m, 0x00D6);
+    entrant_frame_draw(m, FRAME_LEFT, 0x00D6);
     entrant_name_draw(m, 0x0396);
     entrant_tiles_send(m);
     entrant_palette_load(m);

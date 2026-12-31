@@ -26,6 +26,8 @@ void dialogue_box_draw(hd_machine *m, unsigned box);   /* cadre, de 0 à 15 ; re
 void dialogue_tiles_draw(hd_machine *m, uint16_t tile, uint16_t at);
 void dialogue_page_clear(hd_machine *m);
 void dialogue_step(hd_machine *m);
+void dialogue_write_all(hd_machine *m);
+void dialogue_play(hd_machine *m);
 void dialogue_advance(hd_machine *m);
 void dialogue_page_send(hd_machine *m);
 uint16_t dialogue_code(const hd_machine *m);

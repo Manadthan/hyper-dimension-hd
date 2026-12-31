@@ -769,8 +769,8 @@ static uint16_t player_pad(const hd_machine *m, uint16_t fighter, player *p)
     return p->last = pad;
 }
 
-/* Joueur des menus : un bouton au hasard, le plus souvent bref, parfois tenu pour que son effet se répète. Il ne valide pas
- * l'histoire, dont les modes ne sont pas reconstruits, et n'abrège l'introduction qu'avec une graine impaire. */
+/* Joueur des menus : un bouton au hasard, le plus souvent bref, parfois tenu pour que son effet se répète. Il ne choisit
+ * l'histoire qu'avec une graine paire, et n'abrège l'introduction qu'avec une graine impaire. */
 static uint16_t menu_pad(const hd_machine *m, player *p, bool hurry)
 {
     enum { A = 0x0080, X = 0x0040, B = 0x8000, Y = 0x4000, SELECT = 0x2000, START = 0x1000, HISTORY = 0, TITLE = 4, ENTRY = 7, TABLE = 8 };
@@ -790,7 +790,7 @@ static uint16_t menu_pad(const hd_machine *m, player *p, bool hurry)
         button = A;
     if (mode == 5)
         button = hurry && !(next_random() % 8) ? (next_random() % 2 ? START : A) : 0;
-    if (mode == TITLE && hd_r8(m, 0x1A04) >= 3 && hd_r8(m, 0x1A04) < 6 && hd_r8(m, G_GAME_TYPE) == HISTORY && button == A)
+    if (mode == TITLE && hd_r8(m, 0x1A04) >= 3 && hd_r8(m, 0x1A04) < 6 && hd_r8(m, G_GAME_TYPE) == HISTORY && button == A && hurry)
         button = 0x0400;
     if (mode == 4 && hd_r8(m, 0x1A04) == 5 && !hd_r8(m, 0x1B88) && hurry && next_random() % 4)
         button = hd_r8(m, G_GAME_TYPE) == 4 ? A : 0x0400; /* passer d'abord par les options, jusqu'à interdire les changements de décor */

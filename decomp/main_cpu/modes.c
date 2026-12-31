@@ -19,7 +19,12 @@ static const mode_routines MODES[MODE_COUNT] = {
     [MODE_SELECT] = { select_setup, select_frame },
     [MODE_ENTRY] = { entry_setup, entry_frame },
     [MODE_TABLE] = { table_setup, table_frame },
-    [MODE_QUOTE] = { quote_setup, quote_frame }
+    [MODE_QUOTE] = { quote_setup, quote_frame },
+    [MODE_STORY] = { story_setup, story_frame },
+    [MODE_CONTINUE] = { continue_setup, continue_frame },
+    [MODE_ENDING] = { ending_setup, ending_frame },
+    [MODE_EPILOGUE] = { epilogue_setup, epilogue_frame },
+    [MODE_CREDITS] = { credits_setup, credits_frame }
 };
 
 bool mode_known(int mode) { return mode >= 0 && mode < MODE_COUNT && MODES[mode].frame; }
