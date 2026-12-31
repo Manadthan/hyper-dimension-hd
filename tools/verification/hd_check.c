@@ -3,12 +3,12 @@
  *   hd_check replay ROM ÉTAT TRAMES SORTIE       rejoue l'original et écrit les mémoires après chaque trame
  *   hd_check calls  ROM ÉTAT TRAMES EXÉCUTÉ N [NOMS]   compare chaque appel, puis N variantes au hasard par état retenu
  *   hd_check play   ROM ÉTAT N GRAINE TRAMES GENRE   joue N trames au plus, hasard tiré de GRAINE, et écrit TRAMES ; GENRE :
- *                                                boutons au hasard, ou « techniques » du personnage
+ *                                                boutons au hasard, « techniques » du personnage, ou « menus »
  *   hd_check swap   ROM ÉTAT TRAMES [NOMS]       remplace l'original par le code reconstruit, et compare chaque trame ;
  *                                                NOMS limite le remplacement (a,b) ou en exclut (-a,b), pour isoler un écart
  *   hd_check list                                écrit le registre : processeur, adresse, nom
  *
- * ÉTAT : WRAM, I-RAM et BW-RAM à la fin d'une image en mode combat (début d'un vidage de hd_trace).
+ * ÉTAT : WRAM, I-RAM et BW-RAM à la fin d'une image (début d'un vidage de hd_trace) ; fichier vide : mise sous tension.
  * TRAMES : par trame, trois mots de 16 bits : graine du hasard ($62), manette 1, manette 2.
  * EXÉCUTÉ : fichier écrit, deux tables (S-CPU, SA-1) d'un bit par octet de ROM, pour les instructions exécutées pendant les comparaisons.
  */
@@ -131,6 +131,9 @@ static int compare_memories(const hd_console *o, const hd_console *c, const hd_r
     return n;
 }
 
+/* Changement de mode : la pile est vidée, les routines en cours ne reviendront pas. */
+static bool leaving(const hd_regs *r) { return !r->pb && r->pc == 0x92B7; }
+
 static int compare_registers(const hd_regs *o, const hd_regs *c, const char *outputs, char *text, size_t room)
 {
     int count = 0;
@@ -155,6 +158,8 @@ static int compare_registers(const hd_regs *o, const hd_regs *c, const char *out
     count += y && o->y != c->y;
     count += ((o->p ^ c->p) & flags) != 0;
     count += o->db != c->db || o->d != c->d;
+    if (leaving(o) || leaving(c))
+        count = leaving(o) != leaving(c) || (uint8_t)o->a != (uint8_t)c->a;
     if (count) {
         size_t used = strlen(text);
         snprintf(text + used, room - used, " registres A=%04X/%04X X=%04X/%04X Y=%04X/%04X P=%02X/%02X", o->a, c->a, o->x, c->x, o->y,
@@ -168,7 +173,7 @@ static bool judge(const hd_console *original, hd_console *entry, int number, int
                   size_t room)
 {
     const hd_routine *r = &HD_ROUTINES[number];
-    uint16_t high[2] = { entry->cpu[0].s, entry->cpu[1].s };
+    uint16_t high[2] = { r->exit == EXIT_LOOP ? 0x1FFF : entry->cpu[0].s, entry->cpu[1].s };
     entry->hook = NULL;
     entry->on_read = NULL;
     entry->executed[0] = entry->executed[1] = NULL;
@@ -186,7 +191,10 @@ static bool judge(const hd_console *original, hd_console *entry, int number, int
         lowest[i] = low[i] < entry->lowest[i] ? low[i] : entry->lowest[i];
     text[0] = 0;
     int n = compare_memories(original, entry, r, lowest, high, all, text, room);
-    n += compare_registers(&original->cpu[id], &entry->cpu[id], r->outputs, text, room);
+    if (r->exit == EXIT_LOOP)
+        n += !console_idle(entry);
+    else
+        n += compare_registers(&original->cpu[id], &entry->cpu[id], r->outputs, text, room);
     if (original->written != entry->written) {
         size_t used = strlen(text);
         snprintf(text + used, room - used, " écritures matérielles différentes");
@@ -215,6 +223,10 @@ static void copy_console(hd_console *to, const hd_console *from, bool wide)
 
 static bool finished(const hd_console *c, int id, uint16_t entry_stack, const hd_routine *r, int return_op)
 {
+    if (r->exit == EXIT_LOOP)
+        return console_idle(c);
+    if (!id && !return_op && leaving(&c->cpu[id]))
+        return true;
     if (r->exit > EXIT_PLP)
         return c->cpu[id].pc == r->exit && c->cpu[id].s == entry_stack;
     return return_op && c->cpu[id].s > entry_stack;
@@ -284,6 +296,8 @@ static int read_count;
 static void record_read(hd_console *c, hd_mem_kind kind, uint32_t offset)
 {
     (void)c;
+    if (read_count == MAX_READS)
+        return;
     if (kind != HD_MEM_WRAM && kind != HD_MEM_IRAM && kind != HD_MEM_BWRAM)
         return;
     if (kind == HD_MEM_WRAM && offset > 0x1E00 && offset < 0x2000)
@@ -292,10 +306,8 @@ static void record_read(hd_console *c, hd_mem_kind kind, uint32_t offset)
         if (reads[i].offset == offset && reads[i].kind == kind)
             return;
     }
-    if (read_count < MAX_READS) {
-        reads[read_count].kind = (uint8_t)kind;
-        reads[read_count++].offset = offset;
-    }
+    reads[read_count].kind = (uint8_t)kind;
+    reads[read_count++].offset = offset;
 }
 
 static bool run_original(hd_console *c, int id, const hd_routine *r, uint64_t limit)
@@ -310,7 +322,7 @@ static bool run_original(hd_console *c, int id, const hd_routine *r, uint64_t li
         int op = c->m.rom[at];
         if (!console_step(c, id))
             return false;
-        bool ret = op == 0x60 || op == 0x6B;
+        bool ret = op == 0x60 || op == 0x6B || op == 0x40;
         bool jump = op == 0x4C || op == 0x5C || op == 0x6C || op == 0xDC || op == 0x7C || op == 0x82;
         if ((ret || jump) && finished(c, id, entry, r, ret ? op : 0))
             return true;
@@ -341,6 +353,8 @@ static void change_bytes(hd_console *c)
 /* Une variante doit rester dans les tables du jeu : personnage, décor, puis conditions propres à la routine. */
 static bool possible(const hd_console *c, const hd_routine *r)
 {
+    if (r->menu && hd_r8(&c->m, G_FRAME_MODE) != 1)
+        return routine_menu_possible(&c->m) && (!r->domain || r->domain(&c->m, &c->cpu[r->cpu]));
     for (uint32_t at = PLAYER_1; at <= PLAYER_2; at += 0x100) {
         uint32_t boxes = hd_r16(&c->m, 0x2A9AA5 + hd_r8(&c->m, at) * 3u) + hd_r16(&c->m, at + FT_IMAGE) * 32u;
         if (!(boxes & 0x8000) || (boxes & 0xFFFF) > 0xFFE0)
@@ -401,7 +415,7 @@ static void vary(int number, int count, const hd_console *start)
         state->executed[0] = state->executed[1] = NULL;
         original = *state;
         copy = *state;
-        for (int n = 0; n < count && (spent < VARY_STEPS || n < (count + 3) / 4); n++) {
+        for (int n = 0; n < count && (spent < VARY_STEPS || (n < (count + 3) / 4 && spent < 8 * VARY_STEPS)); n++) {
             bool full = r->wide || n % FULL_COMPARE == 0;
             if (n % 16 == 0) {                     /* octets lus ou écrits depuis l'état d'origine, puis depuis une variante */
                 copy_console(&original, state, full);
@@ -486,8 +500,10 @@ static void swap_hook(hd_console *c, int id, int return_op)
         current = r->name;
         r->run(&c->m, regs);
         results[number].calls++;
+        if (r->exit == EXIT_LOOP)
+            return;
         if (regs->pc != before.pc)
-            return;                                /* la fonction a demandé un autre mode : elle ne revient pas */
+            continue;                              /* la fonction a demandé un autre mode : elle ne revient pas */
         for (int i = 0; i < 6 && r->scratch[i].last; i++) {
             for (uint32_t a = r->scratch[i].first; a <= r->scratch[i].last; a++)
                 *(a >= 0x3000 ? &stale[1][a - 0x3000] : &stale[0][a]) = (uint16_t)(number + 1);
@@ -550,7 +566,7 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
     static uint32_t steps_seen[64], stages_seen[32]; /* trames à chaque étape du combat, et dans chaque décor */
     static uint32_t objects_seen[16][16][64];      /* trames où un objet existe, par personnage du propriétaire, famille et numéro */
     uint64_t total[2] = { 0, 0 };                  /* instructions d'origine interprétées, sans puis avec le code C */
-    if (!console_prepare_fight(c) || !console_prepare_fight(other))
+    if (!console_prepare(c) || !console_prepare(other))
         return 1;
     for (size_t i = 0; i < count; i++) {
         hd_console *both[2] = { c, other };
@@ -562,7 +578,7 @@ static int swap(hd_console *c, const uint8_t *frames, size_t count)
             both[k]->lowest[1] = both[k]->cpu[1].s;
             both[k]->written = 0;
             uint64_t before = both[k]->steps;
-            if (!console_frame(both[k], 0)) {
+            if (!console_nmi(both[k])) {
                 printf("trame %zu : %s, %s en $%06X\n", i, k ? "reconstruit" : "original", both[k]->error, (unsigned)both[k]->error_pc);
                 return 1;
             }
@@ -623,18 +639,23 @@ static void load_state(hd_console *c, const char *path)
 {
     size_t size;
     uint8_t *state = read_file(path, &size);
+    if (!size) {
+        free(state);
+        console_reset(c);
+        return;
+    }
     if (size < HD_WRAM_SIZE + HD_IRAM_SIZE + HD_BWRAM_SIZE)
         exit(2);
     memcpy(c->m.wram, state, HD_WRAM_SIZE);
     memcpy(c->m.iram, state + HD_WRAM_SIZE, HD_IRAM_SIZE);
     memcpy(c->m.bwram, state + HD_WRAM_SIZE + HD_IRAM_SIZE, HD_BWRAM_SIZE);
     free(state);
-    console_enter_fight(c);
+    console_enter_mode(c);
 }
 
 static int run_frames(hd_console *c, const uint8_t *frames, size_t count, FILE *out)
 {
-    if (!console_prepare_fight(c)) {
+    if (!console_prepare(c)) {
         fprintf(stderr, "préparation : %s en $%06X\n", c->error, (unsigned)c->error_pc);
         return 1;
     }
@@ -643,7 +664,7 @@ static int run_frames(hd_console *c, const uint8_t *frames, size_t count, FILE *
         c->pads[0] = le16(frames + 6 * i + 2);
         c->pads[1] = le16(frames + 6 * i + 4);
         depth[0] = depth[1] = 0;
-        if (!console_frame(c, 0)) {
+        if (!console_nmi(c)) {
             fprintf(stderr, "trame %zu : %s en $%06X\n", i, c->error, (unsigned)c->error_pc);
             return 1;
         }
@@ -744,20 +765,50 @@ static uint16_t player_pad(const hd_machine *m, uint16_t fighter, player *p)
     return p->last = pad;
 }
 
+/* Joueur des menus : un bouton au hasard, le plus souvent bref, parfois tenu pour que son effet se répète. Il ne valide ni
+ * l'histoire ni le tournoi, dont les modes ne sont pas reconstruits, et n'abrège l'introduction qu'avec une graine impaire. */
+static uint16_t menu_pad(const hd_machine *m, player *p, bool hurry)
+{
+    enum { A = 0x0080, X = 0x0040, B = 0x8000, START = 0x1000 };
+    static const uint16_t OFTEN[16] = { A, A, A, 0x0800, 0x0800, 0x0400, 0x0400, 0x0400, 0x0200, 0x0200, 0x0200, 0x0100, 0x0100, 0x0100, X, B };
+    int mode = hd_r8(m, 0x36);
+    if (p->rest-- > 0)
+        return p->last;
+    if (p->last) {
+        p->rest = (int)(next_random() % 24);
+        return p->last = 0;
+    }
+    p->rest = next_random() % 8 ? 1 + (int)(next_random() % 4) : 60;
+    uint16_t button = OFTEN[next_random() % 16];
+    if (mode == 5)
+        button = hurry && !(next_random() % 8) ? (next_random() % 2 ? START : A) : 0;
+    if (mode == 4 && hd_r8(m, 0x1A04) >= 3 && hd_r8(m, 0x1A04) < 6 && !(hd_r8(m, G_GAME_TYPE) & 1) && hd_r8(m, G_GAME_TYPE) != 4 && button == A)
+        button = 0x0400;
+    if (mode == 4 && hd_r8(m, 0x1A04) == 5 && !hd_r8(m, 0x1B88) && hurry && next_random() % 4)
+        button = hd_r8(m, G_GAME_TYPE) == 4 ? A : 0x0400; /* passer d'abord par les options, jusqu'à interdire les changements de décor */
+    return p->last = button;
+}
+
 /* `skilled` : manipulations du personnage, au lieu de boutons au hasard. Alors la graine choisit aussi qui joue : 0 à 4, les deux ;
  * 5 à 9, le joueur 1 seul, contre un adversaire qui ne bouge pas ; 10 à 14, le joueur 2 seul. */
-static int play(hd_console *c, int count, uint32_t seed, bool skilled, FILE *out)
+static int play(hd_console *c, int count, uint32_t seed, const char *manner, FILE *out)
 {
+    enum { FIGHT_FRAMES = 120 };                   /* après les menus : assez pour vérifier que le combat a reçu leurs choix */
     static player players[2];
     uint16_t pads[2] = { 0, 0 };
+    bool skilled = !strcmp(manner, "techniques"), menus = !strcmp(manner, "menus");
+    int fighting = 0;
     random_state ^= (uint64_t)seed * 0x9E3779B97F4A7C15u;
-    if (!console_prepare_fight(c))
+    if (!console_prepare(c))
         return 1;
-    for (int i = 0; i < count && hd_r8(&c->m, G_MODE) == hd_r8(&c->m, 0x36); i++) {
+    for (int i = 0; i < count && (!menus || fighting < FIGHT_FRAMES); i++) {
+        fighting += hd_r8(&c->m, 0x36) == 1;
         uint16_t frame[3] = { (uint16_t)next_random() };
         for (int k = 0; k < 2; k++) {
             players[k].favorite = seed % 5 * 4 + (uint32_t)i / 600 + (uint32_t)k * 9;
-            if (!skilled)
+            if (menus && !fighting)
+                pads[k] = menu_pad(&c->m, &players[k], seed & 1);
+            else if (!skilled)
                 pads[k] = random_pad(pads[k]);
             else if (seed / 5 % 3 != 2u - (uint32_t)k)
                 pads[k] = player_pad(&c->m, k ? PLAYER_2 : PLAYER_1, &players[k]);
@@ -768,7 +819,7 @@ static int play(hd_console *c, int count, uint32_t seed, bool skilled, FILE *out
         c->pads[1] = frame[2];
         c->steps = 0;
         c->limit = 50000000;                       /* la préparation du combat et les chargements sont longs */
-        if (!console_frame(c, 0))
+        if (!console_nmi(c))
             break;
         for (int k = 0; k < 3; k++) {
             fputc(frame[k] & 0xFF, out);
@@ -828,7 +879,7 @@ int main(int argc, char **argv)
         FILE *f = fopen(argv[6], "wb");
         if (!f)
             return 2;
-        play(&console, atoi(argv[4]), (uint32_t)atoi(argv[5]), !strcmp(argv[7], "techniques"), f);
+        play(&console, atoi(argv[4]), (uint32_t)atoi(argv[5]), argv[7], f);
         return fclose(f);
     }
     uint8_t *frames = read_file(argv[4], &size);
@@ -844,7 +895,7 @@ int main(int argc, char **argv)
         console.cpu[HD_ROUTINES[i].cpu].pb = (uint8_t)(HD_ROUTINES[i].address >> 16);
         routine_at[HD_ROUTINES[i].cpu][console_rom_offset(&console, HD_ROUTINES[i].cpu)] = (uint16_t)(i + 1);
     }
-    console_enter_fight(&console);
+    load_state(&console, argv[3]);
     signal(SIGALRM, on_alarm);
     alarm(50);
 

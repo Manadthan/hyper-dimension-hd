@@ -12,6 +12,7 @@ void voice_start(hd_machine *m, uint8_t voice);
 void voice_play(hd_machine *m, uint16_t fighter, uint8_t voice);
 void fighter_sound(hd_machine *m, uint16_t fighter, uint8_t sound);
 
+void sound_queues_clear(hd_machine *m);
 void sound_reset(hd_machine *m);
 void sound_effect_send(hd_machine *m, uint8_t sound);
 void sound_command_send(hd_machine *m, uint8_t command);

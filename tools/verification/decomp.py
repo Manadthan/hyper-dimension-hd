@@ -26,8 +26,8 @@ from pathlib import Path
 from rom_analyzer.locate import REPO, find_rom
 from snes.rom import RomError, load_rom
 from tracing.__main__ import HD_TRACE
-from tracing.scenarios import flight, versus
-from tracing.traces import snapshots
+from tracing.scenarios import SCENARIOS, flight, versus
+from tracing.traces import Snapshot, interruptions, snapshots
 
 FIGHTS = REPO / "reports/decomp"
 REPORT = REPO / "reports/decompilation.md"
@@ -41,6 +41,9 @@ TRACED = {
     "mesen_0_3": (versus(0, 3, 0, 4200), 2620), "mesen_7_8": (versus(7, 8, 1, 4200), 2700),
     "mesen_vol_0_5": (flight(0, 5, 0, 4200), 2620), "mesen_vol_4_1": (flight(4, 1, 1, 4200), 2700),
 }
+# Sessions relevées dans Mesen depuis la mise sous tension : (scénario, dernière image).
+TRACED_MENUS = {"mesen_menus": ("versus_cpu", 2400), "mesen_options": ("options", 2600), "mesen_essai": ("practice", 2400),
+                "mesen_intro": ("intro", 6700)}
 # États de départ relevés dans Mesen, d'où hd_check joue avec des manettes tirées au hasard.
 PAIRS = ((0, 1, 0), (2, 3, 1), (4, 5, 2), (6, 7, 0), (8, 9, 1))
 STARTS = {f"sol_{a}_{b}": (versus, a, b, s, (2700,)) for a, b, s in PAIRS}
@@ -53,6 +56,8 @@ PLAYS = {"techniques": ((), None, 2500, "techniques"), "ordinateur": ((0x3100, 0
 PREPARED = {f"suite_{circuit}": (pair, circuit, *rest) for pair, circuit, *rest in (
     ((0, 1), 0, 1, 0, 900, 3), ((2, 5), 6, 1, 0, 2000, 2), ((3, 6), 10, 0, 0, 2000, 3), ((8, 8), 16, 0, 0, 1500, 5),
     ((9, 4), 19, 1, 0, 1500, 6), ((7, 3), 22, 2, 0, 1500, 7), ((5, 0), 24, 1, 0, 1500, 8), ((0, 0), 5, 3, 1, 1500, 9))}
+# Sessions jouées au hasard dans les menus depuis la mise sous tension : autant de graines, et la durée au plus.
+MENUS = {f"menus_{seed}": (6000, seed) for seed in (1, 2, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21)}
 # Routines qui tiennent dans une table de cas : assez de variantes pour les voir tous.
 DEEP = {"stage_next": 8000}
 
@@ -77,15 +82,15 @@ def run(*args: object) -> str:
 
 # --- Combats
 
-def _trace(rom: Path, folder: Path, build, end: int, *lines: str) -> None:
-    """Joue un scénario dans Mesen, sauf s'il l'a déjà été."""
+def _trace(rom: Path, folder: Path, build, end: int, *lines: str) -> bool:
+    """Joue un scénario dans Mesen, sauf s'il l'a déjà été ; rend vrai s'il vient de l'être."""
     script = build()
     script.lines[0] = f"end {end}"
     for line in ("fast", *lines):
         script.add(line)
     note = folder / "scenario.txt"
-    if note.exists() and note.read_text() == script.text() and any(folder.glob("dump_*.bin")):
-        return
+    if note.exists() and note.read_text() == script.text():
+        return False
     folder.mkdir(parents=True, exist_ok=True)
     pending = folder / "en_cours.txt"
     pending.write_text(script.text())
@@ -93,21 +98,43 @@ def _trace(rom: Path, folder: Path, build, end: int, *lines: str) -> None:
     if done.returncode:
         raise CheckError(f"{folder.name} : {done.stderr.strip()}")
     pending.replace(note)
+    return True
 
 
 def _state(path: Path) -> bytearray:
     return bytearray(path.read_bytes()[:WRAM + IRAM + BWRAM])
 
 
+def _settled(s: Snapshot) -> bool:
+    """Hors d'une trame en cours ($3E) et d'un changement de mode ($32 est le mode demandé, $36 celui des interruptions)."""
+    return not s.byte(0x3E) and s.byte(0x32) == s.byte(0x36)
+
+
+def _aligned(folder: Path) -> list[tuple[int, Snapshot, Snapshot]]:
+    """Trames complètes d'un relevé de Mesen : (graine à l'entrée, image qui suit l'interruption, première image où tout est posé)."""
+    shots = {s.frame: s for s in snapshots(folder)}
+    out = []
+    for frame, seed in interruptions(folder):
+        ends = [shots[f] for f in range(frame, min(frame + 200, max(shots) + 1)) if f in shots and _settled(shots[f])][:1]
+        if frame - 1 in shots and _settled(shots[frame - 1]) and ends:
+            out.append((seed, shots[frame], ends[0]))
+    return out
+
+
 def _traced(rom: Path, name: str) -> str:
-    build, start = TRACED[name]
     folder = FIGHTS / name
-    _trace(rom, folder, build, 4200, f"dump {start}", f"snap {start} 4200 1")
-    if not (folder / "frames.bin").exists():
-        (folder / "state.bin").write_bytes(_state(folder / f"dump_{start}.bin"))
-        shots = [s for s in snapshots(folder) if s.byte(0x3E) == 0]    # hors images de retard
+    if name in TRACED:
+        build, start = TRACED[name]
+        end, lines = 4200, (f"dump {start}", f"snap {start} 4200 1")
+    else:
+        build, end = SCENARIOS[TRACED_MENUS[name][0]], TRACED_MENUS[name][1]
+        start, lines = 0, (f"snap 1 {end} 1",)
+    if not (folder / "nmi.bin").exists():
+        (folder / "scenario.txt").unlink(missing_ok=True)
+    if _trace(rom, folder, build, end, *lines) or not (folder / "frames.bin").exists():
+        (folder / "state.bin").write_bytes(_state(folder / f"dump_{start}.bin") if start else b"")
         (folder / "frames.bin").write_bytes(b"".join(
-            struct.pack("<HHH", a.word(0x62), b.word(0x6C), b.word(0x6E)) for a, b in zip(shots, shots[1:])))
+            struct.pack("<HHH", seed, after.word(0x6C), after.word(0x6E)) for seed, after, _ in _aligned(folder)))
     return name
 
 
@@ -168,11 +195,12 @@ def prepare_starts(rom: Path) -> None:
 def prepare(rom: Path) -> list[str]:
     prepare_starts(rom)
     with ThreadPoolExecutor(JOBS) as pool:
-        traced = [pool.submit(_traced, rom, n) for n in TRACED]
+        traced = [pool.submit(_traced, rom, n) for n in [*TRACED, *TRACED_MENUS]]
         names = [f.result() for f in traced]
         jobs = [(s, p) for s in STARTS for p in PLAYS]
         made = [pool.submit(_played, rom, s, p, 7 * i + 1) for i, (s, p) in enumerate(jobs)]
         made += [pool.submit(_prepared, rom, n, *fight) for n, fight in PREPARED.items()]
+        made += [pool.submit(_play, rom, n, b"", count, seed, "menus") for n, (count, seed) in MENUS.items()]
         return names + [f.result() for f in made]
 
 
@@ -184,14 +212,12 @@ def replay(rom: Path, name: str) -> tuple[int, str]:
     out = folder / "replay.bin"
     run("replay", rom, folder / "state.bin", folder / "frames.bin", out)
     ours, size, count = memoryview(out.read_bytes()), LOW + IRAM + BWRAM, 0
-    # Non comparés : la graine $62, imposée ; la pile ; les dernières pages d'I-RAM, pile du SA-1.
-    parts = ((0, 0x62), (0x64, 0x1F00), (LOW, LOW + 0x7C0), (LOW + IRAM, size))
-    shots = (s for s in snapshots(folder) if s.byte(0x3E) == 0)
-    next(shots)
-    for i, s in enumerate(shots):
+    # Non comparés : la graine $62, imposée ; $0525-$0527, versions des puces et numéro de trame lus à la mise sous tension ; la pile ; les dernières pages d'I-RAM, pile du SA-1.
+    parts = ((0, 0x62), (0x64, 0x525), (0x528, 0x1F00), (LOW, LOW + 0x7C0), (LOW + IRAM, size))
+    for i, (_, _, s) in enumerate(_aligned(folder)):
         mine = ours[i * size:(i + 1) * size]
         if len(mine) < size:
-            break
+            return count, f"image {s.frame}, hors de la console"
         theirs = bytes(s.wram[:LOW]) + bytes(s.iram[:IRAM]) + bytes(s.bwram[:BWRAM])
         for a, b in parts:
             if mine[a:b] != theirs[a:b]:
@@ -245,7 +271,7 @@ def check(rom_path: Path, variants: int) -> dict:
     names = prepare(rom_path)
     results = {(r.cpu, r.address): r for r in registry()}
     with ThreadPoolExecutor(JOBS) as pool:
-        replays = {n: pool.submit(replay, rom_path, n) for n in TRACED}
+        replays = {n: pool.submit(replay, rom_path, n) for n in [*TRACED, *TRACED_MENUS]}
         compared = [pool.submit(calls, rom_path, n, variants) for n in names]
         compared += [pool.submit(calls, rom_path, names[-1], n, only) for only, n in DEEP.items()]
         swaps = {n: pool.submit(swap, rom_path, n) for n in names}

@@ -138,6 +138,9 @@ static int fighters_step(hd_machine *m)
     return NO_MODE;
 }
 
+/* $01:850C — S-CPU. Combattants, objets et ombres, dessinés par le SA-1. */
+void fighters_draw(hd_machine *m) { m->hardware->sa1(m, 3); }
+
 /* $0E:821C — S-CPU. Une trame. À la fin du round, une trame sur deux est sautée : c'est le ralenti. */
 int fight_frame(hd_machine *m)
 {
@@ -158,7 +161,7 @@ int fight_frame(hd_machine *m)
         if (mode != NO_MODE)
             return mode;
     }
-    m->hardware->sa1(m, 3);                        /* sprites */
+    fighters_draw(m);
     if (hd_r8(m, G_FIGHT_STEP) & 0x80)
         return NO_MODE;
     if (!(hd_r8(m, G_TRANSFERS) & 3)) {

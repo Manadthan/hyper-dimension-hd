@@ -7,6 +7,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
+set(CMAKE_C_FLAGS_RELWITHDEBINFO "-O3 -g -DNDEBUG")  # le contrôle du code reconstruit dure 20 % de moins qu'en -O2
 
 option(HD_WERROR "Traiter les avertissements comme des erreurs" ON)
 add_library(hd_warnings INTERFACE)
@@ -21,7 +22,8 @@ add_library(hd_decomp STATIC
   decomp/audio/sound.c
   decomp/data/entries.c decomp/data/objects.c
   decomp/graphics/compression.c decomp/graphics/display.c decomp/graphics/graphics.c decomp/graphics/hud.c
-  decomp/graphics/stage.c
+  decomp/graphics/palettes.c decomp/graphics/stage.c decomp/graphics/text_map.c
+  decomp/interrupts/frame.c
   decomp/main_cpu/animation.c decomp/main_cpu/camera.c decomp/main_cpu/commands.c decomp/main_cpu/damage.c
   decomp/main_cpu/fight.c decomp/main_cpu/fight_start.c decomp/main_cpu/fight_steps.c decomp/main_cpu/fighter.c decomp/main_cpu/movement.c decomp/main_cpu/situation.c
   decomp/main_cpu/reactions.c decomp/main_cpu/scenes.c decomp/main_cpu/states.c decomp/main_cpu/techniques.c
@@ -31,14 +33,19 @@ add_library(hd_decomp STATIC
   decomp/main_cpu/characters/mr_buu.c decomp/main_cpu/characters/piccolo.c decomp/main_cpu/characters/shared.c
   decomp/main_cpu/characters/vegeta.c decomp/main_cpu/characters/vegetto.c
   decomp/main_cpu/computer/actions.c decomp/main_cpu/computer/decisions.c
+  decomp/main_cpu/menus/intro.c decomp/main_cpu/menus/menu.c decomp/main_cpu/menus/options.c
+  decomp/main_cpu/menus/select.c decomp/main_cpu/menus/settings.c decomp/main_cpu/menus/title.c
+  decomp/main_cpu/modes.c
   decomp/main_cpu/objects/object_table.c decomp/main_cpu/objects/object_tools.c
   decomp/main_cpu/objects/family_0.c decomp/main_cpu/objects/family_1.c decomp/main_cpu/objects/family_2.c
   decomp/main_cpu/objects/family_3.c decomp/main_cpu/objects/family_4.c decomp/main_cpu/objects/family_5.c
   decomp/main_cpu/objects/family_6.c decomp/main_cpu/objects/family_7.c decomp/main_cpu/objects/family_8.c
   decomp/main_cpu/objects/family_9.c decomp/main_cpu/objects/family_a.c
-  decomp/sa1_cpu/collisions.c decomp/sa1_cpu/object_hits.c decomp/sa1_cpu/sprites.c)
-target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/main_cpu decomp/main_cpu/characters decomp/main_cpu/computer decomp/main_cpu/objects
-                                            decomp/sa1_cpu)
+  decomp/sa1_cpu/beams.c decomp/sa1_cpu/collisions.c decomp/sa1_cpu/matrix.c decomp/sa1_cpu/object_hits.c
+  decomp/sa1_cpu/sprites.c decomp/sa1_cpu/startup.c)
+target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/interrupts
+                                            decomp/main_cpu decomp/main_cpu/characters decomp/main_cpu/computer
+                                            decomp/main_cpu/menus decomp/main_cpu/objects decomp/sa1_cpu)
 target_link_libraries(hd_decomp PUBLIC hd_memory PRIVATE hd_warnings)
 
 # Outil de comparaison avec l'original : il connaît le code reconstruit, jamais l'inverse.

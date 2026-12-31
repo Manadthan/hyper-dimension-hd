@@ -3,10 +3,10 @@
 #define HD_FIGHT_H
 
 #include "machine.h"
-
-enum { NO_MODE = -1 };
+#include "modes.h"
 
 void objects_update(hd_machine *m);
+void fighters_draw(hd_machine *m);
 void fight_quit_check(hd_machine *m);
 void fight_step_dispatch(hd_machine *m);
 int fight_end_check(hd_machine *m);      /* mode à lancer, ou NO_MODE */

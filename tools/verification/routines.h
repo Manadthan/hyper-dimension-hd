@@ -9,7 +9,8 @@ typedef struct {
     uint16_t first, last;
 } hd_range;
 
-enum { EXIT_RTL, EXIT_RTS, EXIT_PLP };   /* EXIT_PLP : PLP puis RTL, P ayant été empilé par l'appelant */
+/* EXIT_PLP : PLP puis RTL, P ayant été empilé par l'appelant. EXIT_LOOP : la routine finit dans l'attente d'un mode (console_idle). */
+enum { EXIT_RTL, EXIT_RTS, EXIT_PLP, EXIT_LOOP };
 
 typedef struct {
     int cpu;                    /* CPU_MAIN ou CPU_SA1 */
@@ -24,6 +25,7 @@ typedef struct {
     hd_range scratch[6];
     uint16_t exit;              /* adresse où la routine saute pour finir, ou bien EXIT_… */
     int wide;                   /* 1 : utilise la WRAM au-delà de $2000 */
+    int menu;                   /* 1 : écran hors combat ; les variantes y respectent les variables des menus, pas les combattants */
     int quiet;                  /* 1 : n'écrit aucun registre matériel ; une variante où l'original en écrit s'est perdue */
     /* Pour les variantes : tire des arguments au hasard (les registres et la page directe viennent d'un appel observé, ou de
      * nulle part si la routine n'a jamais été atteinte), et dit si le jeu peut produire ces entrées. NULL si inutile. */
@@ -34,6 +36,7 @@ typedef struct {
 /* Vrai si la table des coups a une liste pour cet état : les attaques commencent à $90. */
 bool routine_move_exists(const hd_machine *m, int character, int state);
 bool routine_object_exists(const hd_machine *m, uint32_t object);     /* famille et numéro prévus par le jeu */
+bool routine_menu_possible(const hd_machine *m);                      /* variables des menus dans les bornes tenues par le jeu */
 
 extern const hd_routine HD_ROUTINES[];
 extern const int HD_ROUTINE_COUNT;

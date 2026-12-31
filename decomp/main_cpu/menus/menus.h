@@ -1,0 +1,17 @@
+/* Introduction, titre, menu, options et choix des combattants : préparation et trame de chacun de ces modes. */
+#ifndef HD_MENUS_H
+#define HD_MENUS_H
+
+#include "machine.h"
+
+void intro_setup(hd_machine *m);
+void intro_disc_start(hd_machine *m);
+void intro_ball_step(hd_machine *m, unsigned number);
+void intro_wind_step(hd_machine *m);
+int intro_frame(hd_machine *m);          /* mode à lancer, ou NO_MODE ; de même pour les autres */
+void title_setup(hd_machine *m);
+int title_frame(hd_machine *m);
+void select_setup(hd_machine *m);
+int select_frame(hd_machine *m);
+
+#endif

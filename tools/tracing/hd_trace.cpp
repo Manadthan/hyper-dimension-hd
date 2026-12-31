@@ -8,7 +8,8 @@
 //   pad P A B BOUTONS      manette P (1 ou 2), images A à B incluses, p. ex. « Right+A »
 //   shot N                 capture d'écran shot_N.png
 //   dump N                 toutes les mémoires dans dump_N.bin (voir DUMPS)
-//   snap A B PAS           WRAM $0000-$1FFF, I-RAM et BW-RAM dans snap.bin, toutes les PAS images
+//   snap A B PAS           WRAM $0000-$1FFF, I-RAM et BW-RAM dans snap.bin, toutes les PAS images ; et, à chaque
+//                          interruption d'affichage du S-CPU, l'image et la graine aléatoire $62 dans nmi.bin
 //   watch A B              journal des écritures de A à B (adresses canoniques en hexadécimal) dans watch.bin
 //   poke N ADR VAL [C V]   force un octet à l'image N, seulement si l'octet C vaut V : expérience, pas une partie normale
 //   audio                  son du jeu dans audio.wav (32 kHz stéréo, sans traitement)
@@ -257,7 +258,7 @@ class Tracer final : public IHdTrace, public INotificationListener, public IInpu
 	vector<WatchRecord> _watch;
 	vector<DmaRecord> _dma;
 	uint8_t _regs[0x4400] = {}; // dernières valeurs écrites par le S-CPU dans $2100-$43FF
-	std::ofstream _snap;
+	std::ofstream _snap, _nmi;
 	bool _done = false;
 
 	static int Index(CpuType cpu) { return cpu == CpuType::Sa1 ? 1 : 0; }
@@ -388,7 +389,7 @@ public:
 
 	Tracer(Emulator& emu, const Scenario& s, const string& dir) : _emu(emu), _s(s), _dir(dir)
 	{
-		if(!s.snaps.empty()) { _snap.open(dir + "/snap.bin", ios::binary); }
+		if(!s.snaps.empty()) { _snap.open(dir + "/snap.bin", ios::binary); _nmi.open(dir + "/nmi.bin", ios::binary); }
 	}
 
 	void Instruction(CpuType type) override
@@ -412,6 +413,10 @@ public:
 		int id = Index(type);
 		(void)from;
 		_cpu[id].flow = false;
+		if(nmi && !id && _nmi.is_open()) {
+			uint32_t record[2] = { _frame, (uint32_t)(Ram(0x7E0062) | Ram(0x7E0063) << 8) };
+			_nmi.write((const char*)record, sizeof(record));
+		}
 		if(!_s.fast) { _edges.Add((uint64_t)(id + 1) << 60 | (uint64_t)(nmi ? 2 : 1) << 56 | to); }
 	}
 

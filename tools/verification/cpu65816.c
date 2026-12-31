@@ -290,6 +290,7 @@ int hd_cpu_step(hd_regs *r, const hd_cpu_bus *bus)
     /* Indicateurs */
     case 0x18: flag(c, F_C, false); break;
     case 0x38: flag(c, F_C, true); break;
+    case 0xFB: return r->p & F_C ? -1 : op;                /* XCE : seul le mode natif est connu ici */
     case 0x58: flag(c, F_I, false); break;
     case 0x78: flag(c, F_I, true); break;
     case 0xB8: flag(c, F_V, false); break;
@@ -393,7 +394,7 @@ int hd_cpu_step(hd_regs *r, const hd_cpu_bus *bus)
     case 0x54: block_move(c, 1); break;
     case 0x44: block_move(c, -1); break;
     case 0xEA: break;
-    default: return -1; /* BRK, COP, WAI, STP, WDM, XCE, SED : absents du code suivi */
+    default: return -1; /* BRK, COP, WAI, STP, WDM, SED : absents du code suivi */
     }
     return r->p & F_D ? -1 : op;
 }

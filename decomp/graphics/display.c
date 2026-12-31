@@ -42,20 +42,129 @@ void display_registers_send(hd_machine *m)
     send(m, 0x2133, hd_r8(m, P_SETINI));
 }
 
+/* Un registre et sa copie. */
+void display_set(hd_machine *m, uint16_t copy, uint8_t value)
+{
+    static const struct { uint16_t copy, reg; } FIRST[] = { /* les registres se suivent à partir de chacun de ceux-ci */
+        { P_HDMA, 0x420C }, { P_NMITIMEN, 0x4200 }, { P_SETINI, 0x2133 }, { P_CGWSEL, 0x2130 }, { P_TM, 0x212C }, { P_WH0, 0x2126 },
+        { P_WOBJSEL, 0x2125 }, { P_W12SEL, 0x2123 }, { P_BG12NBA, 0x210B }, { P_BG1SC, 0x2107 }, { P_BGMODE, 0x2105 },
+        { P_OBJSEL, 0x2101 }, { P_INIDISP, 0x2100 }
+    };
+    hd_w8(m, copy, value);
+    int i = 0;
+    while (copy < FIRST[i].copy)
+        i++;
+    send(m, (uint16_t)(FIRST[i].reg + copy - FIRST[i].copy), value);
+}
+
+/* $00:96A6 — S-CPU. Interdit l'interruption d'affichage. */
+void nmi_disable(hd_machine *m)
+{
+    uint8_t value = hd_r8(m, P_NMITIMEN) & 0x4F;
+    send(m, 0x4200, value);
+    hd_w8(m, P_NMITIMEN, value);
+}
+
+/* $00:96E8 — S-CPU. Éteint l'écran sans toucher à la luminosité. */
+void display_off(hd_machine *m) { display_set(m, P_INIDISP, hd_r8(m, P_INIDISP) | 0x80); }
+
+/* $00:959C — S-CPU. Écran éteint, registres d'affichage et leurs copies remis à zéro, liste des sprites vide. */
+void display_reset(hd_machine *m)
+{
+    nmi_disable(m);
+    hd_w8(m, P_INIDISP, 0x8F);
+    display_off(m);
+    hd_w8(m, P_SETINI, 0);
+    send(m, 0x2115, 0x80);
+    display_set(m, P_OBJSEL, 0);
+    send(m, 0x2102, 0);
+    send(m, 0x2103, 0);
+    hd_w8(m, P_MOSAIC, 0);
+    for (uint32_t i = 0; i < 3; i++)
+        hd_w8(m, P_W12SEL + i, 0);
+    for (uint16_t reg = 0x2126; reg <= 0x212B; reg++)
+        send(m, reg, 0);
+    send(m, 0x420C, 0);
+    hd_w8(m, P_HDMA, 0);
+    for (uint32_t i = 0; i < 4; i++)
+        hd_w8(m, P_TM + i, 0);
+    hd_w8(m, P_CGWSEL, 0x30);
+    hd_w8(m, P_CGADSUB, 0);
+    for (uint32_t i = 0; i < 3; i++)
+        hd_w8(m, P_COLDATA + i, 0xE6);
+    hd_w8(m, G_TRANSFERS, 0);
+    hd_w8(m, 0x6A, 0);
+    hd_w16(m, I_OAM_NEXT, I_OAM);
+    hd_w16(m, 0x3026, I_OAM_END);
+    sprites_finish(m);
+    display_registers_send(m);
+}
+
+/* $00:96FC — S-CPU. Position des trois plans : chaque registre reçoit l'octet bas puis l'octet haut. L'octet $86 va seul au
+ * registre suivant, celui du quatrième plan, qui n'existe pas dans les modes employés. */
+void scroll_send(hd_machine *m)
+{
+    for (uint16_t i = 0; i < 6; i++) {
+        send(m, (uint16_t)(0x210D + i), hd_r8(m, G_SCROLLS + i * 2u));
+        send(m, (uint16_t)(0x210D + i), hd_r8(m, G_SCROLLS + i * 2u + 1));
+    }
+    send(m, 0x2113, hd_r8(m, G_SCROLLS + 12));
+}
+
+/* $00:96F4 — S-CPU. Plans remis à l'origine. */
+void scroll_reset(hd_machine *m)
+{
+    for (uint32_t i = 0; i < 16; i++)
+        hd_w8(m, G_SCROLLS + i, 0);
+    scroll_send(m);
+}
+
+/* $00:98AE — S-CPU. Couleurs toutes noires. L'original efface un octet de plus que les 512 de la palette. */
+void palettes_clear(hd_machine *m)
+{
+    for (uint32_t i = 0; i <= 0x200; i++)
+        hd_w8(m, G_PALETTES + i, 0);
+}
+
+/* $00:9EE4 — S-CPU. Fin de la liste des sprites : le SA-1 cache ceux de la trame précédente. */
+void sprites_finish(hd_machine *m) { m->hardware->sa1(m, 2); }
+
+static void sprite_send(hd_machine *m, const hd_sprite *sprite, uint8_t command)
+{
+    hd_w16(m, I_ARGUMENT, (uint16_t)sprite->image);
+    hd_w8(m, I_ARGUMENT + 2, (int)(sprite->image >> 16));
+    hd_w8(m, I_ARGUMENT + 3, sprite->flags);
+    hd_w16(m, I_ARGUMENT + 0x0F, sprite->tiles);
+    hd_w16(m, I_ARGUMENT + 0x12, sprite->y);
+    hd_w16(m, I_ARGUMENT + 0x14, sprite->x);
+    m->hardware->sa1(m, command);
+}
+
+/* $00:9E20 — S-CPU. Un sprite composé, assemblé par le SA-1. */
+void sprite_draw(hd_machine *m, const hd_sprite *sprite) { sprite_send(m, sprite, 5); }
+
+/* $02:FEFE — S-CPU. Le même, pour ce qui entre par le haut de l'écran. */
+void sprite_draw_top(hd_machine *m, const hd_sprite *sprite) { sprite_send(m, sprite, 15); }
+
 void display_color_send(hd_machine *m, uint8_t color)
 {
     hd_w8(m, P_COLDATA, color);
     send(m, 0x2132, color);
 }
 
-/* Table à deux niveaux : ses données sont dans la même banque qu'elle. */
-void hdma_set(hd_machine *m, unsigned channel, uint16_t mode_and_register, uint32_t table)
+/* `data_bank` : banque des données, pour une table à deux niveaux. */
+void hdma_set_from(hd_machine *m, unsigned channel, uint16_t mode_and_register, uint32_t table, uint8_t data_bank)
 {
     uint16_t base = (uint16_t)(0x4300 + channel * 16);
     hd_out16(m, base, mode_and_register);
     hd_out16(m, (uint16_t)(base + 2), (uint16_t)table);
     send(m, (uint16_t)(base + 4), (uint8_t)(table >> 16));
-    send(m, (uint16_t)(base + 7), (uint8_t)(table >> 16));
+    send(m, (uint16_t)(base + 7), data_bank);
+}
+
+void hdma_set(hd_machine *m, unsigned channel, uint16_t mode_and_register, uint32_t table)
+{
+    hdma_set_from(m, channel, mode_and_register, table, (uint8_t)(table >> 16));
 }
 
 /* --- Mémoire vidéo */
@@ -116,6 +225,27 @@ void vram_upload_7e8000(hd_machine *m, uint16_t to)
     hd_out16(m, 0x4372, (uint16_t)G_DECODED);
     send(m, 0x4374, 0x7E);
     send(m, 0x420B, 0x80);
+}
+
+/* $00:A39D — S-CPU. Demande l'envoi d'une partie de la carte en $7E:6000, ou la copie dans le tampon. */
+void map_upload(hd_machine *m, uint16_t to, uint16_t size)
+{
+    enum { MAP = 0x7E6000 };
+    if (hd_r8(m, G_UPLOAD_LATER)) {
+        hd_copy(m, 0x7F0000 | (uint16_t)(to * 2), MAP, size);
+        return;
+    }
+    transfer_ask(m, FIRST_MAP, MAP, to, size);
+}
+
+/* Envoi à faire à la prochaine interruption d'affichage : deux places, bits 2 et 4 de G_TRANSFERS. */
+void transfer_ask(hd_machine *m, transfer_slot slot, uint32_t from, uint16_t to, uint16_t size)
+{
+    hd_w16(m, slot, (uint16_t)from);
+    hd_w8(m, slot + 2u, (int)(from >> 16));
+    hd_w16(m, slot + 3u, to);
+    hd_w16(m, slot + 5u, size);
+    hd_set8(m, G_TRANSFERS, slot == FIRST_MAP ? 4 : 0x10);
 }
 
 /* --- Fenêtres : un bord gauche et un bord droit par ligne. $00FF (tout) devient d'abord vide, d'un côté. */

@@ -127,6 +127,7 @@ enum {
 /* Variables de la I-RAM, partagées par les deux processeurs. */
 enum {
     I_ARGUMENT = 0x3000,       /* arguments des commandes, puis page directe du SA-1 */
+    I_OAM = 0x33C0,            /* sprites, copiés à chaque trame : 4 octets chacun, puis la table haute */
     I_OAM_NEXT = 0x3024,       /* prochaine place libre dans la table des sprites */
     I_OAM_END = 0x35C0,
     I_BOXES_1 = 0x3080,        /* rectangles comparés : x1, x2, y1, y2, deux par côté */
@@ -153,9 +154,12 @@ static inline uint32_t beam_of(uint16_t fighter) { return fighter == PLAYER_1 ? 
 
 /* Copies en mémoire de registres d'affichage, envoyées à chaque interruption. */
 enum {
+    P_INIDISP = 0x0506,
     P_OBJSEL = 0x0508,
     P_BGMODE = 0x0509,
+    P_MOSAIC = 0x050A,
     P_BG1SC = 0x050B,
+    P_BG2SC = 0x050C,
     P_BG3SC = 0x050D,
     P_BG12NBA = 0x050F,
     P_BG34NBA = 0x0510,
@@ -173,7 +177,8 @@ enum {
     P_COLDATA = 0x051E,        /* trois octets : bleu, vert, rouge */
     P_SETINI = 0x0521,
     P_NMITIMEN = 0x0522,
-    P_HDMA = 0x0524            /* canaux HDMA en marche */
+    P_HDMA = 0x0524,           /* canaux HDMA en marche */
+    P_HDMA_SENT = 0x0528       /* ceux de la dernière trame complète */
 };
 
 /* Variables communes. */
@@ -191,17 +196,30 @@ enum {
     /* Combattant dont l'historique est lu, fixé par les recherches de manipulation. Les déplacements s'en servent aussi pour
      * le bord de l'image, et la détection du double appui ($0D:FE97) le lit sans le fixer : sa valeur doit donc survivre. */
     G_HISTORY_FIGHTER = 0x1C,
-    G_MODE = 0x32,
+    G_MODE = 0x32,             /* bit 7 : en préparation */
+    G_PREVIOUS_MODE = 0x33,
+    G_FRAME_MODE = 0x36,       /* mode dont la routine de trame est appelée : G_MODE, une fois le mode prêt */
+    G_FRAME_BUSY = 0x3E,       /* non nul : la trame précédente n'est pas finie */
+    G_SOUND_BUSY = 0xDF,
     G_FIGHT_STEP = 0x37,
     G_FRAME = 0x74,
+    G_SCROLLS = 0x7A,          /* six mots : X et Y de chacun des trois plans */
     G_SCROLL_Y = 0x7C,
     G_SCROLL_Y_2 = 0x80,
     G_TRANSFERS = 0x8A,        /* un bit par transfert à faire à la prochaine interruption d'affichage */
     G_DECODED_SIZE = 0xBB,
+    G_DIGITS = 0x10,           /* chiffres d'un nombre, unités d'abord */
+    G_TEXT_COLOR = 0xB3,       /* attributs ajoutés aux caractères */
+    G_TEXT_FLIP = 0xB5,
     G_SHAKE = 0xE3,
     G_PALETTES = 0x0100,
     G_LAUNCHED = 0x0500,       /* $0200 moins ce mot donne la place du combattant projeté hors du décor */
     G_LAUNCH_WAY = 0x0502,     /* bit 6 : vers la gauche ; bit 7 : vers le haut */
+    /* Répétition des boutons tenus : trois compteurs et un délai par joueur. */
+    G_REPEAT_TIMES_1 = 0x0546,
+    G_REPEAT_1 = 0x0549,
+    G_REPEAT_TIMES_2 = 0x054A,
+    G_REPEAT_2 = 0x054D,
     G_STAGE = 0x054E,
     G_NEXT_STAGE = 0x0550,
     G_FLIGHT = 0x0552,         /* non nul : combat en vol */
@@ -214,6 +232,7 @@ enum {
     G_BRIGHTNESS = 0x0580,     /* deux octets nuls quand le fondu au noir est fini */
     G_CIRCUIT = 0xDD,          /* suite de décors du combat, puis numéro du décor */
     G_UPLOAD_LATER = 0x8C,     /* non nul : les tuiles vont dans un tampon en $7F au lieu de la VRAM */
+    G_FADE_STEP = 0x1A01,      /* niveau des fondus de menu, de 0 à 15 */
     G_SPEED_LINES = 0x1600,    /* compteur des bandes de vitesse */
     G_GAME_TYPE = 0x1A02,      /* 0 : histoire ; 3 : entraînement */
     G_DEMO = 0x1B15,

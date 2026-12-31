@@ -60,6 +60,7 @@ static void video_write(hd_console *c, uint16_t reg, uint8_t value)
 static uint8_t bus_read(hd_console *c, int id, uint32_t address);
 
 static void main_write(hd_console *c, uint16_t reg, uint8_t value);
+static void sa1_begin(hd_console *c);
 
 static void run_dma(hd_console *c, uint8_t channels)
 {
@@ -150,6 +151,13 @@ static void main_write(hd_console *c, uint16_t reg, uint8_t value)
         run_dma(c, value);
     } else if (reg >= 0x4300 && reg < 0x4380) {
         c->dma[reg - 0x4300] = value;
+    } else if (reg == 0x2203 || reg == 0x2204) {
+        int shift = 8 * (reg - 0x2203);
+        c->sa1_start = (uint16_t)((c->sa1_start & 0xFF00 >> shift) | value << shift);
+    } else if (reg == 0x2200) {
+        if (!(value & 0x20) && (c->sa1_control & 0x20))
+            sa1_begin(c);
+        c->sa1_control = value;
     }
 }
 
@@ -203,7 +211,7 @@ static void sa1_write(hd_console *c, uint16_t reg, uint8_t value)
     case 0x2252: c->sa1_factor = (uint16_t)((c->sa1_factor & 0x00FF) | value << 8); break;
     case 0x2253: c->sa1_operand = (uint16_t)((c->sa1_operand & 0xFF00) | value); break;
     case 0x2254: c->sa1_operand = (uint16_t)((c->sa1_operand & 0x00FF) | value << 8); sa1_compute(c); break;
-    default: break;                                /* protections et interruptions : fixées au démarrage */
+    default: break;                                /* protections et interruptions : fixées en $00:8040 */
     }
 }
 
@@ -251,7 +259,7 @@ static void bus_write(hd_console *c, int id, uint32_t address, uint8_t value)
     case HD_MEM_MMIO:
         if (id == CPU_SA1)
             sa1_write(c, (uint16_t)address, value);
-        else if ((address & 0xFF00) != 0x2200)
+        else
             main_write(c, (uint16_t)address, value);
         break;
     default: fail(c, id, "écriture hors de toute mémoire"); break;
@@ -313,20 +321,48 @@ void console_reset(hd_console *c)
     c->apu_ready = true;
 }
 
-enum { FIGHT_LOOP = 0x0E8215 };
-
-void console_enter_fight(hd_console *c)
+/* Départ du SA-1. Le mode émulation, où il se trouve d'abord, ne dure que trois instructions : SEI, CLC et XCE. */
+static void sa1_begin(hd_console *c)
 {
-    c->nmi_enabled = !(c->m.wram[0x32] & 0x80);
-    start(c, c->nmi_enabled ? FIGHT_LOOP : 0x0E8004, 0x1FFE);
+    hd_regs sa1 = { .s = 0x07FE, .pc = c->sa1_start, .p = F_M | F_I };
+    c->cpu[CPU_SA1] = sa1;
+    c->lowest[CPU_SA1] = 0x07FE;
+    if (c->hook)
+        c->hook(c, CPU_SA1, 0);
+    console_sa1(c);
 }
 
-bool console_prepare_fight(hd_console *c)
+enum { MAIN_STACK = 0x1FFE, MODE_SETUPS = 0x009315 };
+
+uint32_t console_main_loop(int mode)
+{
+    switch (mode) {
+    case 1: return 0x0E8215;
+    case 4: return 0x02818E;
+    case 5: return 0x028EC0;
+    case 6: return 0x02A0BF;
+    default: return 0;
+    }
+}
+
+bool console_idle(const hd_console *c)
 {
     const hd_regs *r = &c->cpu[CPU_MAIN];
-    if (!c->nmi_enabled && c->hook)
+    return r->s == MAIN_STACK && ((uint32_t)r->pb << 16 | r->pc) == console_main_loop(c->m.wram[0x36]);
+}
+
+void console_enter_mode(hd_console *c)
+{
+    int mode = c->m.wram[0x32] & 0x7F;
+    c->nmi_enabled = !(c->m.wram[0x32] & 0x80);
+    start(c, c->nmi_enabled ? console_main_loop(mode) : hd_r24(&c->m, MODE_SETUPS + (uint32_t)mode * 3), MAIN_STACK);
+}
+
+bool console_prepare(hd_console *c)
+{
+    if (!console_idle(c) && c->hook)
         c->hook(c, CPU_MAIN, 0);
-    while (r->pb != FIGHT_LOOP >> 16 || r->pc != (FIGHT_LOOP & 0xFFFF)) {
+    while (!console_idle(c)) {
         if (!console_step(c, CPU_MAIN))
             return false;
     }
@@ -359,7 +395,7 @@ bool console_step(hd_console *c, int id)
         case 0x20: case 0x22: case 0xFC: case 0x4C: case 0x5C: case 0x6C: case 0x7C: case 0xDC: case 0x82:
             c->hook(c, id, 0);
             break;
-        case 0x60: case 0x6B:
+        case 0x60: case 0x6B: case 0x40:
             c->hook(c, id, op);
             break;
         default: break;
@@ -371,31 +407,25 @@ bool console_step(hd_console *c, int id)
 bool console_sa1(hd_console *c)
 {
     c->sa1_request = false;
-    do {
+    do {                                           /* jusqu'à l'attente de la commande suivante */
         if (!console_step(c, CPU_SA1))
             return false;
-    } while (c->cpu[CPU_SA1].pc != 0x80BF || c->cpu[CPU_SA1].pb || hd_r16(&c->m, 0x30A0) != 0x80BF); /* commande 0 */
+    } while (c->cpu[CPU_SA1].pc != 0x80BF || c->cpu[CPU_SA1].pb || hd_r16(&c->m, 0x30A0) != 0x80BF);
     return true;
 }
 
 bool console_nmi(hd_console *c)
 {
-    hd_regs *r = &c->cpu[CPU_MAIN], before = *r;
+    hd_regs *r = &c->cpu[CPU_MAIN];
     const uint8_t frame[4] = { r->pb, (uint8_t)(r->pc >> 8), (uint8_t)r->pc, r->p };
     for (int i = 0; i < 4; i++)
         bus_write(c, CPU_MAIN, r->s--, frame[i]);
     r->p |= F_I;
     r->pb = 0;
     r->pc = 0xFF01;
-    while (console_step(c, CPU_MAIN) && r->s != before.s) { }
-    return !c->error;
-}
-
-bool console_frame(hd_console *c, uint32_t spins)
-{
-    for (uint32_t i = 0; i < spins || !c->nmi_enabled; i++) {
-        if (!console_step(c, CPU_MAIN))
-            return false;
+    while (console_step(c, CPU_MAIN)) {
+        if (console_idle(c))
+            return true;
     }
-    return console_nmi(c);
+    return false;
 }

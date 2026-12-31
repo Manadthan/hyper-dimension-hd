@@ -44,10 +44,10 @@ static void composite(hd_machine *m, const hd_sprite *s, bool top)
     hd_w16(m, I_OAM_NEXT, slot);
 }
 
-/* $00:84C2 — SA-1. */
+/* $00:84C2 — SA-1 ; $00:80E1 : la même, en commande 5. */
 void sa1_sprite_composite(hd_machine *m, const hd_sprite *sprite) { composite(m, sprite, false); }
 
-/* $00:8F02 — SA-1. La même, pour les images qui entrent par le haut de l'écran. */
+/* $00:8F02 — SA-1 ; $00:8EFB : commande 15. La même, pour les images qui entrent par le haut de l'écran. */
 void sa1_sprite_composite_top(hd_machine *m, const hd_sprite *sprite) { composite(m, sprite, true); }
 
 /* $00:80C4 — SA-1, commande 2. Cache les sprites de la trame précédente au-delà du dernier dessiné. */

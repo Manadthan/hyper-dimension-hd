@@ -31,6 +31,8 @@ struct hd_console {
     uint16_t dividend, quotient, product;
     uint32_t wram_address;
     uint8_t dma[0x80];
+    uint16_t sa1_start;          /* $2203 */
+    uint8_t sa1_control;         /* $2200 */
     uint8_t sa1_math;            /* $2250 */
     uint16_t sa1_factor, sa1_operand;
     uint64_t sa1_result;
@@ -56,15 +58,20 @@ struct hd_console {
 
 void console_init(hd_console *c, const uint8_t *rom, uint32_t rom_size, hd_video *video);
 
-/* Place les deux processeurs à leur point de départ. */
+/* Mise sous tension : $00:91F3. */
 void console_reset(hd_console *c);
 
-/* Place les processeurs dans l'attente du mode combat, pour reprendre depuis des mémoires relevées ailleurs ; ou au début de
+/* Place les processeurs dans l'attente du mode en cours, pour reprendre depuis des mémoires relevées ailleurs ; ou au début de
  * ce mode, si le bit 7 de $32 dit qu'il reste à préparer. */
-void console_enter_fight(hd_console *c);
+void console_enter_mode(hd_console *c);
 
-/* Dans ce second cas, exécute cette préparation, jusqu'à l'attente. À appeler avant la première image. */
-bool console_prepare_fight(hd_console *c);
+/* Exécute le démarrage ou la préparation, jusqu'à l'attente. À appeler avant la première image. */
+bool console_prepare(hd_console *c);
+
+/* Une fois prêt, chaque mode attend les interruptions dans une boucle, pile vide : adresse de cette boucle, 0 pour les modes que
+ * la console ne sait pas jouer ; et vrai si le S-CPU en est là. */
+uint32_t console_main_loop(int mode);
+bool console_idle(const hd_console *c);
 
 /* Place dans la ROM de la prochaine instruction. */
 uint32_t console_rom_offset(const hd_console *c, int id);
@@ -72,13 +79,10 @@ uint32_t console_rom_offset(const hd_console *c, int id);
 /* Exécute une instruction, puis la commande SA-1 qu'elle a éventuellement envoyée. */
 bool console_step(hd_console *c, int id);
 
-/* Interruption d'affichage, jusqu'à son retour. */
+/* Interruption d'affichage, jusqu'à son retour, ou jusqu'à ce qu'un autre mode soit prêt. */
 bool console_nmi(hd_console *c);
 
 /* Commande SA-1 déjà écrite en $3020, jusqu'à ce qu'il attende la suivante. */
 bool console_sa1(hd_console *c);
-
-/* `spins` instructions du programme principal, puis une interruption d'affichage si le jeu l'a autorisée. */
-bool console_frame(hd_console *c, uint32_t spins);
 
 #endif

@@ -107,6 +107,14 @@ void voice_play(hd_machine *m, uint16_t fighter, uint8_t voice)
         fighter_sound(m, fighter, 0x32);
 }
 
+/* $00:DDAA — S-CPU. Rien en cours, rien en attente : quatre musiques et quatre bruitages. */
+void sound_queues_clear(hd_machine *m)
+{
+    hd_w16(m, 0x066F, 0xFFFF);
+    for (uint32_t i = 0; i < 8; i++)
+        hd_w8(m, 0xC7 + i, 0xFF);
+}
+
 /* --- Dialogue */
 
 static void port_write(hd_machine *m, unsigned port, uint8_t value)

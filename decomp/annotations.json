@@ -1124,6 +1124,13 @@
     },
     {
       "cpu": "S-CPU",
+      "address": "02:A7C5",
+      "name": "presentation_step",
+      "domain": "menus",
+      "why": "Anime les deux combattants choisis. Le suivi y entre aussi avec M = 0, après $02:B421 ou $02:B493 quand le décor choisi est déjà le décor montré, et lit alors un BRK. Ce cas n'arrive pas : aucune des huit tables de déplacement ($02:A7F8 à $02:A843) ne mène d'un décor à lui-même."
+    },
+    {
+      "cpu": "S-CPU",
       "address": "00:CB4C",
       "name": "mode_00_test_menu",
       "domain": "modes",

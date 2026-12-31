@@ -22,6 +22,8 @@ from pathlib import Path
 from .decomp import FIGHTS, JOBS, REPO, hd_check
 
 COMBATS = ("sol_0_1_techniques", "suite_6", "vol_8_9_techniques", "sol_4_5_ko", "vol_2_3_ko")
+MENUS = ("menus_1", "menus_5", "mesen_options", "menus_11", "mesen_intro")       # pour le code hors combat
+OUT_OF_FIGHT = re.compile(r"/menus/|palettes\.c|text_map\.c|modes\.c|frame\.c|startup\.c")
 SPOT = re.compile(r"\b(0x[0-9A-F]+|\d+)\b|>=|<(?![=<])|==")
 FUNCTION = re.compile(r"^(?:static )?[a-z_0-9]+ \**([a-z_0-9]+)\([^;{]*\)\n\{\n.*?^\}", re.M | re.S)
 
@@ -86,7 +88,7 @@ def attempt(rom: Path, code: Code, spot: tuple[Path, int, int, int], up: bool) -
                            "-o", copy / "hd_check"], capture_output=True).returncode:
             return "ne compile pas", where
         names = code.concerned(file, line)
-        for combat in COMBATS:
+        for combat in MENUS if OUT_OF_FIGHT.search(str(file)) else COMBATS:
             state, frames = FIGHTS / combat / "state.bin", FIGHTS / combat / "frames.bin"
             run = subprocess.run([copy / "hd_check", "calls", rom, state, frames, copy / "executed",
                                   *([str(max(150, min(1500, 60000 // len(names)))), ",".join(names)] if names else ["30"])], capture_output=True, text=True)

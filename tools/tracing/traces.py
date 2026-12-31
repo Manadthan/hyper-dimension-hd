@@ -108,6 +108,11 @@ def snapshots(folder: Path) -> Iterator[Snapshot]:
             yield Snapshot(struct.unpack_from("<I", raw)[0], raw[4:a], raw[a:b], raw[b:])
 
 
+def interruptions(folder: Path) -> list[tuple[int, int]]:
+    """(image, graine aléatoire à l'entrée) de chaque interruption d'affichage du S-CPU."""
+    return list(struct.iter_unpack("<II", (folder / "nmi.bin").read_bytes()))
+
+
 _DUMP = (("wram", 0x20000), ("iram", 0x800), ("bwram", 0x2000), ("vram", 0x10000), ("cgram", 0x200), ("oam", 0x220),
          ("registers", 0x2300), ("aram", 0x10000), ("dsp", 0x80), ("ppu", 34))
 

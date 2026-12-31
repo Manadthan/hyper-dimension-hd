@@ -3,6 +3,7 @@
 #include "routines.h"
 
 #include "animation.h"
+#include "beams.h"
 #include "camera.h"
 #include "collisions.h"
 #include "characters.h"
@@ -17,23 +18,35 @@
 #include "fight_start.h"
 #include "fight_steps.h"
 #include "fighter.h"
+#include "frame.h"
 #include "game.h"
 #include "graphics.h"
 #include "hud.h"
+#include "matrix.h"
+#include "menu.h"
+#include "menus.h"
+#include "modes.h"
 #include "movement.h"
 #include "object_hits.h"
 #include "object_table.h"
 #include "object_tools.h"
 #include "objects.h"
+#include "options.h"
+#include "palettes.h"
 #include "reactions.h"
 #include "scenes.h"
+#include "select.h"
+#include "settings.h"
 #include "situation.h"
 #include "sound.h"
 #include "sprites.h"
 #include "stage.h"
 #include "stage_change.h"
+#include "startup.h"
 #include "states.h"
 #include "techniques.h"
+#include "text_map.h"
+#include "title.h"
 #include "walk.h"
 
 #define ADAPT(name) static void run_##name(hd_machine *m, hd_regs *r)
@@ -46,6 +59,7 @@ static void carry(hd_regs *r, bool set)
 }
 
 static void width_8(hd_regs *r) { r->p |= F_M; }
+static void width_16(hd_regs *r) { r->p = (uint8_t)(r->p & ~F_M); }
 
 /* --- Ressources */
 
@@ -264,6 +278,14 @@ ADAPT(sa1_sprite_composite_top)
     sa1_sprite_composite_top(m, &sprite);
 }
 PLAIN(sa1_command_02_hide_sprites)
+PLAIN(sa1_command_04_matrix)
+PLAIN(sa1_command_12_matrix_single)
+PLAIN(sa1_command_14_beams)
+PLAIN(sa1_beam_windows)
+ON_X(sa1_beam_flare)
+ON_X(sa1_beam_disc)
+ON_X(sa1_beam_band)
+ON_X(sa1_beam_cone)
 PLAIN(sa1_command_03_draw_fight)
 static void width_after_shadow(hd_regs *r, bool drawn) { r->p = (uint8_t)(drawn ? r->p | F_M : r->p & ~F_M); }
 ADAPT(sa1_fighter_shadow) { width_after_shadow(r, sa1_fighter_shadow(m, r->x)); }
@@ -455,6 +477,160 @@ static void start_mode(hd_regs *r, int mode)
 }
 ADAPT(fight_end_check) { start_mode(r, fight_end_check(m)); }
 ADAPT(fight_frame) { start_mode(r, fight_frame(m)); }
+
+/* --- Interruption d'affichage, modes, démarrage */
+
+/* Le S-CPU attend, pile vide, dans la boucle du mode en cours. */
+static void wait_in_mode(const hd_machine *m, hd_regs *r)
+{
+    uint32_t loop = console_main_loop(hd_r8(m, G_FRAME_MODE));
+    r->pc = (uint16_t)loop;
+    r->pb = (uint8_t)(loop >> 16);
+    r->s = 0x1FFE;
+    width_8(r);
+}
+ADAPT(frame_interrupt)
+{
+    frame_interrupt(m);
+    wait_in_mode(m, r);
+}
+ADAPT(mode_start)
+{
+    mode_start(m, (uint8_t)r->a);
+    wait_in_mode(m, r);
+}
+ADAPT(game_boot)
+{
+    game_boot(m);
+    wait_in_mode(m, r);
+}
+ADAPT(mode_frame) { start_mode(r, mode_frame(m)); }
+PLAIN(pads_read)
+PLAIN(game_variables_init)
+PLAIN(sa1_reset)
+PLAIN(nmi_disable)
+PLAIN(display_off)
+PLAIN(display_reset)
+PLAIN(scroll_send)
+PLAIN(scroll_reset)
+PLAIN(palettes_clear)
+PLAIN(sprites_finish)
+PLAIN(sound_queues_clear)
+PLAIN(fighters_draw)
+static hd_sprite sprite_asked(const hd_machine *m)
+{
+    return (hd_sprite){ .image = hd_r24(m, 0x00), .flags = hd_r8(m, 0x03), .tiles = hd_r16(m, 0x0F), .y = hd_r16(m, 0x12), .x = hd_r16(m, 0x14) };
+}
+ADAPT(sprite_draw)
+{
+    (void)r;
+    hd_sprite sprite = sprite_asked(m);
+    sprite_draw(m, &sprite);
+}
+ADAPT(sprite_draw_top)
+{
+    hd_sprite sprite = sprite_asked(m);
+    sprite_draw_top(m, &sprite);
+    width_8(r);
+}
+
+/* --- Palettes, textes et cartes des menus */
+
+ADAPT(palettes_keep) { palettes_keep(m, r->x, r->y); width_8(r); }
+ADAPT(palettes_scale) { palettes_scale(m, r->x, hd_r16(m, 0x00), (uint8_t)(r->a >> 8)); width_8(r); }
+static void step_if(hd_machine *m, hd_regs *r, bool over)
+{
+    if (over)
+        step_next(m);
+    width_8(r);
+}
+ADAPT(palettes_fade_in) { step_if(m, r, palettes_fade_in(m, r->x, r->y)); }
+ADAPT(palettes_fade_out) { step_if(m, r, palettes_fade_out(m, r->x, r->y)); }
+PLAIN(palette_scripts_step)
+ADAPT(map_upload) { map_upload(m, r->x, r->y); }
+ADAPT(map_clear) { map_clear(m, r->x, r->y); }
+ADAPT(text_draw) { text_draw(m, hd_r24(m, 0x00), r->x); }
+ADAPT(text_draw_line) { text_draw_line(m, hd_r24(m, 0x00), r->x); }
+ADAPT(tile16_write) { tile16_write(m, r->x, r->a); }
+ADAPT(tile16_place) { tile16_place(m, r->x, r->a); }
+ADAPT(line_color) { line_color(m, hd_r8(m, 0x00), hd_r16(m, 0x0A)); width_8(r); }
+ADAPT(line_color_lit) { line_color(m, hd_r8(m, 0x00), TEXT_LIT); width_8(r); }
+ADAPT(decimal_split_byte) { (void)r; decimal_split(m, hd_r8(m, 0x00)); }
+ADAPT(decimal_split) { (void)r; decimal_split(m, hd_r16(m, 0x00)); }
+ADAPT(digits_draw) { digits_draw(m, r->x, hd_r8(m, 0x08)); width_8(r); }
+ADAPT(map_block_copy) { map_block_copy(m, hd_r16(m, 0x10), hd_r16(m, 0x13)); width_16(r); }
+ADAPT(map_block_darken) { map_block_add(m, hd_r16(m, 0x10), -0x0800); width_16(r); }
+ADAPT(map_block_restore) { map_block_add(m, hd_r16(m, 0x10), 0x0800); width_16(r); }
+
+/* --- Menus */
+
+#define MENU(name) ADAPT(name) { name(m); width_8(r); }
+#define FRAME(name) ADAPT(name) { start_mode(r, name(m)); }
+#define FOR_PLAYER(name, player) ADAPT(name##_##player) { name(m, player); width_8(r); }
+#define BOTH(name) FOR_PLAYER(name, 0) FOR_PLAYER(name, 1)
+
+MENU(light_up)
+MENU(light_down)
+PLAIN(mosaic_grow)
+PLAIN(mosaic_shrink)
+PLAIN(title_setup)
+PLAIN(menu_lines_send)
+MENU(menu_text_draw)
+MENU(title_logo_draw)
+MENU(menu_line_show)
+MENU(sides_line_show)
+FRAME(title_frame)
+PLAIN(option_sound)
+PLAIN(option_stage_color)
+PLAIN(option_rush_battle)
+PLAIN(option_knock_away)
+PLAIN(option_effect)
+PLAIN(option_music)
+PLAIN(options_change)
+MENU(options_draw)
+MENU(options_line_show)
+PLAIN(intro_setup)
+MENU(intro_disc_start)
+MENU(intro_wind_step)
+FRAME(intro_frame)
+#define BALL(number) ADAPT(intro_ball_step_##number) { intro_ball_step(m, number); width_8(r); }
+BALL(0) BALL(1) BALL(2) BALL(3) BALL(4) BALL(5) BALL(6)
+static void repeats(hd_machine *m, hd_regs *r, unsigned player)
+{
+    bool now = button_repeats(m, player, r->y);
+    r->y = now ? 0xFFFF : 0;
+    r->p = (uint8_t)((r->p & ~(F_Z | F_N)) | (now ? F_N : F_Z));
+}
+ADAPT(button_repeats_0) { repeats(m, r, 0); }
+ADAPT(button_repeats_1) { repeats(m, r, 1); }
+MENU(settings_send)
+MENU(settings_draw)
+MENU(settings_page_draw)
+MENU(settings_line_show)
+MENU(settings_change)
+MENU(setting_ki)
+MENU(setting_attack)
+MENU(setting_defense)
+MENU(setting_level)
+MENU(setting_music)
+PLAIN(select_setup)
+BOTH(cursor_step)
+BOTH(cursor_draw)
+BOTH(portrait_name_draw)
+BOTH(portrait_tiles_send)
+BOTH(portrait_palette_load)
+BOTH(spotlight_draw)
+PLAIN(cursors_draw)
+PLAIN(portraits_update)
+MENU(portraits_clear)
+MENU(select_time_step)
+MENU(hourglass_step)
+MENU(hourglass_sand_draw)
+MENU(choices_apply)
+PLAIN(stage_choose)
+PLAIN(stage_cursor_show)
+PLAIN(presentation_step)
+FRAME(select_frame)
 
 /* --- Son */
 PLAIN(sound_reset)
@@ -665,6 +841,30 @@ static bool domain_oam(const hd_machine *m, const hd_regs *r)
     int next = hd_r16(m, I_OAM_NEXT), last = hd_r16(m, 0x3026);
     return next >= 0x33C0 && next <= I_OAM_END && !(next & 3) && last >= 0x33C0 && last <= I_OAM_END && !(last & 3);
 }
+/* Un rayon que l'original sait tracer : hauteur sensée, et haut dans l'écran pour les sortes 1, 3 et 6, qui bouclent sinon. */
+static bool domain_beam(const hd_machine *m, const hd_regs *r)
+{
+    int kind = hd_r8(m, r->x), size = hd_rs16(m, r->x + BM_SIZE + 0u), y = hd_rs16(m, r->x + BM_Y + 0u) - hd_rs16(m, I_CAMERA_Y_INT);
+    if (kind == 0 || kind == 4 || kind > 6)
+        return kind == 4;
+    if (hd_r8(m, r->x + 1u))
+        size -= kind == 2 || kind == 5 ? 2 : 1;
+    if (hd_r8(m, r->x + 1u) && (size == 0 || (size < 0 && (kind == 2 || kind == 5))))
+        return true;
+    if (size <= 0 || size > 127 || y < -0x100 || y > 0x200)
+        return false;
+    int half = size * hd_rs16(m, r->x + 0x0Cu) >> 8, height = hd_rs16(m, r->x + BM_Y2 + 0u) - hd_rs16(m, r->x + BM_Y + 0u);
+    if (kind == 6)
+        return y >= 0x1E && height > 0 && height < 0x200;
+    return kind == 2 || kind == 5 || (half >= 0 && half < 0x100 && y - (half ? half : 1) >= 0x1E);
+}
+static bool domain_beams(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    hd_regs beam = { .x = I_BEAM_1 }, other = { .x = I_BEAM_2 };
+    return (!hd_r8(m, I_BEAM_1) || hd_r8(m, I_BEAM_1) > 6 || domain_beam(m, &beam)) &&
+           (!hd_r8(m, I_BEAM_2) || hd_r8(m, I_BEAM_2) > 6 || domain_beam(m, &other));
+}
 static bool domain_object_draw(const hd_machine *m, const hd_regs *r);
 static bool object_image_exists(const hd_machine *m, uint32_t object);
 /* La table des images est celle du personnage ($09:87D2), et l'image y a une adresse en ROM. */
@@ -758,6 +958,8 @@ static bool domain_object_meets(const hd_machine *m, const hd_regs *r)
 static bool domain_object_hit(const hd_machine *m, const hd_regs *r)
 {
     int family = hd_r8(m, r->y + FT_HIT_STATE + 0u) & 15;
+    if (family == 2 && hd_r8(m, r->y + FT_HIT_PHASE + 0u) > 4)
+        return false;                              /* la table $2A:901B n'a que cinq entrées : ces deux objets ne touchent jamais */
     return domain_object_meets(m, r) && family <= 10 && hd_r8(m, r->y + FT_HIT_PHASE + 0u) < OBJECT_KINDS[family];
 }
 /* Y est déjà le propriétaire. */
@@ -1329,6 +1531,40 @@ found:;
     hd_w8(m, beam_of(object_target(r->x)) + BM_SIZE, near_limit(&p, &limits, (int)(next(&p) % 0x40)));
 }
 /* Un objet quelconque vient de toucher ou d'être bloqué ; les places de la victime sont plus ou moins prises. */
+static void any_beams(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    int x = hd_r16(m, I_CAMERA_X_INT), y = hd_r16(m, I_CAMERA_Y_INT);
+    for (uint32_t beam = I_BEAM_1; beam <= I_BEAM_2; beam += I_BEAM_2 - I_BEAM_1) {
+        hd_w16(m, beam, (int)(next(&p) % 7) | (next(&p) % 4 ? 0 : 0x100));
+        hd_w16(m, beam + BM_X, x + (int)(next(&p) % 0x140) - 0x20);
+        hd_w16(m, beam + BM_X2, x + (int)(next(&p) % 0x140) - 0x20);
+        hd_w16(m, beam + BM_Y, y + (int)(next(&p) % 0x100));
+        hd_w16(m, beam + BM_Y2, hd_r16(m, beam + BM_Y) + (int)(next(&p) % 0xC0));
+        hd_w16(m, beam + BM_SIZE, (int)(next(&p) % (next(&p) % 2 ? 0x80 : 0x20)));
+        hd_w16(m, beam + 0x0C, (int)(next(&p) % 0x300));
+    }
+    hd_w8(m, PLAYER_1 + FT_FACING, (int)(next(&p) & 0x40));
+    hd_w8(m, PLAYER_2 + FT_FACING, (int)(next(&p) & 0x40));
+    r->x = next(&p) & 1 ? I_BEAM_1 : I_BEAM_2;
+}
+static void any_beam(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint8_t KINDS[] = { 1, 3, 2, 5, 4, 4, 6, 6 };
+    uint32_t routine = r->pc & 0xFFFF;
+    any_beams(m, r, random);
+    r->p &= (uint8_t)~(F_M | F_X);
+    hd_w8(m, r->x, KINDS[(routine == 0xA3EF ? 0 : routine == 0xA58F ? 2 : routine == 0xA78D ? 4 : 6) + (random >> 9 & 1)]);
+}
+static bool domain_matrix(const hd_machine *m, const hd_regs *r) { return (void)r, hd_r16(m, 0x3000) < 0x700; } /* dans les tables */
+static void any_matrix(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    (void)r;
+    hd_picker p = { .seed = random };
+    hd_w16(m, 0x3000, (int)(next(&p) % 0x380) * 2);
+    hd_w16(m, 0x35ED, (int)(next(&p) % 0x202) - 0x101);
+    hd_w16(m, 0x35F0, (int)(next(&p) % 0x202) - 0x101);
+}
 static void any_object_hit(hd_machine *m, hd_regs *r, uint32_t random)
 {
     static const uint8_t COUNTS[] = { 10, 16, 7, 15, 6, 13, 22, 11, 24, 27, 39 };
@@ -1815,6 +2051,221 @@ static void any_start(hd_machine *m, hd_regs *r, uint32_t random)
 #define CHANGE FIGHT_SCRATCH, .wide = 1, .domain = domain_change, .arguments = any_change
 #define FIGHT_STEP(at, function) MAIN(at, function, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_step, .arguments = any_step),
 #define START FIGHT_SCRATCH, .wide = 1, .domain = domain_start, .arguments = any_start
+#define BEAM_SCRATCH SCRATCH({ 0x3000, 0x301F })
+/* Arguments d'un sprite en page directe du S-CPU : une liste d'entrées en ROM. */
+static bool domain_sprite_asked(const hd_machine *m, const hd_regs *r)
+{
+    int bank = hd_r8(m, 0x02);
+    return (bank == 2 || bank == 6) && hd_r16(m, 0x00) >= 0x8000 && hd_r16(m, 0x00) < 0xF000 && domain_oam(m, r);
+}
+static bool domain_oam_main(const hd_machine *m, const hd_regs *r) { return domain_oam(m, r); }
+
+/* Suites de couleurs : une des quatre tables du jeu, à une de ses images. */
+static bool domain_scripts(const hd_machine *m, const hd_regs *r)
+{
+    static const uint32_t TABLES[] = { 0x02946A, 0x029476, 0x02B9DD, 0x02B9E9 };
+    (void)r;
+    for (uint32_t script = 0x1A10; script < 0x1A1C; script += 6) {
+        uint32_t table = hd_r24(m, script + 3);
+        bool known = !(hd_r8(m, script) & 0x80);
+        for (int i = 0; i < 4; i++)
+            known |= table == TABLES[i] && hd_r8(m, script + 2) < hd_r8(m, table);
+        if (!known)
+            return false;
+    }
+    return true;
+}
+/* Écrans hors combat : des boutons, et la variable que l'écran change, dans ses bornes. */
+static void any_buttons(hd_machine *m, hd_picker *p)
+{
+    static const uint16_t BUTTONS[] = { 0, BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_START, BUTTON_UP, BUTTON_DOWN, BUTTON_LEFT, BUTTON_RIGHT };
+    for (uint32_t player = 0; player < 2; player++) {
+        uint16_t button = BUTTONS[next(p) % 9];
+        hd_w16(m, G_NEW_PADS + player * 2, next(p) % 4 ? button : 0);
+        hd_w16(m, G_HELD_PADS + player * 2, button);
+    }
+    hd_w8(m, G_REPEAT_TIMES_1, (int)(next(p) % 12));
+    hd_w8(m, G_REPEAT_TIMES_2, (int)(next(p) % 12));
+}
+static void in_mode(hd_machine *m, hd_regs *r, int mode, int step)
+{
+    hd_w8(m, G_FRAME_MODE, mode);
+    hd_w16(m, M_STEP, step);
+    r->p = (uint8_t)((r->p | F_M) & ~F_X);
+}
+static void any_setting(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    in_mode(m, r, 6, 16);
+    any_buttons(m, &p);
+    hd_w8(m, S_SETTING, (int)(next(&p) % 5));
+    hd_w8(m, S_SETTING_SHOWN, (int)(next(&p) % 5));
+    for (uint32_t player = 0; player < 2; player++) {
+        hd_w16(m, M_KI_1 + player * 6, (int)(next(&p) % 91) * 10);
+        hd_w16(m, M_ATTACK_1 + player * 6, (int)(next(&p) % 11));
+        hd_w16(m, M_DEFENSE_1 + player * 6, (int)(next(&p) % 6));
+    }
+    hd_w16(m, M_LEVEL, 1 + (int)(next(&p) % 4));
+    hd_w16(m, M_MUSIC, (int)(next(&p) % 11));
+}
+static void any_choice(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    in_mode(m, r, 6, 2);
+    any_buttons(m, &p);
+    uint32_t alone = next(&p) % 4;                 /* deux fois sur quatre, contre l'ordinateur */
+    hd_w16(m, M_ALONE_1, alone == 1);
+    hd_w16(m, M_ALONE_2, alone == 2);
+    for (uint32_t at = 0; at < 8; at += 4) {
+        int place = (int)(next(&p) % 10), rolls = next(&p) % 4 == 0;
+        if (!rolls && next(&p) % 3 == 0)
+            place |= CHOSEN;
+        hd_w16(m, S_CURSOR + at, place);
+        hd_w16(m, S_CURSOR_SHOWN + at, next(&p) % 8 ? place : (int)(next(&p) % 10));
+        hd_w16(m, S_ROULETTE + at, rolls);
+        hd_w16(m, S_ROULETTE_TIME + at, 1 + (int)(next(&p) % (next(&p) & 1 ? 2 : 128)));
+    }
+}
+static void any_stage_choice(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    in_mode(m, r, 6, 13);
+    any_buttons(m, &p);
+    hd_w16(m, O_KNOCK_AWAY, next(&p) & 1);
+    int count = hd_r16(m, O_KNOCK_AWAY) ? 14 : 5;
+    hd_w16(m, S_STAGE, (int)next(&p) % count);
+    hd_w16(m, S_STAGE_SHOWN, (int)next(&p) % count);
+}
+static void any_option(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    in_mode(m, r, 4, 13);
+    any_buttons(m, &p);
+    hd_w8(m, O_LINE, (int)(next(&p) % 6));
+    hd_w8(m, O_LINE_SHOWN, (int)(next(&p) % 6));
+    hd_w16(m, O_SOUND, (int)(next(&p) % 0x78));
+    hd_w16(m, O_MUSIC, 1 + (int)(next(&p) % 20));
+}
+static void any_text(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    static const uint16_t TEXTS[] = { 0x8B7A, 0x8B7E, 0x8B86, 0x8B8A };
+    hd_picker p = { .seed = random };
+    in_mode(m, r, 4, 13);
+    hd_w16(m, 0x00, hd_r16(m, 0x020000u | TEXTS[next(&p) % 4]));
+    hd_w8(m, 0x02, 2);
+    r->x = (uint16_t)(next(&p) % 0x1000 & ~1u);
+}
+
+/* Bornes que le code des menus fait respecter à ses propres variables. */
+bool routine_menu_possible(const hd_machine *m)
+{
+    static const struct { uint16_t at, low, high; } WORDS[] = {
+        { O_STEREO, 0, 1 }, { O_STAGE_COLOR, 0, 3 }, { O_RUSH_BATTLE, 0, 1 }, { O_KNOCK_AWAY, 0, 1 }, { O_SOUND, 0, 0x77 }, { O_MUSIC, 0, 20 }
+    };
+    static const struct { uint16_t at, low, high; } SELECT_WORDS[] = {
+        { M_PLAYERS, 0, 1 }, { M_ALONE_1, 0, 1 }, { M_ALONE_2, 0, 1 }, { S_STAGE, 0, 13 }, { S_STAGE_SHOWN, 0, 13 }, { M_KI_1, 0, 910 },
+        { M_KI_2, 0, 910 }, { M_ATTACK_1, 0, 10 }, { M_ATTACK_2, 0, 10 }, { M_DEFENSE_1, 0, 5 }, { M_DEFENSE_2, 0, 5 },
+        { M_LEVEL, 1, 4 }, { M_MUSIC, 0, 10 }
+    };
+    static const uint8_t STEPS[] = { [4] = 17, [5] = 10, [6] = 19 };
+    int mode = hd_r8(m, G_FRAME_MODE);
+    if (mode < 4 || mode > 6 || hd_r8(m, M_STEP) >= STEPS[mode] || hd_r8(m, M_STEP + 1))
+        return false;
+    if (hd_r8(m, G_GAME_TYPE) > 4 || hd_r8(m, O_LINE) > 6 || hd_r8(m, O_LINE_SHOWN) > 6)
+        return false;
+    for (unsigned i = 0; i < sizeof WORDS / sizeof *WORDS; i++) {
+        if (hd_r16(m, WORDS[i].at) < WORDS[i].low || hd_r16(m, WORDS[i].at) > WORDS[i].high)
+            return false;
+    }
+    if (mode != 6)
+        return hd_r8(m, M_GAME_TYPE_SHOWN) <= 4;
+    for (unsigned i = 0; i < sizeof SELECT_WORDS / sizeof *SELECT_WORDS && hd_r8(m, M_STEP); i++) {
+        if (hd_r16(m, SELECT_WORDS[i].at) < SELECT_WORDS[i].low || hd_r16(m, SELECT_WORDS[i].at) > SELECT_WORDS[i].high)
+            return false;
+    }
+    for (uint32_t at = S_CURSOR; at < S_CURSOR + 8; at += 2) {
+        int place = hd_r16(m, at) & ~CHOSEN;
+        if (place > 9)
+            return false;
+    }
+    for (uint32_t player = 0; player < 2; player++) { /* le hasard ne tourne que jusqu'au choix */
+        if (hd_r16(m, S_CURSOR_AGE + player * 2) > 14 || (hd_r16(m, S_ROULETTE + player * 4) && (hd_r16(m, S_CURSOR + player * 4) & CHOSEN)))
+            return false;
+    }
+    if (hd_r16(m, S_SAND_IMAGE) > 2 || hd_r8(m, S_RADIUS) > 0x21 || hd_r8(m, S_HALF_WIDTH + 1))
+        return false;
+    return hd_r8(m, S_SETTING) <= 4 && hd_r8(m, S_SETTING_SHOWN) <= 4;
+}
+
+/* Un texte de la ROM, avec sa fin, écrit dans une carte. */
+static bool domain_text(const hd_machine *m, const hd_regs *r)
+{
+    uint32_t text = hd_r24(m, 0x00);
+    for (uint32_t i = 0; i < 512; i++) {
+        if (!rom_address(text + i * 2) || r->x > 0x3000)
+            return false;
+        if (hd_r16(m, text + i * 2) > 0xFFF2)
+            return true;
+    }
+    return false;
+}
+static bool domain_presentation(const hd_machine *m, const hd_regs *r)
+{
+    hd_regs first = *r, second = *r;
+    first.x = PLAYER_1;
+    second.x = PLAYER_2;
+    return domain_run_state(m, &first) && domain_run_state(m, &second) && domain_draw(m, r);
+}
+/* À partir de l'étape 7 de la sélection, les deux combattants sont montrés. */
+static bool domain_shown(const hd_machine *m, const hd_regs *r)
+{
+    int step = hd_r8(m, M_STEP);
+    return step < 7 || step == 18 || domain_presentation(m, r);
+}
+/* La carte des décors a deux dessins : cinq lieux, ou les quatorze décors quand il est interdit d'en changer. */
+static bool domain_places(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    return !hd_r16(m, O_KNOCK_AWAY) && hd_r16(m, S_STAGE) < 5 && hd_r16(m, S_STAGE_SHOWN) < 5;
+}
+static bool domain_stages(const hd_machine *m, const hd_regs *r) { (void)r; return hd_r16(m, O_KNOCK_AWAY) == 1; }
+static bool domain_stage_choice(const hd_machine *m, const hd_regs *r) { return domain_places(m, r) || domain_stages(m, r); }
+static bool domain_wind(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    return hd_r8(m, M_STEP) < 7 || (hd_r16(m, 0x1AE5) < 7 && hd_r16(m, 0x1AE9) < 7);
+}
+static bool domain_intro(const hd_machine *m, const hd_regs *r) { return domain_wind(m, r) && domain_scripts(m, r); }
+static bool domain_any_frame(const hd_machine *m, const hd_regs *r)
+{
+    static const uint8_t TRANSFERS[][2] = { { 0x01, 0x8D }, { 0x02, 0x94 }, { 0x04, 0xA1 }, { 0x10, 0xA8 } }; /* bit, description */
+    for (int i = 0; i < 4; i++) {                  /* envois sans la pile */
+        uint32_t at = TRANSFERS[i][1], map = i > 1, from = hd_r16(m, at + (map ? 0 : 2)), size = hd_r16(m, at + 5);
+        if ((hd_r8(m, G_TRANSFERS) & TRANSFERS[i][0]) && (!size || from < 0x2000 || from + size > 0x10000))
+            return false;
+    }
+    int mode = hd_r8(m, G_FRAME_MODE);
+    if (mode == 1)
+        return domain_whole_frame(m, r);
+    return mode == 5 ? domain_intro(m, r) : mode != 6 || domain_shown(m, r);
+}
+/* Un rectangle de carte, hors des variables du jeu. */
+static bool block_fits(const hd_machine *m, uint32_t at)
+{
+    uint32_t columns = hd_r16(m, 0x1ADB), rows = hd_r16(m, 0x1ADD), skip = hd_r16(m, 0x1AE1);
+    return columns < 32 && rows < 32 && skip < 64 && at >= 0x2000 && at + ((columns + 1) * 2 + skip) * (rows + 1) < 0x10000;
+}
+static bool domain_block(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    return block_fits(m, hd_r16(m, 0x10)) && block_fits(m, hd_r16(m, 0x13));
+}
+static bool domain_block_colored(const hd_machine *m, const hd_regs *r) { (void)r; return block_fits(m, hd_r16(m, 0x10)); }
+
+#define MENU_SCRATCH SCRATCH({ 0x00, 0x15 }, { 0x20, 0x29 }, { 0x64, 0x6A }, LZSS_SCRATCH, { 0x3000, 0x301F })
+#define SELECT_SCRATCH SCRATCH({ 0x00, 0x1B }, { 0x20, 0x29 }, { 0x64, 0x6A }, { 0xDA, 0xDC }, { 0xBD, 0xC6 }, { 0x3000, 0x301F })
+#define SA1_COPY(at, function, adapter, ...) { .cpu = CPU_SA1, .address = at, .name = #function, .run = run_##adapter, __VA_ARGS__ }
+
 #define SA1_DONE 0x80BA            /* fin commune des commandes du SA-1 */
 
 const hd_routine HD_ROUTINES[] = {
@@ -2182,6 +2633,14 @@ const hd_routine HD_ROUTINES[] = {
     SA1(0x0084C2, sa1_sprite_composite, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .domain = domain_sprite),
     SA1(0x008F02, sa1_sprite_composite_top, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .domain = domain_sprite, .arguments = any_sprite),
     SA1(0x0080C4, sa1_command_02_hide_sprites, "XY", .exit = SA1_DONE, .domain = domain_oam),
+    SA1(0x0085B1, sa1_command_04_matrix, "XYm", .exit = SA1_DONE, .domain = domain_matrix, .arguments = any_matrix),
+    SA1(0x008758, sa1_command_12_matrix_single, "XYm", .exit = SA1_DONE, .domain = domain_matrix, .arguments = any_matrix),
+    SA1(0x008EF4, sa1_command_14_beams, "XYm", BEAM_SCRATCH, .exit = SA1_DONE, .domain = domain_beams, .arguments = any_beams),
+    SA1(0x2AA36D, sa1_beam_windows, "XY", BEAM_SCRATCH, .domain = domain_beams, .arguments = any_beams),
+    SA1(0x2AA3EF, sa1_beam_flare, "XY", BEAM_SCRATCH, .exit = EXIT_RTS, .domain = domain_beam, .arguments = any_beam),
+    SA1(0x2AA58F, sa1_beam_disc, "XY", BEAM_SCRATCH, .exit = EXIT_RTS, .domain = domain_beam, .arguments = any_beam),
+    SA1(0x2AA78D, sa1_beam_band, "XY", BEAM_SCRATCH, .exit = EXIT_RTS, .domain = domain_beam, .arguments = any_beam),
+    SA1(0x2AA859, sa1_beam_cone, "XY", BEAM_SCRATCH, .exit = EXIT_RTS, .domain = domain_beam, .arguments = any_beam),
     SA1(0x0080E8, sa1_command_03_draw_fight, "XYm", SCRATCH({ 0x3000, 0x301F }), .exit = SA1_DONE, .domain = domain_draw),
     SA1(0x008157, sa1_fighter_draw, "XYm", SCRATCH({ 0x3000, 0x301F }), .domain = domain_draw),
     SA1(0x008212, sa1_fighter_shadow, "XY", SCRATCH({ 0x3000, 0x301F }), .domain = domain_oam),
@@ -2266,5 +2725,116 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x00BC94, background_scroll, "XY", SCRATCH({ 0x10, 0x10 }, { 0x64, 0x65 }), .wide = 1, .arguments = any_word_x),
     MAIN(0x00BC8C, background_scroll_unbounded, "XY", SCRATCH({ 0x10, 0x10 }, { 0x64, 0x65 }), .wide = 1, .arguments = any_word_x),
     MAIN(0x00BEF1, background_loop, "", SCRATCH({ 0x64, 0x65 })),
+
+    MAIN(0x009342, frame_interrupt, "XY", SELECT_SCRATCH, .exit = EXIT_LOOP, .wide = 1, .domain = domain_any_frame, .menu = 1),
+    MAIN(0x0092B7, mode_start, "XY", SELECT_SCRATCH, .exit = EXIT_LOOP, .wide = 1, .menu = 1),
+    MAIN(0x0091F3, game_boot, "XY", MENU_SCRATCH, .exit = EXIT_LOOP, .wide = 1, .menu = 1),
+    MAIN(0x009430, mode_frame, "XY", SELECT_SCRATCH, .wide = 1, .domain = domain_any_frame, .menu = 1),
+    MAIN(0x0096B2, pads_read, "", .menu = 1),
+    MAIN(0x00CAF2, game_variables_init, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    SA1(0x008040, sa1_reset, "XY", SCRATCH({ 0x30A0, 0x30A1 }), .exit = 0x80BF),
+    SA1_COPY(0x0080E1, sa1_command_05_sprite, sa1_sprite_composite, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .exit = SA1_DONE, .domain = domain_sprite),
+    SA1_COPY(0x008EFB, sa1_command_15_sprite_top, sa1_sprite_composite_top, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .exit = SA1_DONE, .domain = domain_sprite, .arguments = any_sprite),
+    MAIN(0x0096A6, nmi_disable, "", .menu = 1),
+    MAIN(0x0096E8, display_off, "", .menu = 1),
+    MAIN(0x00959C, display_reset, "XY", .menu = 1),
+    MAIN(0x0096F4, scroll_reset, "XY", .menu = 1),
+    MAIN(0x0096FC, scroll_send, "XY", .menu = 1),
+    MAIN(0x0098AE, palettes_clear, "XY", .menu = 1),
+    MAIN(0x009EE4, sprites_finish, "XY", .domain = domain_oam_main, .menu = 1),
+    MAIN(0x009E20, sprite_draw, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .domain = domain_sprite_asked, .menu = 1),
+    MAIN(0x02FEFE, sprite_draw_top, "XY", SCRATCH({ 0x3004, 0x3008 }, { 0x3011, 0x301F }), .domain = domain_sprite_asked, .menu = 1),
+    MAIN(0x00DDAA, sound_queues_clear, "", .menu = 1),
+    MAIN(0x01850C, fighters_draw, "XY", SCRATCH({ 0x3000, 0x301F }), .domain = domain_draw, .menu = 1),
+
+    MAIN(0x0288BF, palettes_keep, "XY", SCRATCH({ 0x00, 0x01 }), .menu = 1),
+    MAIN(0x02896F, palettes_scale, "XY", SCRATCH({ 0x10, 0x11 }), .menu = 1),
+    MAIN(0x02890C, palettes_fade_in, "XY", SCRATCH({ 0x00, 0x01 }, { 0x10, 0x11 }), .menu = 1),
+    MAIN(0x028940, palettes_fade_out, "XY", SCRATCH({ 0x00, 0x01 }, { 0x10, 0x11 }), .menu = 1),
+    MAIN(0x0293B4, palette_scripts_step, "XY", SCRATCH({ 0x20, 0x29 }), .domain = domain_scripts, .menu = 1),
+    MAIN(0x00A39D, map_upload, "XY", .wide = 1, .menu = 1),
+    MAIN(0x00B341, map_clear, "XY", SCRATCH({ 0x00, 0x01 }), .wide = 1, .menu = 1),
+    MAIN(0x00B367, text_draw, "XY", SCRATCH({ 0x10, 0x11 }), .wide = 1, .domain = domain_text, .arguments = any_text, .menu = 1),
+    MAIN(0x00B3B1, text_draw_line, "XY", SCRATCH({ 0x10, 0x11 }), .exit = EXIT_PLP, .wide = 1, .domain = domain_text, .arguments = any_text, .menu = 1),
+    MAIN(0x00B3D8, tile16_write, "", .wide = 1, .menu = 1),
+    MAIN(0x02B8C1, tile16_place, "", .wide = 1, .menu = 1),
+    MAIN(0x02886F, line_color, "XY", .wide = 1, .menu = 1),
+    COPY(0x028898, line_color, line_color_lit, "XY", .wide = 1, .menu = 1),
+    COPY(0x009A3C, decimal_split, decimal_split_byte, "", SCRATCH({ 0x00, 0x03 }, { 0x14, 0x15 }), .menu = 1),
+    MAIN(0x009A4F, decimal_split, "", SCRATCH({ 0x00, 0x03 }, { 0x15, 0x15 }), .menu = 1),
+    MAIN(0x02B657, digits_draw, "XY", .wide = 1, .menu = 1),
+    MAIN(0x02B12A, map_block_copy, "XY", SCRATCH({ 0x10, 0x15 }), .wide = 1, .domain = domain_block, .menu = 1),
+    COPY(0x02B38B, map_block_add, map_block_darken, "XY", SCRATCH({ 0x10, 0x12 }), .wide = 1, .domain = domain_block_colored, .menu = 1),
+    COPY(0x02B3B4, map_block_add, map_block_restore, "XY", SCRATCH({ 0x10, 0x12 }), .wide = 1, .domain = domain_block_colored, .menu = 1),
+
+    MAIN(0x0287D4, light_up, "XY", .exit = EXIT_RTS, .menu = 1),
+    MAIN(0x0287F7, light_down, "XY", .exit = EXIT_RTS, .menu = 1),
+    MAIN(0x028A19, mosaic_grow, "XY", .menu = 1),
+    MAIN(0x0289ED, mosaic_shrink, "XY", .menu = 1),
+    MAIN(0x028004, title_setup, "XY", MENU_SCRATCH, .exit = 0x818E, .wide = 1, .menu = 1),
+    MAIN(0x0287BC, menu_lines_send, "XY", .menu = 1),
+    MAIN(0x028A5C, menu_text_draw, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    MAIN(0x028AFB, title_logo_draw, "XY", MENU_SCRATCH, .menu = 1),
+    MAIN(0x028715, menu_line_show, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    MAIN(0x02874A, sides_line_show, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    MAIN(0x028191, title_frame, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    MAIN(0x02851B, option_sound, "XY", .arguments = any_option, .menu = 1),
+    MAIN(0x02853E, option_stage_color, "XY", .arguments = any_option, .menu = 1),
+    MAIN(0x02856D, option_rush_battle, "XY", .arguments = any_option, .menu = 1),
+    MAIN(0x028584, option_knock_away, "XY", .arguments = any_option, .menu = 1),
+    MAIN(0x02859B, option_effect, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_option, .menu = 1),
+    MAIN(0x02862C, option_music, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_option, .menu = 1),
+    MAIN(0x0284E1, options_change, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_option, .menu = 1),
+    MAIN(0x02869D, options_draw, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_option, .menu = 1),
+    MAIN(0x028783, options_line_show, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_option, .menu = 1),
+    MAIN(0x028D98, intro_setup, "XY", MENU_SCRATCH, .exit = 0x8EC0, .wide = 1, .menu = 1),
+    MAIN(0x02921F, intro_disc_start, "XY", .menu = 1),
+    COPY(0x029554, intro_ball_step, intro_ball_step_0, "XY", MENU_SCRATCH, .menu = 1),
+    COPY(0x029590, intro_ball_step, intro_ball_step_1, "XY", MENU_SCRATCH, .menu = 1),
+    COPY(0x0295E0, intro_ball_step, intro_ball_step_2, "XY", MENU_SCRATCH, .menu = 1),
+    COPY(0x029630, intro_ball_step, intro_ball_step_3, "XY", MENU_SCRATCH, .menu = 1),
+    COPY(0x029680, intro_ball_step, intro_ball_step_4, "XY", MENU_SCRATCH, .menu = 1),
+    COPY(0x0296D0, intro_ball_step, intro_ball_step_5, "XY", MENU_SCRATCH, .menu = 1),
+    COPY(0x029720, intro_ball_step, intro_ball_step_6, "XY", MENU_SCRATCH, .menu = 1),
+    MAIN(0x029150, intro_wind_step, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_wind, .menu = 1),
+    MAIN(0x028EC3, intro_frame, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_intro, .menu = 1),
+
+    COPY(0x009734, button_repeats, button_repeats_0, "zn", .arguments = any_setting, .menu = 1),
+    COPY(0x00975C, button_repeats, button_repeats_1, "zn", .arguments = any_setting, .menu = 1),
+    MAIN(0x02B567, settings_send, "XY", .menu = 1),
+    MAIN(0x02B585, settings_draw, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_setting, .menu = 1),
+    MAIN(0x02B517, settings_page_draw, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_setting, .menu = 1),
+    MAIN(0x02B61D, settings_line_show, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_setting, .menu = 1),
+    MAIN(0x02B6B8, settings_change, "XY", .arguments = any_setting, .menu = 1),
+    MAIN(0x02B6F7, setting_ki, "XY", .arguments = any_setting, .menu = 1),
+    MAIN(0x02B76A, setting_attack, "XY", .arguments = any_setting, .menu = 1),
+    MAIN(0x02B7D7, setting_defense, "XY", .arguments = any_setting, .menu = 1),
+    MAIN(0x02B844, setting_level, "XY", .arguments = any_setting, .menu = 1),
+    MAIN(0x02B883, setting_music, "XY", .arguments = any_setting, .menu = 1),
+    MAIN(0x029D56, select_setup, "XY", MENU_SCRATCH, .exit = 0xA0BF, .wide = 1, .menu = 1),
+    COPY(0x02AA21, cursor_step, cursor_step_0, "XY", .arguments = any_choice, .menu = 1),
+    COPY(0x02ABFE, cursor_step, cursor_step_1, "XY", .arguments = any_choice, .menu = 1),
+    COPY(0x02AE3C, cursor_draw, cursor_draw_0, "XY", MENU_SCRATCH, .arguments = any_choice, .menu = 1),
+    COPY(0x02AED3, cursor_draw, cursor_draw_1, "XY", MENU_SCRATCH, .arguments = any_choice, .menu = 1),
+    MAIN(0x02AE20, cursors_draw, "XY", MENU_SCRATCH, .arguments = any_choice, .menu = 1),
+    COPY(0x02B084, portrait_name_draw, portrait_name_draw_0, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_choice, .menu = 1),
+    COPY(0x02B0D7, portrait_name_draw, portrait_name_draw_1, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_choice, .menu = 1),
+    COPY(0x02B164, portrait_tiles_send, portrait_tiles_send_0, "XY", .arguments = any_choice, .menu = 1),
+    COPY(0x02B195, portrait_tiles_send, portrait_tiles_send_1, "XY", .arguments = any_choice, .menu = 1),
+    COPY(0x02B1F5, portrait_palette_load, portrait_palette_load_0, "XY", .wide = 1, .arguments = any_choice, .menu = 1),
+    COPY(0x02B224, portrait_palette_load, portrait_palette_load_1, "XY", .wide = 1, .arguments = any_choice, .menu = 1),
+    MAIN(0x02B1C6, portraits_update, "XY", MENU_SCRATCH, .wide = 1, .arguments = any_choice, .menu = 1),
+    MAIN(0x02B253, portraits_clear, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    MAIN(0x02A9EF, select_time_step, "XY", .menu = 1),
+    MAIN(0x02B002, hourglass_step, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    MAIN(0x02ADE0, hourglass_sand_draw, "XY", MENU_SCRATCH, .menu = 1),
+    MAIN(0x02A8F4, choices_apply, "XY", MENU_SCRATCH, .arguments = any_choice, .menu = 1),
+    COPY(0x02B421, stage_cursor_show, stage_cursor_show, "XYm", MENU_SCRATCH, .wide = 1, .domain = domain_places, .arguments = any_stage_choice, .menu = 1),
+    COPY(0x02B493, stage_cursor_show, stage_cursor_show, "XYm", MENU_SCRATCH, .wide = 1, .domain = domain_stages, .arguments = any_stage_choice, .menu = 1),
+    MAIN(0x02A844, stage_choose, "XYm", MENU_SCRATCH, .wide = 1, .domain = domain_stage_choice, .arguments = any_stage_choice, .menu = 1),
+    COPY(0x02B2CA, spotlight_draw, spotlight_draw_0, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    COPY(0x02B328, spotlight_draw, spotlight_draw_1, "XY", MENU_SCRATCH, .wide = 1, .menu = 1),
+    MAIN(0x02A7C5, presentation_step, "XY", SELECT_SCRATCH, .wide = 1, .domain = domain_presentation, .menu = 1),
+    MAIN(0x02A0C6, select_frame, "XY", SELECT_SCRATCH, .wide = 1, .domain = domain_shown, .menu = 1),
 };
 const int HD_ROUTINE_COUNT = sizeof HD_ROUTINES / sizeof *HD_ROUTINES;
