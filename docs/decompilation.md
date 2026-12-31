@@ -104,14 +104,13 @@ Vérifiées par la comparaison ; les corriger changerait le jeu.
 
 - **Ordinateur : deux décisions jamais prises.** `$2A:AD89` rend toujours « décision prise », donc `$2A:ADD3` et `$2A:AE03`, essayées
   après elle, ne servent jamais. Les deux lignes de table qu'elles liraient non plus.
-- **Ordinateur : étape à l'envers.** `$2A:E34B` devait tenir « bas » 90 trames ; sa comparaison est inversée et l'étape passe aussitôt.
+- **Ordinateur : étape à l'envers.** `$2A:E34B` semble faite pour tenir « bas » 90 trames, mais sa comparaison est inversée : l'étape passe aussitôt.
 - **Ordinateur : liste mal lue.** `$2A:BF97` lit par groupes de trois octets une liste écrite par paires état et durée : la durée
   n'est jamais respectée et les états suivants sont manqués.
-- **Ordinateur : cas prévus, jamais possibles.** Contre une attaque basse, `$2A:E3AC` réserve la garde debout à un genre d'action
+- **Ordinateur : cas prévus, jamais possibles.** `$2A:E3AC` garde accroupi, et debout seulement contre un genre d'action
   qu'aucun état ne porte. `$2A:ACCD` compare à 12 un tirage déjà limité à 8.
 - **Ordinateur : retenue au lieu d'une comparaison.** `$2A:B2AF` masque l'état puis teste la retenue, qui vient d'une routine
   précédente ; elle vaut toujours 0 à cet endroit. Le C suppose cette valeur.
-
 - **Le joueur 2 a un avantage.** Après un coup du joueur 1, le SA-1 ne regarde plus ses projectiles pour cette trame ; après un
   coup du joueur 2, un saut différent fait que les siens sont regardés aussi (`$2A:811E`).
 - **Double appui.** `$0D:FE5D` remonte l'historique sans fixer `$1C`, qui dit à qui il est. Pour le joueur 2, la recherche
