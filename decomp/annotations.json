@@ -69,91 +69,974 @@
       "cpu": "S-CPU",
       "address": "00:FF11",
       "name": "reset_vector",
+      "domain": "démarrage",
       "why": "Cible du vecteur RESET : CLC / XCE puis saut long."
     },
     {
       "cpu": "S-CPU",
       "address": "00:91F3",
       "name": "boot_init",
+      "domain": "démarrage",
       "why": "Première routine après RESET : Super MMC, protections, vecteurs SA-1, démarrage du SA-1."
     },
     {
       "cpu": "S-CPU",
       "address": "00:92B7",
       "name": "mode_start",
+      "domain": "modes",
       "why": "Réinitialise la pile et saute, par la table $00:9315, au code du mode choisi par $32."
     },
     {
       "cpu": "S-CPU",
       "address": "00:9342",
       "name": "nmi_handler",
+      "domain": "trame",
       "why": "Cible du vecteur NMI natif."
     },
     {
       "cpu": "S-CPU",
       "address": "00:9430",
       "name": "nmi_mode_dispatch",
+      "domain": "modes",
       "why": "Appelée par la NMI : saut par la table $00:944E indexée par $36."
     },
     {
       "cpu": "S-CPU",
       "address": "00:94AD",
       "name": "irq_handler",
+      "domain": "trame",
       "why": "Cible du vecteur IRQ natif ; appelle le pointeur $1A55."
     },
     {
       "cpu": "S-CPU",
       "address": "00:953C",
       "name": "switch_inline_table",
+      "domain": "modes",
       "why": "Voir la section « switches »."
     },
     {
       "cpu": "S-CPU",
       "address": "00:8000",
       "name": "sa1_wait_idle",
+      "domain": "dialogue SA-1",
       "why": "Attend que la boîte aux lettres $3020 soit à 0."
     },
     {
       "cpu": "S-CPU",
       "address": "00:800C",
       "name": "sa1_call_and_wait",
+      "domain": "dialogue SA-1",
       "why": "Attend $3020 = 0, y écrit Y (commande), attend de nouveau 0."
     },
     {
       "cpu": "S-CPU",
       "address": "00:802B",
       "name": "sa1_wait_and_send",
+      "domain": "dialogue SA-1",
       "why": "Attend $3020 = 0 puis y écrit Y, sans attendre la fin."
     },
     {
       "cpu": "S-CPU",
       "address": "00:8038",
       "name": "sa1_send_now",
+      "domain": "dialogue SA-1",
       "why": "Écrit Y dans $3020 sans aucune attente."
     },
     {
       "cpu": "SA-1",
       "address": "00:8040",
       "name": "sa1_reset",
+      "domain": "démarrage",
       "why": "Adresse écrite dans CRV ($2203) par le S-CPU."
     },
     {
       "cpu": "SA-1",
       "address": "00:94D0",
       "name": "sa1_irq_handler",
+      "domain": "trame",
       "why": "Adresse écrite dans CIV ($2207) par le S-CPU."
     },
     {
       "cpu": "S-CPU",
       "address": "0F:8004",
       "name": "fighter_run_state",
+      "domain": "combat",
       "why": "Saut vers l'entrée [personnage][état] de la table $0F:8075 ; X pointe la structure ($3100 ou $3200)."
     },
     {
       "cpu": "S-CPU",
       "address": "0F:9E75",
       "name": "fighter_state_nop",
+      "domain": "combat",
       "why": "PLP / RTL : routine vide, 767 des 2560 entrées de $0F:8075."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:FF01",
+      "name": "nmi_vector",
+      "domain": "trame",
+      "why": "Cible du vecteur NMI natif ; seule interruption observée à l'exécution."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:A21C",
+      "name": "vram_queue_flush",
+      "domain": "affichage",
+      "why": "Exécute les transferts DMA demandés par les bits de $8A : CGRAM depuis $0100, puis VRAM depuis les blocs source/taille/destination $8D-$BB."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:A35A",
+      "name": "vram_upload_7e8000",
+      "domain": "affichage",
+      "why": "DMA de $7E:8000 (taille $BB) vers l'adresse VRAM X, ou copie en $7F si $8C est non nul."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:967C",
+      "name": "nmi_enable",
+      "domain": "trame",
+      "why": "Met le bit 7 de $4200 et vide $3E."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:969B",
+      "name": "wait_vblank",
+      "domain": "trame",
+      "why": "Attend la fin puis le début du VBlank par $4212."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:96B2",
+      "name": "joypad_read",
+      "domain": "manettes",
+      "why": "Attend la lecture automatique, puis $6C/$6E = manettes 1 et 2, $70/$72 = nouveaux appuis."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:96FC",
+      "name": "scroll_write",
+      "domain": "affichage",
+      "why": "Recopie $7A-$86 dans les registres de défilement BG1 à BG3."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:9720",
+      "name": "random_step",
+      "domain": "trame",
+      "why": "$62 = 5 x $62 + 17 (16 bits). Appelée en boucle pendant l'attente de la NMI."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:995B",
+      "name": "multiply_8x16",
+      "domain": "trame",
+      "why": "Multiplie $00 (16 bits) par $02 (8 bits) avec $4202/$4203 ; résultat en $04."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:9E20",
+      "name": "sprite_draw",
+      "domain": "affichage",
+      "why": "Copie $00-$03, $0F, $12, $14 en I-RAM et envoie la commande 5 du SA-1."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:9EE4",
+      "name": "sprites_finish",
+      "domain": "affichage",
+      "why": "Envoie la commande 2 du SA-1 (sprites inutilisés hors de l'écran)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:BF6D",
+      "name": "camera_publish",
+      "domain": "affichage",
+      "why": "Recopie la caméra $0570-$0575 en I-RAM ($30AA-$30AF), puis aiguille le défilement des plans par décor ($054E)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:C15F",
+      "name": "stage_animate",
+      "domain": "affichage",
+      "why": "Aiguillage par décor ($054E), sauf si $30B0 bit 7 ; animation de palettes ou de tuiles du décor."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:B683",
+      "name": "stage_load",
+      "domain": "ressources",
+      "why": "Charge les graphismes, la carte et la palette du décor $054E (LZSS puis VRAM)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:B265",
+      "name": "resource_entry",
+      "domain": "ressources",
+      "why": "Copie en $00 l'entrée X (11 octets) de la table $08:8000."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:B2D6",
+      "name": "palette_entry",
+      "domain": "ressources",
+      "why": "Copie en $00 l'entrée X (5 octets) de la table $09:8000 : adresse 24 bits, taille (0 = compressé)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:B2AB",
+      "name": "resource_load",
+      "domain": "ressources",
+      "why": "Entrée de $08:8000 copiée ou décompressée (taille nulle) en $7E:8000."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:B2FC",
+      "name": "palette_load",
+      "domain": "ressources",
+      "why": "Entrée de $09:8000 copiée ou décompressée dans le tampon de palette $0100 + Y."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:D7C8",
+      "name": "lzss_decode",
+      "domain": "ressources",
+      "why": "Décompresse A (adresse) / X (banque) en $7E:8000. Format vérifié : 5 ressources retrouvées intactes en mémoire."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:C430",
+      "name": "hud_load",
+      "domain": "interface",
+      "why": "Charge les graphismes de la barre de combat (dont $00:A441, LZSS) et la dessine."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:C57D",
+      "name": "hud_ki_update",
+      "domain": "interface",
+      "why": "Fait avancer de 1 la valeur affichée ($64) vers le ki réel ($60), puis redessine nombre et barre."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:C5FC",
+      "name": "hud_ki_number",
+      "domain": "interface",
+      "why": "Écrit les trois chiffres du ki dans la carte de tuiles."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:C62D",
+      "name": "hud_ki_bar",
+      "domain": "interface",
+      "why": "Convertit le ki (X) en segments de barre dans la carte $7F."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:C71C",
+      "name": "hud_recharge_update",
+      "domain": "interface",
+      "why": "Dessine la jauge ronde de recharge ($66) des deux combattants."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:D85D",
+      "name": "sound_reset",
+      "domain": "son",
+      "why": "Écrit $8080 dans $2140/$2141 et attend l'écho : remet le SPC700 en attente."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:D914",
+      "name": "sound_upload",
+      "domain": "son",
+      "why": "Protocole de chargement de l'IPL du SPC700 ($BBAA, $CC) : envoie les blocs pointés par $00."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:D8DF",
+      "name": "sound_command_wait",
+      "domain": "son",
+      "why": "Envoie une commande par $2140/$2142/$2143 et attend l'accusé $D6."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:D879",
+      "name": "sound_effect_send",
+      "domain": "son",
+      "why": "Envoie un effet par $2141-$2143 avec priorité ($D3 contre $D5)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DA1D",
+      "name": "sound_stream_step",
+      "domain": "son",
+      "why": "Envoie au plus 80 octets d'échantillon par trame au SPC700 pendant le jeu."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DDC3",
+      "name": "sound_queue_flush",
+      "domain": "son",
+      "why": "Vide les files de musique ($C7) et d'effets ($CB), une entrée par trame."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DE31",
+      "name": "sound_effect_queue",
+      "domain": "son",
+      "why": "Ajoute l'effet A à la file $CB-$CE."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DE6F",
+      "name": "music_queue",
+      "domain": "son",
+      "why": "Ajoute la commande A à la file $C7-$CA."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DE13",
+      "name": "sound_bank_load",
+      "domain": "son",
+      "why": "Charge au SPC700 le bloc A de la table $00:DC30."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:98EB",
+      "name": "fighter_sounds_load",
+      "domain": "son",
+      "why": "Charge les sons du personnage X par la table $00:DD48 (9 octets par personnage)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0E:8004",
+      "name": "fight_start",
+      "domain": "combat",
+      "why": "Code principal du mode 1 : initialise les combattants, charge décor, palettes et sons, puis attend."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0E:821C",
+      "name": "fight_frame",
+      "domain": "combat",
+      "why": "Trame du mode 1, appelée par la NMI : pause, entrées, états, déplacements, collisions, affichage."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0E:836B",
+      "name": "fight_step_dispatch",
+      "domain": "combat",
+      "why": "Aiguille par l'étape $37 : décor, présentation, combat (4), K.O., transitions."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:8004",
+      "name": "fighter_init",
+      "domain": "combat",
+      "why": "Initialise une structure de combattant : numéro A, champs nuls, états $F8/$90, position de départ."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:8112",
+      "name": "fighter_stats_init",
+      "domain": "combat",
+      "why": "Copie attaque ($6A), défense ($6B) et ki ($60/$62/$64) : réglages du versus, ou table $01:81C2 en histoire."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:8316",
+      "name": "fighter_palette_load",
+      "domain": "combat",
+      "why": "Charge la palette Y du combattant X dans ses lignes de palette ($0180 ou $01A0)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:8369",
+      "name": "fighter_graphics_update",
+      "domain": "combat",
+      "why": "Si l'image ($0A) a changé, charge ses graphismes."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:8382",
+      "name": "fighter_graphics_load",
+      "domain": "combat",
+      "why": "Image -> ressource ($90) -> commande 13 du SA-1 -> DMA vers la VRAM $6000 ou $7000. Vérifié sur 1 952 lectures en mémoire."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:850C",
+      "name": "fighters_draw",
+      "domain": "combat",
+      "why": "Envoie la commande 3 du SA-1 (sprites des objets et des combattants)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:8518",
+      "name": "fighter_set_state",
+      "domain": "combat",
+      "why": "Écrit l'état $40 et remet à zéro minuterie, drapeaux et image courante."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:8597",
+      "name": "fighter_animate",
+      "domain": "combat",
+      "why": "Applique les demandes de demi-tour et de remise à zéro, puis exécute le script d'animation."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:85FD",
+      "name": "animation_step",
+      "domain": "combat",
+      "why": "Interprète le script d'animation de l'état : table $01:88DE par jeu ($41), puis par état ($40)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:C3BD",
+      "name": "fighter_hover",
+      "domain": "combat",
+      "why": "Oscillation verticale ($10) des personnages qui flottent, par la table $0D:C3D3."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:C455",
+      "name": "fighter_turn_check",
+      "domain": "combat",
+      "why": "Compare les positions X et passe à l'état de demi-tour ($41, $83 en vol) si l'adversaire est derrière."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:C542",
+      "name": "fighters_move",
+      "domain": "combat",
+      "why": "Déplace les combattants puis la caméra ; variante verticale si $0552 est non nul ; secousse d'écran $E3."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:C61B",
+      "name": "fighters_move_x",
+      "domain": "combat",
+      "why": "X += vitesse, limites du décor, caméra horizontale, X écran = X monde - caméra."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:C8F0",
+      "name": "fighters_speed_x",
+      "domain": "combat",
+      "why": "Vitesse X retenue : recul ($88/$8C) ou $7C ; moyenne des deux si les corps se touchent."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:CA55",
+      "name": "fighters_move_y",
+      "domain": "combat",
+      "why": "Y += vitesse pour chaque combattant, puis caméra verticale."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:CAD4",
+      "name": "fighter_move_y",
+      "domain": "combat",
+      "why": "Y += $7E, puis $7E += gravité $86, sauf au sol ou si $28 bit 3."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:CB47",
+      "name": "fighter_landed",
+      "domain": "combat",
+      "why": "Retenue mise si la vitesse Y est positive et Y >= 200 (sol)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:CEC5",
+      "name": "fight_end_check",
+      "domain": "combat",
+      "why": "Après le fondu de fin, choisit le mode suivant selon $1A02 et $1B15."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:CF33",
+      "name": "fighter_guard_result",
+      "domain": "combat",
+      "why": "Traite un coup bloqué ($26 bit 0) : recul de garde, 1/8 ou 1/16 du dégât selon les bits 5 et 6 de la donnée du coup, sinon rien."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:D05E",
+      "name": "fighter_hit_result",
+      "domain": "combat",
+      "why": "Traite un coup reçu ($25 bit 3) : pause de 8 trames, perte de ki, jauge d'étourdissement, état de réaction."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:D12E",
+      "name": "damage_apply_modifiers",
+      "domain": "combat",
+      "why": "Dégât $78 = valeur du coup + attaque adverse ($6A) - défense ($6B), jamais négatif ; sans ces réglages en entraînement."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:D708",
+      "name": "fighter_set_reaction",
+      "domain": "combat",
+      "why": "Recul et projection de la réaction A : table $0D:D68A (6 octets : durée, vitesse X, vitesse Y)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:D78A",
+      "name": "stun_gauge_recover",
+      "domain": "combat",
+      "why": "Jauge $68 : +1 toutes les 16 trames, maximum 20."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:D7A0",
+      "name": "fighter_stop",
+      "domain": "combat",
+      "why": "Annule vitesses, recul et durées."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:D7DB",
+      "name": "fighter_opponent",
+      "domain": "combat",
+      "why": "Y = X eor $0300 : passe de $3100 à $3200 et inversement."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:D7E5",
+      "name": "move_data_find",
+      "domain": "combat",
+      "why": "Données d'un coup : table $3D:8000 par personnage, état - $90, puis phase ; 6 octets par entrée."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:D82E",
+      "name": "fighter_sound",
+      "domain": "son",
+      "why": "Effet sonore A, décalé pour le combattant 2 par la table $0D:D852."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:DC8B",
+      "name": "fighter_can_chain",
+      "domain": "combat",
+      "why": "Retenue mise si le coup en cours peut être enchaîné ($26 bit 5, $25 bit 7, donnée du coup)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:EA89",
+      "name": "ko_check",
+      "domain": "combat",
+      "why": "Fin du round : ki nul pour l'un des combattants et plus aucun projectile actif."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:ED07",
+      "name": "fighters_input",
+      "domain": "manettes",
+      "why": "Entrées des deux combattants : manette, ou ordinateur si $26 bit 4 ; puis historique."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:EDB2",
+      "name": "input_history_push_1",
+      "domain": "manettes",
+      "why": "Ajoute boutons et nouveaux appuis au tampon circulaire du joueur 1 ($6010 et $63D0, 240 trames)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:EDD5",
+      "name": "input_history_push_2",
+      "domain": "manettes",
+      "why": "Même tampon pour le joueur 2 ($61F0 et $65B0)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:EDF8",
+      "name": "command_match",
+      "domain": "combat",
+      "why": "Cherche une technique : liste du personnage selon sol, air ou vol, conditions $4C, manipulation lue dans l'historique."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:EF8D",
+      "name": "command_blocked_by_object",
+      "domain": "combat",
+      "why": "Refuse certaines techniques tant qu'un projectile du combattant est actif (liste $0D:EFE2)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:F2CC",
+      "name": "input_history_back",
+      "domain": "manettes",
+      "why": "Recule d'une trame dans l'historique, avec retour en fin de tampon."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:F588",
+      "name": "command_list_select",
+      "domain": "combat",
+      "why": "Adresse de la liste de techniques : personnage, puis sol (+0), air (+$88) ou vol (+$C8)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:F5E3",
+      "name": "fighter_input_pad",
+      "domain": "manettes",
+      "why": "Copie la manette dans $E8-$EF en échangeant gauche/droite et L/R selon le côté regardé."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:F652",
+      "name": "fighter_situation",
+      "domain": "combat",
+      "why": "Calcule les conditions $4C-$4E : au sol, en l'air, adversaire à terre, ki inférieur à 81..."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:F983",
+      "name": "fighter_try_charge",
+      "domain": "combat",
+      "why": "B + Y tenus ensemble, au sol ou en vol : état de recharge $0C / $71. Vérifié 66 fois sur 66."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:F9BD",
+      "name": "fighter_try_walk",
+      "domain": "combat",
+      "why": "Traduit les directions tenues en états marche, garde, saut, accroupi, et fixe les vitesses."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:FEC8",
+      "name": "fighter_try_attack",
+      "domain": "combat",
+      "why": "Choisit le coup normal selon le bouton nouveau et la position ($90 à $C7)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0F:A020",
+      "name": "state_charge",
+      "domain": "combat",
+      "why": "État de recharge : jauge $66 +1 toutes les 2 trames ; arrivée à 12, elle repart de 0 et le ki gagne 5, sans dépasser $62."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0F:B445",
+      "name": "objects_update",
+      "domain": "combat",
+      "why": "Met à jour les 10 objets $3300 (projectiles, effets) selon leur type."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0F:B4ED",
+      "name": "object_destroy",
+      "domain": "combat",
+      "why": "Remplace un projectile touché par son effet de disparition."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0D:E158",
+      "name": "stage_next",
+      "domain": "combat",
+      "why": "Décor d'arrivée ($0550) d'un adversaire projeté : direction A (0 haut, 1 côté, 2 bas), jeu de décors $DD, décor actuel ; retenue mise si aucun."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:B667",
+      "name": "stage_set",
+      "domain": "ressources",
+      "why": "Fixe le décor A : $054E, $30A6 et $0552 (arène en vol) par la table $00:BA4E."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "0F:B321",
+      "name": "fighter_scripted_damage",
+      "domain": "combat",
+      "why": "Dégât donné par la routine d'une projection ou d'une technique scénarisée ($00), même correction attaque/défense, puis recul."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:8004",
+      "name": "mode_04_title_menu",
+      "domain": "modes",
+      "why": "Mode 4 : écran-titre, menu et options, vus à l'écran."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:8D98",
+      "name": "mode_05_intro",
+      "domain": "modes",
+      "why": "Mode 5 : introduction, premier mode après le démarrage."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:9D56",
+      "name": "mode_06_select",
+      "domain": "modes",
+      "why": "Mode 6 : choix des combattants, du décor et des réglages."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:BE74",
+      "name": "mode_07_tournament_entry",
+      "domain": "modes",
+      "why": "Mode 7 : inscription des participants au tournoi."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:C08E",
+      "name": "mode_08_tournament_table",
+      "domain": "modes",
+      "why": "Mode 8 : écran affiché entre deux combats du tournoi."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:A503",
+      "name": "mode_09_victory_quote",
+      "domain": "modes",
+      "why": "Mode 9 : réplique du vainqueur après un versus, vue à l'écran."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:D720",
+      "name": "mode_0A_story_scene",
+      "domain": "modes",
+      "why": "Mode $0A : scènes dialoguées de l'histoire, choisies par $1B28 (avancement de l'histoire)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:E665",
+      "name": "mode_0B_continue",
+      "domain": "modes",
+      "why": "Mode $0B : écran du senzu (continuer ou abandonner), puis GAME OVER."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:EF42",
+      "name": "mode_0C_ending",
+      "domain": "modes",
+      "why": "Mode $0C : texte de fin de l'histoire."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:F762",
+      "name": "mode_0E_credits",
+      "domain": "modes",
+      "why": "Mode $0E : générique de fin."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "2A:AA26",
+      "name": "ai_update",
+      "domain": "ordinateur",
+      "why": "Remplace la manette d'un combattant géré par l'ordinateur : essaie une suite de comportements, le premier qui répond l'emporte."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "2A:AE3C",
+      "name": "ai_action_run",
+      "domain": "ordinateur",
+      "why": "Exécute l'action $54 par la table $2A:AE91 (256 actions au sol, 256 en vol) et écrit les entrées simulées."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:8004",
+      "name": "sa1_fighter_boxes",
+      "domain": "collisions",
+      "why": "Lit les 8 rectangles de l'image courante (32 octets, table $2A:9AA5) et les oriente selon $12 et $14."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:80ED",
+      "name": "sa1_bodies_touch",
+      "domain": "collisions",
+      "why": "Rectangles de corps ($A0) contre corps : met $97 bit 7."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:811E",
+      "name": "sa1_hits_check",
+      "domain": "collisions",
+      "why": "Rectangles d'attaque ($B0) ou projectiles contre rectangles vulnérables ($D0) : coup reçu."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:8353",
+      "name": "sa1_guards_check",
+      "domain": "collisions",
+      "why": "Rectangles d'attaque ou projectiles contre rectangles de garde ($C0) : coup bloqué."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:87DE",
+      "name": "sa1_boxes_world_1",
+      "domain": "collisions",
+      "why": "Deux rectangles du combattant 1 en coordonnées du décor ($80-$97)."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:886A",
+      "name": "sa1_boxes_world_2",
+      "domain": "collisions",
+      "why": "Même calcul pour le combattant 2 ($88-$9F)."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:88F6",
+      "name": "sa1_boxes_world_object",
+      "domain": "collisions",
+      "why": "Même calcul pour un objet de $3300."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:89D0",
+      "name": "sa1_boxes_overlap",
+      "domain": "collisions",
+      "why": "Compare 2 x 2 rectangles : N mis si l'un des quatre couples se recouvre, numéro du couple en $DC."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:8BFE",
+      "name": "sa1_hit_record",
+      "domain": "collisions",
+      "why": "Note le coup reçu : $25 bit 3, $92 = état de l'attaquant, $93 = phase."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:8C2F",
+      "name": "sa1_object_hit_record",
+      "domain": "collisions",
+      "why": "Même chose pour un projectile : $25 bits 2 et 3, $92-$93 = type d'objet."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:8D45",
+      "name": "sa1_spawn_hit_effect",
+      "domain": "collisions",
+      "why": "Crée l'effet d'impact $008A au centre du recouvrement."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:8DE2",
+      "name": "sa1_spawn_guard_effect",
+      "domain": "collisions",
+      "why": "Crée l'effet de garde $068A au centre du recouvrement."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "2A:A36D",
+      "name": "sa1_beam_windows",
+      "domain": "affichage",
+      "why": "Commande 14 : écrit les tables HDMA de fenêtrage $6791 et $6917 pour les deux rayons $30BA et $30CA."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:84C2",
+      "name": "sa1_sprite_composite",
+      "domain": "affichage",
+      "why": "Ajoute au tampon OAM les pièces d'une image composite."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8157",
+      "name": "sa1_fighter_draw",
+      "domain": "affichage",
+      "why": "Place une image de combattant ($0A) : position écran $03/$07, décalage $0E/$10, retournement $12."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:80BF",
+      "name": "sa1_command_00_idle",
+      "domain": "commandes SA-1",
+      "why": "Boucle d'attente : relit $3020."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:80C4",
+      "name": "sa1_command_02_hide_sprites",
+      "domain": "commandes SA-1",
+      "why": "Y = $F0 pour les entrées OAM inutilisées."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:80E8",
+      "name": "sa1_command_03_draw_fight",
+      "domain": "commandes SA-1",
+      "why": "Sprites des 10 objets, puis des deux combattants."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:85B1",
+      "name": "sa1_command_04_matrix",
+      "domain": "commandes SA-1",
+      "why": "Quatre produits sinus/cosinus x échelle pour une matrice de rotation."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:80E1",
+      "name": "sa1_command_05_draw_sprite",
+      "domain": "commandes SA-1",
+      "why": "Une image composite."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8A68",
+      "name": "sa1_command_07_lzss",
+      "domain": "commandes SA-1",
+      "why": "Décompression LZSS vers la BW-RAM $6C00."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8B03",
+      "name": "sa1_command_09_bitmap",
+      "domain": "commandes SA-1",
+      "why": "Rotation et agrandissement logiciels d'une image 4 bpp en BW-RAM."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8DCC",
+      "name": "sa1_command_10_collisions",
+      "domain": "commandes SA-1",
+      "why": "Rectangles, contacts, coups et gardes des deux combattants."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8E01",
+      "name": "sa1_command_11_rle",
+      "domain": "commandes SA-1",
+      "why": "Décompression par répétition de mots de 16 bits."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8758",
+      "name": "sa1_command_12_matrix_single",
+      "domain": "commandes SA-1",
+      "why": "Variante de la commande 4 pour un angle."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8E5A",
+      "name": "sa1_command_13_lz16",
+      "domain": "commandes SA-1",
+      "why": "Décompression des images de combattants (mots de 16 bits). Vérifié sur 1 952 lectures en mémoire."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8EF4",
+      "name": "sa1_command_14_beams",
+      "domain": "commandes SA-1",
+      "why": "Fenêtres des rayons."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8EFB",
+      "name": "sa1_command_15_draw_clipped",
+      "domain": "commandes SA-1",
+      "why": "Image composite coupée en haut de l'écran."
     }
   ],
   "switches": [

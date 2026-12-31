@@ -28,8 +28,9 @@ add_custom_target(analyze COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m rom_analyze
 
 # Un test CTest par fichier : « ctest -j » les exécute en parallèle.
 enable_testing()
-foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus sa1/test_tracer sa1/test_reference_roms
-             regression/test_repository regression/test_local_rom)
+foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus cpu/test_tracing sa1/test_tracer sa1/test_reference_roms
+             sa1/test_compression gameplay/test_facts regression/test_repository regression/test_local_rom
+             regression/test_execution)
   add_test(NAME ${name} COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m pytest -q -rs tests/${name}.py
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()

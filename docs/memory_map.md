@@ -37,11 +37,54 @@ deux puis utilise l'I-RAM depuis les deux CPU, ce qui appuie l'interprétation d
 
 ## Zones de RAM identifiées
 
+Les champs des combattants sont dans [gameplay.md](gameplay.md).
+
 | Adresse | Rôle | Preuve |
 |---|---|---|
-| `$3020` (I-RAM) | Boîte aux lettres S-CPU → SA-1 | `$00:8000`, `$00:800C`, `$00:802B`, `$00:8083` |
-| `$3100`, `$3200` (I-RAM) | Structures des deux combattants | `$02:A7CB`, `$02:A7DD` |
-| `$32` (WRAM) | Mode de jeu courant | `$00:92F5` |
-| `$36` (WRAM) | Mode utilisé par la NMI | `$00:9430` |
-| `$1A04` (WRAM) | Sous-étape du mode, sélecteur de la plupart des tables en ligne | appels à `$00:953C` |
-| `$1A55` (WRAM), `$3040` (I-RAM) | Pointeurs des routines d'IRQ du S-CPU et du SA-1 | `$00:94C2`, `$00:94E5` |
+| `$3000`-`$3014` (I-RAM) | Paramètres des commandes du SA-1 | routines de `$00:809A` |
+| `$3020` | Boîte aux lettres S-CPU → SA-1 | chaque écriture suivie à l'exécution |
+| `$3024`, `$3026` | Sprites : position d'écriture, fin de la trame précédente | `$00:80C4` |
+| `$30B0`, `$30B2` | Drapeaux de combat ; pause à l'impact, en trames | `$0D:CF45`, `$0E:821C` |
+| `$30BA`, `$30CA` | Rayons des deux combattants | `$2A:A36D` |
+| `$3100`, `$3200` | Structures des deux combattants | `$0F:8004` |
+| `$3300`-`$339F` | 10 objets de 16 octets : projectiles et effets | `$0F:B445` |
+| `$33C0`-`$35DF` | Sprites prêts pour l'OAM (544 octets) | DMA de la NMI |
+| `$3040` | Pointeur de la routine d'IRQ du SA-1 | `$00:94E5` |
+| `$32`, `$36` (WRAM) | Mode de jeu ; mode utilisé par la NMI | `$00:92F5`, `$00:9430` |
+| `$37` | Étape du combat | `$0E:836B` |
+| `$62` | Générateur pseudo-aléatoire | `$00:9720` |
+| `$6C`-`$72` | Manettes 1 et 2, puis nouveaux appuis | `$00:96B2` |
+| `$74` | Compteur de trames | `$0D:D78D`, `$0F:A022` |
+| `$8A`, `$8D`-`$BB` | Transferts demandés, et leurs paramètres | `$00:A21C` |
+| `$C7`-`$CE` | Files de musique et d'effets sonores | `$00:DDC3` |
+| `$DD` | Jeu de décors | `$0D:E158` |
+| `$0100`-`$02FF` | Tampon des palettes | `$00:B2FC` |
+| `$054E`, `$0550`, `$0552` | Décor, décor suivant, arène en vol | `$00:B667`, `$0D:EA57` |
+| `$0570`-`$0575` | Caméra | `$00:BF6D` |
+| `$1A02`, `$1B15`, `$1B28` | Type de partie, démonstration, avancement de l'histoire | observés dans chaque mode |
+| `$1A04` | Sous-étape du mode, sélecteur de la plupart des tables en ligne | appels à `$00:953C` |
+| `$1A55` | Pointeur de la routine d'IRQ du S-CPU (jamais déclenchée pendant les essais) | `$00:94C2` |
+| `$7E:8000` | Zone de décompression | `$00:B2AB` |
+| `$6010`, `$61F0`, `$63D0`, `$65B0` (BW-RAM) | Historique des manettes, 240 trames | `$0D:EDB2` |
+| `$6791`, `$6917` (BW-RAM) | Tables HDMA des rayons | `$2A:A36D` |
+| `$6C00` et suivantes (BW-RAM) | Images de combattants décompressées | commande 13 |
+
+## Tables de la ROM
+
+| Adresse | Contenu | Index |
+|---|---|---|
+| `$00:9315`, `$00:944E` | code principal et routine de trame | mode `$32` / `$36` |
+| `$00:BA4E` | arène en vol ou non | décor |
+| `$00:DD48` | sons d'un personnage, 9 octets | personnage |
+| `$01:81C2` | réglages des combats de l'histoire, 8 octets | étape |
+| `$01:88DE` | scripts d'animation | jeu d'animations, état |
+| `$08:8000`, `$09:8000` | ressources graphiques (11 octets), palettes (5 octets) | numéro |
+| `$0D:D68A` | reculs : durée, vitesses X et Y | réaction |
+| `$0D:E11F`, `$0D:E175` | décor de départ, transitions | jeu de décors |
+| `$0D:F2E6` | manipulations | numéro |
+| `$0F:8075` | états des combattants | personnage, état |
+| `$2A:9AA5` | 8 rectangles, 32 octets | image |
+| `$2A:AE91` | actions de l'ordinateur | action, plus 256 en vol |
+| `$3D:8000` | coups : borne de phase, 3 octets de réaction, dégât, étourdissement | personnage, état − `$90` |
+| `$3D:9624` | projectiles : 3 octets de réaction, dégât, étourdissement | type, numéro |
+| `$3D:9EEF` | techniques | personnage, puis sol, air ou vol |

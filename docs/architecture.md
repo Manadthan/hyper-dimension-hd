@@ -1,24 +1,90 @@
 # Architecture
 
-## Modules existants
+Première partie : le jeu d'origine, tel que relevé dans la ROM. Seconde partie : ce dépôt.
+
+## Rôle des deux processeurs
+
+Le S-CPU fait tourner le jeu ; le SA-1 exécute ses commandes de calcul. Le SA-1 ne prend aucune décision : entre deux
+commandes, il attend, soit environ 85 % de son temps sur les parties enregistrées.
+
+| S-CPU (3,58 MHz) | SA-1 (10,74 MHz) |
+|---|---|
+| entrées, ordinateur, états, déplacements, dégâts | collisions entre rectangles |
+| animations, choix des images, caméra | décompression des images de combattants |
+| transferts vers la VRAM, palettes, son, menus | construction de la liste des sprites, fenêtres des rayons |
+
+Ils communiquent par l'I-RAM (`$3000-$37FF`) : une case de commande `$3020`, des paramètres en `$3000-$3014`, et les
+structures des combattants et des objets, que les deux lisent et modifient. Aucune interruption n'est échangée.
+
+### Protocole
+
+1. Le S-CPU attend `$3020 = 0`, écrit ses paramètres, puis le numéro de commande dans `$3020`.
+2. Le SA-1, qui relit `$3020` en boucle (`$00:8083`), saute à la routine par la table `$00:809A`.
+3. Il remet `$3020` à 0. Le S-CPU attend cette valeur avant la commande suivante, ou tout de suite s'il a besoin du
+   résultat.
+
+| Commande | Routine | Rôle | Durée moyenne / max |
+|---|---|---|---|
+| 0, 1, 6, 8 | `$00:80BF`, `$80BA`, `$8865`, `$8AFE` | attente ; les autres ne sont jamais envoyées | — |
+| 2 | `$00:80C4` | masque les sprites inutilisés | 16 µs / 0,3 ms |
+| 3 | `$00:80E8` | sprites des 10 objets et des 2 combattants | 1,7 ms / 3,8 ms |
+| 4 | `$00:85B1` | matrice de rotation et d'échelle | 0,06 ms / 0,06 ms |
+| 5 | `$00:80E1` | une image composite | 0,5 ms / 1,8 ms |
+| 7 | `$00:8A68` | décompression LZSS | jamais envoyée |
+| 9 | `$00:8B03` | rotation logicielle d'une image | jamais envoyée |
+| 10 | `$00:8DCC` | rectangles, contacts, coups et gardes | 1,0 ms / 1,9 ms |
+| 11, 12 | `$00:8E01`, `$00:8758` | décompression par répétition ; matrice pour un angle | jamais envoyées |
+| 13 | `$00:8E5A` | décompression LZ16 d'une image de combattant | 4,4 ms / 6,1 ms |
+| 14 | `$2A:A36D` | tables HDMA des deux rayons | 0,9 ms / 4,2 ms |
+| 15 | `$00:8EFB` | image composite coupée en haut | 0,4 ms / 1,6 ms |
+
+Une trame dure 16,6 ms. « Jamais envoyée » : ni pendant les essais, ni dans le code connu du S-CPU.
+
+### Une trame de combat
+
+La NMI fait presque tout le travail ; le code principal ne fait qu'attendre en tirant des nombres au hasard (`$00:9720`).
+Ordre relevé dans `$00:9342`, `$0E:821C` et `$0F:8004` :
 
 ```
-tools/snes            image ROM, en-tête, bus mémoire, registres        (aucune dépendance interne)
-tools/disassembler    opcodes, traceur à deux CPU, annotations, listing  -> snes
-tools/verification    réassemblage et comparaison binaire                -> disassembler, snes
-tools/rom_analyzer    ligne de commande et rapports                      -> tous les précédents
+NMI          transferts vers la VRAM et la palette, sprites de la trame précédente, défilement, manettes
+$0E:821C     1. étape $37 ($0E:836B) ; en combat (étape 4) :
+                rayons (commande 14), caméra, déplacements avec gravité, animation du décor
+             2. envoi au processeur sonore (80 octets au plus)
+             3. manettes ou ordinateur, historique
+             4. recherche d'un K.O., conditions de chaque combattant, techniques demandées
+             5. collisions (commande 10) : le S-CPU attend le résultat
+             6. pour chaque combattant : script d'animation, coup bloqué, coup reçu, jauge d'étourdissement, état
+             7. si l'image a changé : décompression (commande 13), transfert à la trame suivante
+             8. projectiles et effets
+             9. sprites (commande 3), barre de ki et jauge de recharge
+fin de NMI   sprites inutilisés masqués (commande 2), files de musique et d'effets
+```
+
+Le combattant 1 passe toujours avant le combattant 2. Le moteur reconstruit devra conserver cet ordre.
+
+## Modules du dépôt
+
+```
+tools/snes            image ROM, en-tête, bus mémoire, registres, compression   (aucune dépendance interne)
+tools/disassembler    opcodes, traceur à deux CPU, annotations, listing         -> snes
+tools/verification    réassemblage et comparaison binaire                       -> disassembler, snes
+tools/rom_analyzer    ligne de commande et rapports                             -> tous les précédents
+tools/gamedata        lecture des tables du jeu (coups, projectiles, images)    -> snes
+tools/tracing         scénarios, traces, comparaison avec l'analyse             -> tous les précédents
 decomp/memory         bus SA-1 en C11, sans dépendance à la plateforme
 decomp/annotations.json   entrées, tables et noms justifiés un par un
 ```
 
-Les dépendances vont dans un seul sens. `tools/snes` et `tools/verification` s'ajoutent à l'arborescence du cahier des
-charges : le premier évite un cycle entre l'analyseur et le désassembleur. Les outils Python n'utilisent que la
-bibliothèque standard ; `pytest` ne sert qu'aux tests.
+Les dépendances vont dans un seul sens. Les outils Python n'utilisent que la bibliothèque standard ; `pytest` ne sert
+qu'aux tests. `tools/snes`, `tools/verification`, `tools/gamedata` et `tools/tracing` s'ajoutent à l'arborescence du
+cahier des charges.
+
+Le programme `hd_trace` est à part : il est construit avec le cœur de Mesen 2 (GPLv3), téléchargé et corrigé par
+`scripts/bootstrap_tracer.sh`. Il n'est ni livré, ni lié au reste du projet. Le binaire obtenu relève de la GPLv3.
 
 ## Modules réservés
 
 `engine/`, `platform/`, `mods/`, `assets/` et les autres dossiers de `decomp/` et de `tools/` sont vides à dessein.
-Leur conception dépend de structures de données qui restent à documenter (phases 2 à 4).
 
 Règle prévue pour la suite : `engine/` ne connaîtra ni Android ni les outils ; `platform/` dépendra de `engine/`,
 jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifier.
@@ -27,6 +93,7 @@ jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifie
 
 | Dossier | Contrôle |
 |---|---|
-| `tests/cpu` | 256 opcodes × M/X contre asar et ca65 ; bus Python contre bus C sur 24 bits, puis contre asar |
-| `tests/sa1` | Traceur sur programmes fabriqués, puis sur 4 programmes SA-1 libres dont les symboles sont connus |
-| `tests/regression` | Faits établis sur la vraie ROM (ignorés sans elle) ; absence de ROM dans Git |
+| `tests/cpu` | 256 opcodes × M/X contre asar et ca65 ; bus Python contre bus C ; lecture et comparaison des traces |
+| `tests/sa1` | Traceur sur programmes fabriqués et sur 4 programmes SA-1 libres ; formats de compression |
+| `tests/gameplay` | Contrôles des règles de combat, sur données fabriquées : ils acceptent le bon cas et voient l'écart |
+| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; absence de ROM dans Git |

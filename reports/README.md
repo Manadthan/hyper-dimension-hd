@@ -1,6 +1,7 @@
 # Rapports générés
 
-`scripts/analyze.sh` écrit ici ses résultats. Git les ignore : ils dérivent de la ROM, et `disasm/` en contient le code.
+`scripts/analyze.sh` et `python3 -m tracing` écrivent ici leurs résultats. Git les ignore : ils dérivent de la ROM, et
+`disasm/` en contient le code. Ne les diffusez pas.
 
 | Fichier | Contenu |
 |---|---|
@@ -12,3 +13,6 @@
 | `dispatch_tables.json`, `symbols.csv` | Tables de pointeurs et routines |
 | `unresolved.json` | Ce que le traceur n'a pas pu suivre |
 | `disasm/*.asm` | Désassemblage annoté, un fichier par processeur |
+| `traces/<scénario>/` | Code exécuté, accès mémoire, DMA, état du jeu à chaque trame, captures d'écran |
+| `execution.md`, `execution.json` | Traces confrontées à l'analyse, durée des commandes du SA-1, règles vérifiées |
+| `routines.csv` | Chaque routine : nom, domaine, appels, part du temps, appelants observés |

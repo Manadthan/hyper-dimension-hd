@@ -1,0 +1,61 @@
+Quatre points d'observation dans Emulator.h, pour suivre les deux processeurs sans le débogueur de Mesen.
+Le comportement émulé n'est pas modifié. Mesen est sous licence GPLv3, donc ce correctif aussi.
+
+diff --git a/Core/Shared/Emulator.h b/Core/Shared/Emulator.h
+index d962bb0..2eb06fa 100644
+--- a/Core/Shared/Emulator.h
++++ b/Core/Shared/Emulator.h
+@@ -55,8 +55,21 @@ struct ConsoleMemoryInfo
+ 	uint32_t Size;
+ };
+ 
++//Observation des deux processeurs 65C816 par tools/tracing/hd_trace.cpp
++class IHdTrace
++{
++public:
++	virtual void Instruction(CpuType cpu) = 0;
++	virtual void Read(CpuType cpu, uint32_t addr, uint8_t value, MemoryOperationType type) = 0;
++	virtual void Write(CpuType cpu, uint32_t addr, uint8_t value, MemoryOperationType type) = 0;
++	virtual void Interrupt(CpuType cpu, uint32_t from, uint32_t to, bool nmi) = 0;
++};
++constexpr bool HdTraced(CpuType type) { return type == CpuType::Snes || type == CpuType::Sa1; }
++
+ class Emulator
+ {
++public:
++	IHdTrace* HdTrace = nullptr;
+ private:
+ 	friend class DebuggerRequest;
+ 	friend class EmulatorLock;
+@@ -250,6 +263,7 @@ public:
+ 	
+ 	template<CpuType type> __forceinline void ProcessInstruction()
+ 	{
++		if constexpr(HdTraced(type)) { if(HdTrace) { HdTrace->Instruction(type); } }
+ 		if(_debugger) {
+ 			_debugger->ProcessInstruction<type>();
+ 		}
+@@ -257,6 +271,7 @@ public:
+ 
+ 	template<CpuType type, uint8_t accessWidth = 1, MemoryAccessFlags flags = MemoryAccessFlags::None, typename T> __forceinline void ProcessMemoryRead(uint32_t addr, T& value, MemoryOperationType opType)
+ 	{
++		if constexpr(HdTraced(type)) { if(HdTrace) { HdTrace->Read(type, addr, (uint8_t)value, opType); } }
+ 		if(_debugger) {
+ 			_debugger->ProcessMemoryRead<type, accessWidth, flags>(addr, value, opType);
+ 		}
+@@ -264,6 +279,7 @@ public:
+ 
+ 	template<CpuType type, uint8_t accessWidth = 1, MemoryAccessFlags flags = MemoryAccessFlags::None, typename T> __forceinline bool ProcessMemoryWrite(uint32_t addr, T& value, MemoryOperationType opType)
+ 	{
++		if constexpr(HdTraced(type)) { if(HdTrace) { HdTrace->Write(type, addr, (uint8_t)value, opType); } }
+ 		if(_debugger) {
+ 			return _debugger->ProcessMemoryWrite<type, accessWidth, flags>(addr, value, opType);
+ 		}
+@@ -314,6 +330,7 @@ public:
+ 
+ 	template<CpuType type> void ProcessInterrupt(uint32_t originalPc, uint32_t currentPc, bool forNmi)
+ 	{
++		if constexpr(HdTraced(type)) { if(HdTrace) { HdTrace->Interrupt(type, originalPc, currentPc, forNmi); } }
+ 		if(_debugger) {
+ 			_debugger->ProcessInterrupt<type>(originalPc, currentPc, forNmi);
+ 		}

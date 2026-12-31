@@ -1,28 +1,168 @@
 # Mécaniques de jeu
 
-Seuls figurent ici des faits lus dans le code de la ROM japonaise.
+Faits établis sur la ROM japonaise. Colonne « Preuve » :
 
-## Machine à états des combattants
+- **E** : vérifié à l'exécution, par un contrôle automatique ou à l'écran ;
+- **C** : lu dans le code, sans contrôle séparé ;
+- **H** : hypothèse.
 
-Chaque combattant a une structure en I-RAM : `$3100` pour le premier, `$3200` pour le second. À chaque mise à jour,
-`$0F:8004` lit deux octets et saute vers la routine correspondante :
+Les noms sont des noms de travail. Les contrôles E sont décrits dans [reverse_engineering.md](reverse_engineering.md).
 
-| Décalage | Rôle |
-|---|---|
-| `$00` | Identifiant du personnage, index dans une table de 10 entrées (`$0F:8061`) |
-| `$40` | Numéro d'état, de 0 à 255 |
+## Personnages
 
-La table `$0F:8075` contient 10 × 256 pointeurs longs, vers 431 routines distinctes dans les banques `$0F`, `$10` et `$20` :
+L'octet `+$00` de la structure donne le personnage (E : relevé pour chaque choix de l'écran de sélection).
 
-- 767 entrées mènent à une routine vide (`$0F:9E75`) ; chaque personnage utilise donc de 172 à 195 états ;
-- 54 routines sont communes aux 10 personnages ; 26 à 43 sont propres à chacun.
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| Goku | Vegeta | Gohan | Gotenks | Vegetto | Piccolo | Freezer | Cell | Mr. Buu | Buu |
 
-Le jeu prévoit donc 10 emplacements de personnages. Le lien entre identifiant et personnage n'est pas établi.
+## Modes de jeu
 
-`$0F:8004` décrémente aussi, s'ils ne sont pas nuls, l'octet `$32` et le mot `$35` de la structure : ce sont des
-compteurs de durée, dont le rôle est inconnu.
+L'octet `$32` choisit le mode (table `$00:9315`). Les modes 2 et 3 n'existent pas ; 0 et `$0D` n'ont jamais été observés.
+
+| Mode | Écran vu | Mode | Écran vu |
+|---|---|---|---|
+| 1 | combat | 9 | réplique du vainqueur |
+| 4 | titre, menu, options | `$0A` | scènes de l'histoire |
+| 5 | introduction | `$0B` | senzu (continuer ?), GAME OVER |
+| 6 | choix des combattants | `$0C` | texte de fin |
+| 7 | inscription au tournoi | `$0E` | générique |
+| 8 | tableau du tournoi | | |
+
+- `$1A02` : type de partie (0 histoire, 1 versus, 2 tournoi, 3 entraînement, 4 options). `$1B15` non nul :
+  démonstration. (E)
+- `$1B28` : avancement de l'histoire, augmenté avant chaque combat. Combats vus aux étapes 1, 3, 4, 5, 6, 8, 9 et 14. (E)
+- `$37` : étape du combat sur 6 bits ; 4 = combat en cours. Table de 32 routines, 22 observées. (E)
+
+## Structure d'un combattant
+
+En I-RAM : `$3100` pour le joueur 1, `$3200` pour le joueur 2. `$0D:D7DB` passe de l'une à l'autre.
+
+| Décalage | Rôle | Preuve |
+|---|---|---|
+| `$00` | personnage | E |
+| `$03`, `$07` | X et Y à l'écran | E pour X |
+| `$0A`, `$0C` | image courante, image précédente | E |
+| `$0E`, `$10` | décalage du dessin (le second sert aussi au flottement) | C |
+| `$12` | côté regardé (bit 6 = retourné) | C |
+| `$1F`-`$21` | X dans le décor : fraction sur 8 bits, puis position sur 16 bits | E |
+| `$22`-`$24` | Y dans le décor, même format ; le sol est à 200 | E |
+| `$25` | bit 7 attaque active, bit 3 coup reçu, bit 2 coup reçu d'un projectile | E pour le bit 2 |
+| `$26` | bit 0 coup bloqué, bit 4 géré par l'ordinateur, bit 5 coup enchaînable | C |
+| `$40`, `$46` | état et phase de l'état | E |
+| `$41`, `$44` | jeu d'animations, minuterie | C |
+| `$4C`-`$4E` | conditions du moment : au sol, en l'air, adversaire à terre, ki inférieur à 81… | C |
+| `$52`-`$5C` | niveau, action et compteurs de l'ordinateur | C |
+| `$60`, `$62`, `$64` | ki (la vie), maximum, valeur affichée (avance de 1 par trame) | E pour `$60` et `$62` |
+| `$66` | jauge de recharge, de 0 à 12 | E |
+| `$68` | jauge d'étourdissement, maximum 20, +1 toutes les 16 trames | C (de 8 à 20 observé) |
+| `$6A`, `$6B` | bonus d'attaque et de défense | E |
+| `$78` | dégât du dernier coup | E |
+| `$7C`, `$7E` | vitesses X et Y (8.8) | E pour Y |
+| `$86` | gravité, propre au personnage (`$76`, `$78` ou `$7D`) | E |
+| `$88`, `$8C` | vitesse et durée du recul ; contre un mur, l'attaquant recule à sa place | C |
+| `$90` | ressource graphique chargée | E |
+| `$92`, `$93` | état et phase de l'attaquant au dernier coup, ou type du projectile | E |
+| `$97` | collisions : bit 7 corps, bit 6 coup, bit 5 garde, bits 4 et 3 pour les projectiles | C |
+| `$A0`-`$DF` | 8 rectangles (x1, y1, x2, y2) : 2 corps, 2 attaque, 2 garde, 2 vulnérables ; `$0080` = absent | C |
+| `$E8`-`$EF` | boutons tenus et nouveaux, gauche/droite et L/R échangés selon le côté | E pour `$EC` |
+
+Autres octets lus dans le code mais encore mal compris : `$27`, `$28`, `$30`, `$32`, `$35`, `$4A`, `$7A`, `$94`-`$96`,
+`$F0`.
+
+## États
+
+À chaque trame, `$0F:8004` saute à l'entrée [personnage][état] de la table `$0F:8075` : 10 × 256 pointeurs, vers
+431 routines distinctes. 767 entrées mènent à une routine vide ; 54 routines sont communes aux 10 personnages.
+195 routines ont été vues à l'exécution.
+
+| États | Rôle | Preuve |
+|---|---|---|
+| `$00`-`$05` | immobile, marche avant, marche arrière, accroupi, se relève, saut | E sauf `$04` |
+| `$0C` | recharge (B + Y tenus) | E |
+| `$0D`, `$0E`, `$10`, `$12` | garde, puis recul de garde debout, accroupi, en l'air | E sauf `$12` |
+| `$13`-`$24` | réactions aux coups | E en partie |
+| `$30`, `$34` | tenu par une projection | E pour `$30` |
+| `$3C`, `$F8`, `$FA` | début du round | C |
+| `$41` | demi-tour | C |
+| `$60`, `$71`, `$73`, `$83` | immobile, recharge, garde, demi-tour en vol | E pour `$60` |
+| `$90` et plus | attaques ; avec Goku, `$92` = Y, `$9A` = X, `$9B` = A | E |
+
+## Décors et arènes en vol
+
+`$054E` est le décor, de 0 à 17. La table `$00:BA4E` donne `$0552`, non nul pour les décors 3 à 8 et 16 : le combat
+s'y passe en vol, sans gravité, avec d'autres états et une autre liste de techniques. (E)
+
+Trois coups, communs aux 10 personnages, projettent l'adversaire dans un autre décor s'il lui reste du ki (dégât 24) :
+
+| Coup | Manipulation (face à droite) | États au sol / en vol |
+|---|---|---|
+| vers le haut | bas, bas-avant, avant + X | `$9F` / `$C8` |
+| vers le côté | avant, arrière, avant + X | `$A0` / `$C9` |
+| vers le bas | bas, bas-arrière, arrière + X | `$A1` / `$CA` |
+
+`$0D:E158` choisit le décor d'arrivée selon la direction et le décor actuel. `$DD` désigne l'un de 25 jeux de décors :
+0, 5 et 10 ont été vus en versus, 15 à 18 et 20 dans l'histoire, 23 au tournoi. Le jeu 0 :
+
+| Décor | Haut | Côté | Bas |
+|---|---|---|---|
+| 0 | 3 ou 6 (vol) | 12 ou 13 | — |
+| 3 (vol) | 9 | 6 | 0 ou 13 |
+| 6 (vol) | 9 | 3 | 0 ou 12 |
+| 9 | — | 3 ou 6 | — |
+| 12 | 3 ou 6 | 0 ou 13 | — |
+| 13 | 3 ou 6 | 0 ou 12 | — |
+
+Quand il y a deux arrivées, la position ou le côté regardé décide. Les passages 0 → 6, 6 → 3 et 3 → 0 ont été joués ;
+le reste du tableau est lu dans le code. Les jeux 5 et 10 ont la même forme avec d'autres numéros (2 → 8 et 8 → 5
+joués).
+
+## Règles vérifiées
+
+**Déplacement vertical.** Y += vitesse, puis vitesse += gravité. 20 779 pas, aucun écart. En vol, la vitesse n'est
+pas modifiée par la gravité.
+
+**Position à l'écran.** X écran = X décor − caméra. 220 380 cas exacts ; 1 140 où l'état réécrit X juste après ; 114
+(0,05 %) inexpliqués, par exemple pour un combattant tenu par l'adversaire.
+
+**Dégâts.** Les 595 pertes de ki observées sont toutes expliquées, à l'unité près : 317 coups, 234 projectiles,
+11 projections, 5 coups bloqués et 28 coûts de technique.
+
+```
+dégât = valeur du coup + attaque de l'adversaire − défense      (0 si négatif ; $0D:D12E)
+```
+
+- Les bonus ne comptent ni en entraînement, ni en démonstration, ni si `$27` bit 2 est mis chez l'attaquant.
+- La valeur vient de la table `$3D:8000` pour les coups, de `$3D:9624` pour les projectiles. Pour les projections et les
+  techniques scénarisées, elle est écrite dans la routine : 40 le plus souvent, jusqu'à 150.
+- Un coup bloqué coûte 1/8 ou 1/16 de cette valeur si les bits 5 ou 6 de sa donnée le demandent, sinon rien.
+- Certaines techniques coûtent 5 ou 10 de ki à leur auteur. Le code empêche ce coût de le mettre à 0. (C)
+
+**Recharge.** Tenir B + Y : la jauge `$66` avance toutes les 2 trames ; après 12, elle repart de 0 et le ki gagne 5, sans
+dépasser le maximum. 66 entrées en recharge et 51 gains observés, aucun écart.
+
+## Techniques
+
+`$0D:EDF8` parcourt la liste du personnage. Chaque entrée de 8 octets donne les conditions exigées (comparées à
+`$4C`-`$4E`), le coût en ki, la manipulation, puis l'état à lancer. (E pour le coût et l'état, C pour le reste)
+
+- Listes : `$3D:9EEF` + décalage du personnage (`$0D:F5CF`) ; sol +0, air +`$88`, vol +`$C8`.
+- Manipulations : `$0D:F2E6`, comparées à un historique des 240 dernières trames de chaque manette (BW-RAM `$6010` et
+  `$61F0` pour les boutons tenus, `$63D0` et `$65B0` pour les nouveaux appuis).
+
+## Ordinateur
+
+`$2A:AA26` remplace la manette d'un combattant géré par l'ordinateur : il essaie des comportements dans l'ordre et
+garde le premier qui répond. `$2A:AE3C` exécute l'action `$54` par la table `$2A:AE91` (256 actions, puis
+256 en vol), dont 75 routines sur 207 ont été observées. L'ordinateur passe donc par les mêmes entrées qu'un joueur. (C)
+
+## Hasard
+
+`$00:9720` calcule `$62 = 5 × $62 + 17` sur 16 bits, en boucle tant que le jeu attend la trame suivante. **La suite
+obtenue dépend du nombre exact de cycles restants à chaque trame.** Un moteur natif ne la reproduira pas à l'identique
+sans compter ces cycles ; ce sera un choix à faire en phase 4.
 
 ## À établir
 
-Déplacements, gravité, hitboxes, dégâts, énergie, IA, modes de jeu et leurs noms. Le mode 0 parcourt une grille de
-7 × 16 entrées (`$00:D2A6`) avec un curseur en `$0685` ; hypothèse : un menu de test absent du jeu normal.
+Rôle précis de chaque état et de chaque technique, signification des drapeaux restants, réglages de l'ordinateur, mode
+0 (grille de 7 × 16 entrées en `$00:D2A6` ; hypothèse : menu de test absent du jeu normal).
