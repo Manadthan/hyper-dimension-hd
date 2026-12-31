@@ -218,6 +218,24 @@ def tournament(seed: int, end: int) -> Callable[[], Script]:
     return build
 
 
+STAGE_FRAMES = tuple(780 + 90 * n for n in range(18))     # trame où chaque décor est affiché par stage_viewer
+
+
+def stage_viewer() -> Script:
+    """Les 18 décors l'un après l'autre, chargés par l'écran d'essai resté dans la ROM ($00:CCE9, mode 0).
+
+    Aucun menu du jeu n'y mène : la mémoire est modifiée pour y entrer depuis l'écran-titre, puis pour choisir le décor.
+    """
+    s = Script(STAGE_FRAMES[-1])
+    s.pad(1, 320, "Start")
+    for address, value in ((0x7E0032, 0), (0x7E0036, 0), (0x7E0687, 0xE9), (0x7E0688, 0xCC)):
+        s.add(f"poke 700 {address:X} {value:X}")
+    for number, frame in enumerate(STAGE_FRAMES):
+        for address, value in ((0x7E054E, number), (0x7E054F, 0), (0x7E0689, 1), (0x7E068A, 0)):
+            s.add(f"poke {frame - 80} {address:X} {value:X}")
+    return s
+
+
 def practice(end: int = 6000) -> Script:
     s = Script(end)
     t = select_fighters(s, 5, 9, menu(s, "practice") + 310, cpu=True)

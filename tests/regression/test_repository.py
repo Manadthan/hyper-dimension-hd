@@ -26,7 +26,7 @@ def tracked() -> list[Path]:
 
 def test_no_rom_or_large_file():
     for path in tracked():
-        assert path.suffix.lower() not in ROM_EXTENSIONS + (".spc", ".srm"), path
+        assert path.suffix.lower() not in ROM_EXTENSIONS + (".spc", ".srm", ".wav", ".png"), path
         assert path.stat().st_size <= MAX_SIZE, path
 
 

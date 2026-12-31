@@ -7,7 +7,7 @@
 |---|---|
 | `report.md`, `rom_info.json` | Identification, vecteurs, couverture, points non résolus |
 | `memory_map.md`, `memory_map.json` | Espace d'adressage, contenu de chaque banque, DMA à source constante |
-| `code_regions.json`, `data_regions.json` | Plages de code (CPU, confiance) et de données (type, entropie) |
+| `code_regions.json`, `data_regions.json` | Plages de code (CPU, confiance) et de données (contenu ; entropie si inconnu) |
 | `interrupt_vectors.json` | Vecteurs en ROM et vecteurs écrits dans les registres du SA-1 |
 | `coprocessor.json` | Super MMC, registres SA-1 utilisés, cases d'I-RAM communes aux deux CPU |
 | `dispatch_tables.json`, `symbols.csv` | Tables de pointeurs et routines |

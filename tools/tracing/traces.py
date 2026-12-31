@@ -108,6 +108,44 @@ def snapshots(folder: Path) -> Iterator[Snapshot]:
             yield Snapshot(struct.unpack_from("<I", raw)[0], raw[4:a], raw[a:b], raw[b:])
 
 
+_DUMP = (("wram", 0x20000), ("iram", 0x800), ("bwram", 0x2000), ("vram", 0x10000), ("cgram", 0x200), ("oam", 0x220),
+         ("registers", 0x2300), ("aram", 0x10000), ("dsp", 0x80), ("ppu", 34))
+
+
+class Dump:
+    """Mémoires complètes à la fin d'une image (commande « dump »), avant l'interruption d'affichage suivante."""
+
+    def __init__(self, path: Path):
+        raw, start = path.read_bytes(), 0
+        for name, size in _DUMP:
+            setattr(self, name, raw[start:start + size])
+            start += size
+        if start != len(raw):
+            raise ValueError(f"{path} : taille inattendue, à refaire avec le programme de trace actuel")
+
+    wram: bytes
+    iram: bytes
+    bwram: bytes
+    vram: bytes
+    cgram: bytes
+    oam: bytes
+    registers: bytes
+    aram: bytes
+    dsp: bytes
+    ppu: bytes
+
+    def byte(self, addr: int) -> int:
+        """WRAM basse ou I-RAM, comme `Snapshot.byte`."""
+        return self.iram[addr - 0x3000] if 0x3000 <= addr < 0x3800 else self.wram[addr]
+
+    def word(self, addr: int) -> int:
+        return self.byte(addr) | self.byte(addr + 1) << 8
+
+    def register(self, addr: int) -> int:
+        """Dernière valeur écrite dans un registre $2100-$43FF."""
+        return self.registers[addr - 0x2100]
+
+
 def writers(trace: Trace) -> dict[int, dict[str, set[int]]]:
     """Adresse canonique -> processeur -> instructions qui y écrivent."""
     out: dict[int, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))

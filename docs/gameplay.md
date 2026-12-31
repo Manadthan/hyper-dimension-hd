@@ -164,5 +164,4 @@ sans compter ces cycles ; ce sera un choix à faire en phase 4.
 
 ## À établir
 
-Rôle précis de chaque état et de chaque technique, signification des drapeaux restants, réglages de l'ordinateur, mode
-0 (grille de 7 × 16 entrées en `$00:D2A6` ; hypothèse : menu de test absent du jeu normal).
+Rôle précis de chaque état et de chaque technique, signification des drapeaux restants, réglages de l'ordinateur.

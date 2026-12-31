@@ -69,16 +69,59 @@ Les champs des combattants sont dans [gameplay.md](gameplay.md).
 | `$6791`, `$6917` (BW-RAM) | Tables HDMA des rayons | `$2A:A36D` |
 | `$6C00` et suivantes (BW-RAM) | Images de combattants décompressées | commande 13 |
 
+## Contenu de la ROM
+
+`scripts/analyze.sh` calcule la place exacte de chaque donnée connue (`tools/gamedata/coverage.py`). Aucun octet n'est à
+la fois du code suivi et une donnée extraite, alors que les deux analyses sont indépendantes.
+
+| Contenu | Octets | Part |
+|---|---:|---:|
+| Graphismes | 1 684 055 | 53,5 % |
+| Remplissage | 447 042 | 14,2 % |
+| Son | 338 436 | 10,8 % |
+| Sprites composés | 161 408 | 5,1 % |
+| Code | 131 250 | 4,2 % |
+| Rectangles de collision | 69 024 | 2,2 % |
+| Tables | 65 423 | 2,1 % |
+| Animations | 52 063 | 1,7 % |
+| Cartes de tuiles | 38 576 | 1,2 % |
+| Textes | 15 506 | 0,5 % |
+| Palettes | 14 801 | 0,5 % |
+| **Non identifié** | **128 068** | **4,1 %** |
+
+Principales zones non identifiées :
+
+| Adresse | Octets | Ce que l'on sait |
+|---|---:|---|
+| `$9F:8000` | 13 779 | jamais lue pendant les essais ; forte entropie, donc sans doute des données compressées |
+| `$0A:C5C7` | 11 712 | lue en partie par le code de l'ordinateur (`$2A:B405`) |
+| `$06:D5DE`, `$02:BA40`, `$00:9B0F` | 12 525 | sprites composés des menus et de l'introduction |
+| `$3D:8000`, `$3D:9D9B` | 10 159 | tables des coups et des techniques, décrites plus bas, de taille totale inconnue |
+| `$01:8FD0`, `$89:C0F2` | 9 527 | jamais lues pendant les essais |
+| `$06:BDC4` | 5 330 | texte du générique, non décodé |
+
 ## Tables de la ROM
 
 | Adresse | Contenu | Index |
 |---|---|---|
 | `$00:9315`, `$00:944E` | code principal et routine de trame | mode `$32` / `$36` |
 | `$00:BA4E` | arène en vol ou non | décor |
+| `$00:82F6` | ombre ou non : un bit par image | personnage |
+| `$00:98D6`, `$00:DCA8` | banque d'échantillons et bloc de partition | morceau |
+| `$00:BBE0` | décors, 9 octets | décor |
+| `$00:DB98` | voix | numéro |
+| `$00:DC30` | blocs envoyés au processeur sonore | numéro |
 | `$00:DD48` | sons d'un personnage, 9 octets | personnage |
+| `$01:8304` | variante de palette des combattants | décor |
+| `$01:848B`, `$01:849F` | graphismes et palette des objets d'un personnage | personnage |
 | `$01:81C2` | réglages des combats de l'histoire, 8 octets | étape |
 | `$01:88DE` | scripts d'animation | jeu d'animations, état |
+| `$02:BDFA` | citation de victoire | gagnant, perdant |
+| `$03:8140` | palettes des portraits, 2 × 16 couleurs | personnage |
+| `$06:8386` | messages | numéro |
 | `$08:8000`, `$09:8000` | ressources graphiques (11 octets), palettes (5 octets) | numéro |
+| `$09:87D2`, `$09:87F0` | morceaux et ressource de chaque image | personnage, image |
+| `$09:B258`, `$09:B26E` | sprites des objets ; ombres | genre, suite, image ; personnage, taille |
 | `$0D:D68A` | reculs : durée, vitesses X et Y | réaction |
 | `$0D:E11F`, `$0D:E175` | décor de départ, transitions | jeu de décors |
 | `$0D:F2E6` | manipulations | numéro |

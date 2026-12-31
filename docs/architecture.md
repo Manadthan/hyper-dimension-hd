@@ -65,12 +65,16 @@ Le combattant 1 passe toujours avant le combattant 2. Le moteur reconstruit devr
 ## Modules du dépôt
 
 ```
-tools/snes            image ROM, en-tête, bus mémoire, registres, compression   (aucune dépendance interne)
-tools/disassembler    opcodes, traceur à deux CPU, annotations, listing         -> snes
-tools/verification    réassemblage et comparaison binaire                       -> disassembler, snes
-tools/rom_analyzer    ligne de commande et rapports                             -> tous les précédents
-tools/gamedata        lecture des tables du jeu (coups, projectiles, images)    -> snes
-tools/tracing         scénarios, traces, comparaison avec l'analyse             -> tous les précédents
+tools/snes              image ROM, bus, registres, compression, tuiles, PNG, BRR  (aucune dépendance interne)
+tools/disassembler      opcodes, traceur à deux CPU, SPC700, annotations, listing -> snes
+tools/verification      réassemblage et comparaison binaire                       -> disassembler, snes
+tools/gamedata          tables du jeu : coups, images, animations, objets, décors, écrans, textes, son, et place de
+                        chaque donnée dans la ROM (coverage)                      -> disassembler, snes
+tools/rom_analyzer      ligne de commande et rapports                             -> tous les précédents
+tools/tracing           scénarios, traces, comparaison de l'analyse et des ressources avec le jeu en marche
+                                                                                  -> tous les précédents
+tools/animation_editor  visionneuse des ressources ; l'édition viendra avec le mode HD   (aucune dépendance interne)
+tools/asset_extractor   écrit les ressources dans assets/classic   -> snes, disassembler, gamedata, rom_analyzer, animation_editor
 decomp/memory         bus SA-1 en C11, sans dépendance à la plateforme
 decomp/annotations.json   entrées, tables et noms justifiés un par un
 ```
@@ -96,4 +100,5 @@ jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifie
 | `tests/cpu` | 256 opcodes × M/X contre asar et ca65 ; bus Python contre bus C ; lecture et comparaison des traces |
 | `tests/sa1` | Traceur sur programmes fabriqués et sur 4 programmes SA-1 libres ; formats de compression |
 | `tests/gameplay` | Contrôles des règles de combat, sur données fabriquées : ils acceptent le bon cas et voient l'écart |
-| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; absence de ROM dans Git |
+| `tests/graphics` | Formats (tuiles, PNG, sprites, animations, BRR, SPC700) sur données fabriquées ; contenu extrait de la vraie ROM |
+| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; absence de ROM dans Git |

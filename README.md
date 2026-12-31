@@ -3,7 +3,7 @@
 Reconstruction progressive du moteur de *Dragon Ball Z: Hyper Dimension* (Super Famicom, 1996), en vue d'un
 portage natif Android avec un mode Classic fidèle et un mode HD Pixel Art.
 
-**État : phase 2 (CPU et SA-1).** Il n'y a pas encore de jeu jouable, ni de fonction du jeu reconstruite en C.
+**État : phase 3 (extraction des ressources).** Il n'y a pas encore de jeu jouable, ni de fonction du jeu reconstruite en C.
 Ce dépôt ne contient ni ROM, ni graphismes, ni sons, ni désassemblage du jeu : vous devez fournir votre propre ROM.
 
 ## Démarrage (Ubuntu 24.04)
@@ -19,6 +19,13 @@ scripts/analyze.sh verify     # réassemble le code trouvé et le compare à la 
 
 cmake -S . -B build -G Ninja && cmake --build build
 ctest --test-dir build -j4 --output-on-failure
+```
+
+Pour extraire et regarder les ressources, sur votre machine uniquement :
+
+```bash
+PYTHONPATH=tools python3 -m asset_extractor      # quelques secondes ; écrit dans assets/classic, ignoré par Git
+xdg-open assets/classic/visionneuse.html         # animations, rectangles, décors, écrans, textes, sons
 ```
 
 Pour comparer l'analyse au jeu réel :
@@ -51,7 +58,20 @@ indiquée par `--rom` ou par la variable `HDHD_ROM`. Sans ROM, tout compile et l
 Détails : [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
 [architecture.md](docs/architecture.md) (rôle des deux processeurs, commandes du SA-1),
 [memory_map.md](docs/memory_map.md), [gameplay.md](docs/gameplay.md) (combattants, états, dégâts, décors),
-[graphics_pipeline.md](docs/graphics_pipeline.md).
+[graphics_pipeline.md](docs/graphics_pipeline.md), [audio.md](docs/audio.md),
+[asset_formats.md](docs/asset_formats.md) (fichiers extraits).
+
+| Ressources extraites | Nombre |
+|---|---:|
+| Images de combattants | 1 954 |
+| Scripts d'animation | 2 560 |
+| Images d'objets | 705 |
+| Décors, tous comparés au jeu en marche | 18 |
+| Écrans recomposés, dont 6 jamais observés | 21 |
+| Messages, rendus en images | 122 |
+| Musiques, effets, voix | 20, 111, 46 |
+
+Avec le code et le remplissage, 96 % de la ROM sont identifiés.
 
 Les règles relevées expliquent, à l'unité près, les 595 pertes de ki observées. Les 1 952 images de combattants
 décompressées par nos outils sont identiques à celles du jeu.

@@ -2,32 +2,21 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from local_rom import INFO, PATH, ROM, TRACE_REASON
 
 from disassembler.annotations import Annotations, load_annotations
 from disassembler.system import analyze
 from gamedata.tables import GameTables
-from rom_analyzer.identify import identify
-from rom_analyzer.locate import find_rom
 from snes.bus import MAIN, SA1
 from snes.header import find_header
-from snes.rom import RomError, load_rom
 from tracing import facts
-from tracing.__main__ import HD_TRACE, play
+from tracing.__main__ import play
 from tracing.compare import compare
 from tracing.scenarios import CONTROLLED, CONTROLLED_START, controlled, flight, versus
 from tracing.report import sa1_commands
 from tracing.traces import Trace, snapshots
 
-try:
-    PATH = find_rom()
-    ROM = load_rom(PATH)
-    INFO = identify(ROM)
-    REASON = None if (INFO["known_dump"] or {}).get("reference") else "la ROM locale n'est pas la version de référence"
-except RomError:
-    REASON = "ROM locale absente"
-if REASON is None and not HD_TRACE.exists():
-    REASON = "hd_trace absent (scripts/bootstrap_tracer.sh)"
-pytestmark = pytest.mark.skipif(REASON is not None, reason=REASON or "")
+pytestmark = pytest.mark.skipif(TRACE_REASON is not None, reason=TRACE_REASON or "")
 HUD_TILES = 0x00A441
 
 

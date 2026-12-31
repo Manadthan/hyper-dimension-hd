@@ -1037,6 +1037,111 @@
       "name": "sa1_command_15_draw_clipped",
       "domain": "commandes SA-1",
       "why": "Image composite coupée en haut de l'écran."
+    },
+    {
+      "cpu": "SA-1",
+      "address": "00:8212",
+      "name": "sa1_fighter_shadow",
+      "domain": "affichage",
+      "why": "Ombre d'un combattant : bit de l'image dans la table $00:82F6, puis taille selon la hauteur, sprite pris dans $09:B26E."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:B341",
+      "name": "map_buffer_clear",
+      "domain": "affichage",
+      "why": "Efface la carte de tuiles préparée en $7E:6000, à partir de X."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:B367",
+      "name": "map_buffer_write",
+      "domain": "affichage",
+      "why": "Copie une liste de mots de carte vers $7E:6000 ; $FFF0 passe à la ligne suivante, les autres commandes sont à partir de $FFF1."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:84B3",
+      "name": "fighter_extra_graphics_load",
+      "domain": "ressources",
+      "why": "Programme le transfert vers la VRAM (Y) de la ressource A, propre à une technique, pour le combattant X."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "01:84EF",
+      "name": "fighter_extra_palette_load",
+      "domain": "ressources",
+      "why": "Charge la palette A à la place de celle des projectiles du combattant X ($0100 ou $0120 du tampon)."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:8AAD",
+      "name": "glyph_copy",
+      "domain": "interface",
+      "why": "Copie les quatre tuiles n, n+1, n+16 et n+17 d'un glyphe des polices de $7E:8000. Numérotation vérifiée par le rendu des 122 messages."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "02:93B4",
+      "name": "palette_script_step",
+      "domain": "affichage",
+      "why": "Trois minuteries de 6 octets en $1A10 : chacune fait avancer une liste de palettes, par exemple le fondu du ciel en $03:EFDA."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DB61",
+      "name": "voice_start",
+      "domain": "son",
+      "why": "Prépare l'envoi d'une voix : pointeur dans $00:DB98, tampon $3700 du SPC700, effet sonore $36."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DE9F",
+      "name": "voice_play",
+      "domain": "son",
+      "why": "Demande une voix : numéro A, multiplié par 3 pour l'index de $00:DB98. Appelée par la commande $A1 des animations."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DDA2",
+      "name": "sound_restart",
+      "domain": "son",
+      "why": "Réinitialise le pilote sonore ($00:D85D), arrête la voix en cours et vide les files de sons."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DE0A",
+      "name": "music_load",
+      "domain": "son",
+      "why": "Numéro de morceau -> bloc par la table $00:DCA8, puis envoi par sound_bank_load."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:DE5A",
+      "name": "music_play",
+      "domain": "son",
+      "why": "Met en file un morceau, combiné aux options lues dans $00:DCE8 ; à partir de $80, c'est un ordre au pilote."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:CB4C",
+      "name": "mode_00_test_menu",
+      "domain": "modes",
+      "why": "Mode 0 : menu d'essai resté dans la ROM. Aucun menu du jeu n'y mène ; atteint seulement en modifiant la mémoire."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:CC57",
+      "name": "test_menu_frame",
+      "domain": "modes",
+      "why": "Routine de trame du mode 0 : saute à l'essai choisi, dont l'adresse est en $0687."
+    },
+    {
+      "cpu": "S-CPU",
+      "address": "00:CCE9",
+      "name": "test_stage_viewer",
+      "domain": "modes",
+      "why": "Essai des décors : choix de 0 à 17 puis chargement par stage_load. Utilisé par le scénario stage_viewer."
     }
   ],
   "switches": [

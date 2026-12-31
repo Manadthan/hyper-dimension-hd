@@ -1,4 +1,5 @@
 // Joue la ROM sans affichage avec le cœur de Mesen 2 et enregistre ce que font les deux processeurs.
+// Un fichier .spc est accepté à la place de la ROM : seules les commandes end et audio servent alors.
 //
 //   hd_trace ROM SCÉNARIO DOSSIER
 //
@@ -10,6 +11,8 @@
 //   snap A B PAS           WRAM $0000-$1FFF, I-RAM et BW-RAM dans snap.bin, toutes les PAS images
 //   watch A B              journal des écritures de A à B (adresses canoniques en hexadécimal) dans watch.bin
 //   poke N ADR VAL [C V]   force un octet à l'image N, seulement si l'octet C vaut V : expérience, pas une partie normale
+//   audio                  son du jeu dans audio.wav (32 kHz stéréo, sans traitement)
+//   fast                   n'enregistre pas l'exécution : images, mémoire et son seulement, sans autre différence
 //   ram zeros|ones|random  contenu des RAM à la mise sous tension
 //
 // Sorties binaires, petit-boutistes, décrites près de leur écriture et lues par tools/tracing/traces.py.
@@ -24,10 +27,13 @@
 #include "Core/SNES/SnesCpu.h"
 #include "Core/SNES/SnesCpuTypes.h"
 #include "Core/SNES/SnesMemoryManager.h"
+#include "Core/SNES/SnesPpu.h"
 #include "Core/Shared/BaseControlDevice.h"
 #include "Core/Shared/BaseControlManager.h"
 #include "Core/Shared/Emulator.h"
 #include "Core/Shared/EmuSettings.h"
+#include "Core/Shared/Audio/SoundMixer.h"
+#include "Core/Shared/Interfaces/IAudioDevice.h"
 #include "Core/Shared/Interfaces/IInputProvider.h"
 #include "Core/Shared/Interfaces/INotificationListener.h"
 #include "Core/Shared/MemoryOperationType.h"
@@ -52,6 +58,36 @@ struct Scenario
 	vector<Snap> snaps;
 	vector<Range> watches;
 	RamState ram = RamState::AllZeros;
+	bool audio = false, fast = false;
+};
+
+constexpr uint32_t AudioRate = 32000; // cadence du DSP
+
+class AudioCapture final : public IAudioDevice
+{
+	vector<int16_t> _samples;
+
+public:
+	void PlayBuffer(int16_t* buffer, uint32_t count, uint32_t, bool stereo) override
+	{
+		_samples.insert(_samples.end(), buffer, buffer + count * (stereo ? 2 : 1));
+	}
+	void Stop() override {}
+	void Pause() override {}
+	void ProcessEndOfFrame() override {}
+	string GetAvailableDevices() override { return ""; }
+	void SetAudioDevice(string) override {}
+	AudioStatistics GetStatistics() override { return {}; }
+
+	void Write(const string& path) const
+	{
+		uint32_t bytes = (uint32_t)(_samples.size() * 2), riff = bytes + 36, format = 16, second = AudioRate * 4;
+		uint16_t head[] = { 1, 2 }, tail[] = { 4, 16 };
+		std::ofstream out(path, ios::binary);
+		out.write("RIFF", 4).write((char*)&riff, 4).write("WAVEfmt ", 8).write((char*)&format, 4).write((char*)head, 4);
+		out.write((char*)&AudioRate, 4).write((char*)&second, 4).write((char*)tail, 4).write("data", 4).write((char*)&bytes, 4);
+		out.write((const char*)_samples.data(), bytes);
+	}
 };
 
 [[noreturn]] void Fail(const string& message)
@@ -112,6 +148,11 @@ Scenario ParseScenario(const string& path)
 			in >> a >> std::hex >> b >> c;
 			if(!in.fail() && !(in >> guard >> expected)) { guard = 0; in.clear(); }
 			s.pokes.insert({ a, { b, (uint8_t)c, guard, (uint8_t)expected } });
+		} else if(cmd == "audio") {
+			s.audio = true;
+		} else if(cmd == "fast") {
+			s.fast = true;
+			continue;
 		} else if(cmd == "ram") {
 			string kind;
 			in >> kind;
@@ -294,7 +335,9 @@ class Tracer final : public IHdTrace, public INotificationListener, public IInpu
 		if(_done) { return; }
 		if(_s.shots.count(_frame)) { Screenshot(_dir + "/shot_" + std::to_string(_frame) + ".png"); }
 		if(_s.dumps.count(_frame)) {
-			// DUMPS : WRAM 128 Kio, I-RAM 2 Kio, BW-RAM 8 Kio, VRAM 64 Kio, CGRAM 512, OAM 544, registres écrits $2100-$43FF.
+			// DUMPS : WRAM 128 Kio, I-RAM 2 Kio, BW-RAM 8 Kio, VRAM 64 Kio, CGRAM 512, OAM 544, registres écrits $2100-$43FF,
+			// RAM du processeur sonore 64 Kio, registres du DSP 128, puis 17 mots : défilements X et Y des 4 plans, matrice du
+			// mode 7, ses défilements et son centre, couleur fixe. Lu par tools/tracing/traces.py (Dump).
 			std::ofstream out(_dir + "/dump_" + std::to_string(_frame) + ".bin", ios::binary);
 			Append(out, MemoryType::SnesWorkRam, 0x20000);
 			Append(out, MemoryType::Sa1InternalRam, 0x800);
@@ -303,6 +346,21 @@ class Tracer final : public IHdTrace, public INotificationListener, public IInpu
 			Append(out, MemoryType::SnesCgRam, 0x200);
 			Append(out, MemoryType::SnesSpriteRam, 0x220);
 			out.write((const char*)_regs + 0x2100, 0x2300);
+			Append(out, MemoryType::SpcRam, 0x10000);
+			Append(out, MemoryType::SpcDspRegisters, 0x80);
+			const SnesPpuState& ppu = _console->GetPpu()->GetState();
+			uint16_t words[17];
+			for(int i = 0; i < 4; i++) {
+				words[2 * i] = ppu.Layers[i].HScroll;
+				words[2 * i + 1] = ppu.Layers[i].VScroll;
+				words[8 + i] = (uint16_t)ppu.Mode7.Matrix[i];
+			}
+			words[12] = (uint16_t)ppu.Mode7.HScroll;
+			words[13] = (uint16_t)ppu.Mode7.VScroll;
+			words[14] = (uint16_t)ppu.Mode7.CenterX;
+			words[15] = (uint16_t)ppu.Mode7.CenterY;
+			words[16] = ppu.FixedColor;
+			out.write((const char*)words, sizeof(words));
 		}
 		for(const Snap& s : _s.snaps) {
 			if(_frame >= s.first && _frame <= s.last && (_frame - s.first) % s.step == 0) {
@@ -337,7 +395,7 @@ public:
 	{
 		int id = Index(type);
 		Cpu& c = _cpu[id];
-		if(!c.state) { return; }
+		if(!c.state || _s.fast) { return; }
 		uint32_t pc = c.state->K << 16 | c.state->PC;
 		uint64_t now = Clock(id);
 		if(c.count[c.pc]) { c.cycles[c.pc] += now - c.start; }
@@ -354,14 +412,14 @@ public:
 		int id = Index(type);
 		(void)from;
 		_cpu[id].flow = false;
-		_edges.Add((uint64_t)(id + 1) << 60 | (uint64_t)(nmi ? 2 : 1) << 56 | to);
+		if(!_s.fast) { _edges.Add((uint64_t)(id + 1) << 60 | (uint64_t)(nmi ? 2 : 1) << 56 | to); }
 	}
 
 	void Read(CpuType type, uint32_t addr, uint8_t value, MemoryOperationType op) override
 	{
 		int id = Index(type);
 		Cpu& c = _cpu[id];
-		if(!c.state) { return; }
+		if(!c.state || _s.fast) { return; }
 		if(op == MemoryOperationType::ExecOpCode) {
 			if(addr == c.pc) { c.flow = IsFlow(value); }
 			return;
@@ -383,7 +441,7 @@ public:
 		Cpu& c = _cpu[id];
 		if(!c.state || op != MemoryOperationType::Write) { return; }
 		uint32_t to = Canonical(id, addr, BwPage(id));
-		_access.Add((uint64_t)(id + 1) << 60 | (uint64_t)1 << 56 | (uint64_t)c.pc << 24 | to);
+		if(!_s.fast) { _access.Add((uint64_t)(id + 1) << 60 | (uint64_t)1 << 56 | (uint64_t)c.pc << 24 | to); }
 		if(to >= 0x2100 && to < 0x4400 && (to < 0x3000 || to >= 0x4000)) {
 			if(!id && to == 0x420B) { LogDma(value, false); }
 			if(!id && to == 0x420C && value != _regs[to]) { LogDma(value, true); }
@@ -411,6 +469,7 @@ public:
 	{
 		if(type == ConsoleNotificationType::GameLoaded) {
 			_console = dynamic_cast<SnesConsole*>(_emu.GetConsoleUnsafe());
+			if(_console && _emu.GetRomInfo().Format == RomFormat::Spc) { _emu.HdTrace = nullptr; return; }
 			if(!_console || !_console->GetCartridge()->GetSa1()) { Fail("ce n'est pas une cartouche SA-1"); }
 			_cpu[0].state = &_console->GetCpu()->GetState();
 			_cpu[1].state = &_console->GetCartridge()->GetSa1()->GetCpuState();
@@ -469,12 +528,21 @@ int main(int argc, char** argv)
 	settings->GetPreferences().AutoSaveStateDelay = 0;
 	settings->GetEmulationConfig().EmulationSpeed = 0; // vitesse maximale
 
+	settings->GetAudioConfig().SampleRate = AudioRate;
+	settings->GetAudioConfig().DisableDynamicSampleRate = true;
+	AudioCapture audio;
+	if(scenario.audio) { emu.GetSoundMixer()->RegisterAudioDevice(&audio); }
+
 	auto tracer = std::make_shared<Tracer>(emu, scenario, dir);
 	emu.GetNotificationManager()->RegisterNotificationListener(tracer);
 	emu.HdTrace = tracer.get();
 	if(!emu.LoadRom(VirtualFile(argv[1]), VirtualFile(""))) { Fail("ROM refusée par Mesen"); }
 	tracer->finished.Wait();
 	emu.Stop(false, true, false);
+	if(scenario.audio) {
+		emu.GetSoundMixer()->RegisterAudioDevice(nullptr);
+		audio.Write(dir + "/audio.wav");
+	}
 	tracer->Save();
 	emu.Release();
 	return 0;

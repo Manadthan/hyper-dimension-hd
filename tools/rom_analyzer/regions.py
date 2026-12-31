@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from collections.abc import Iterable
 
 from disassembler.system import SystemAnalysis, byte_writes
 from disassembler.tracer import LEVELS
@@ -27,8 +28,11 @@ def _runs(owner: list):
             start = i
 
 
-def build_regions(a: SystemAnalysis) -> tuple[list[dict], list[dict]]:
-    """Renvoie (régions de code, régions de données) ; ensemble, elles couvrent toute la ROM."""
+def build_regions(a: SystemAnalysis, known: Iterable[tuple[int, int, str]] = ()) -> tuple[list[dict], list[dict]]:
+    """Renvoie (régions de code, régions de données) ; ensemble, elles couvrent toute la ROM.
+
+    `known` : (offset, taille, contenu) des données déjà identifiées (gamedata.coverage).
+    """
     size, bus = a.rom.size, a.bus
     owner: list = [None] * size           # étiquette par octet
     first_pc: dict[int, int] = {}
@@ -53,6 +57,10 @@ def build_regions(a: SystemAnalysis) -> tuple[list[dict], list[dict]]:
             for i in range(off, off + len(table["entries"]) * table["width"]):
                 if owner[i] is None:
                     owner[i] = ("pointer_table", f"${addr:06X}", table["confidence"])
+    for start, length, kind in known:
+        for i in range(start, start + length):
+            if owner[i] is None:
+                owner[i] = ("data", kind, None)
     data = a.rom.data
     pos = 0
     while pos < size:                     # longues suites d'un même octet
@@ -77,6 +85,8 @@ def build_regions(a: SystemAnalysis) -> tuple[list[dict], list[dict]]:
             region |= {"kind": "unknown", "entropy": round(entropy(data[start:end]), 2)}
         else:
             region |= {"kind": tag[0], "detail": tag[1], "confidence": tag[2]}
+            if tag[0] == "data":
+                region |= {"kind": tag[1], "detail": None}
         other.append(region)
     return code, other
 

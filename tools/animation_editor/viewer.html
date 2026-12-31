@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Ressources extraites</title>
+<style>
+:root { color-scheme: dark; --line: #3a3f4b; --soft: #a8afbd; --on: #ffb454; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #16181d; color: #eceff4; }
+nav, .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .6rem 1rem; border-bottom: 1px solid var(--line); }
+button, select, input { font: inherit; color: inherit; background: #242832; border: 1px solid var(--line); border-radius: 6px; padding: .3rem .7rem; }
+button { cursor: pointer; }
+button[aria-pressed=true] { border-color: var(--on); color: var(--on); }
+:focus-visible { outline: 2px solid var(--on); }
+main { padding: 1rem; }
+canvas, img { image-rendering: pixelated; }
+canvas { background: #2b3040; border: 1px solid var(--line); max-width: 100%; }
+.stage { display: grid; grid-template-columns: minmax(0, 640px) minmax(16rem, 1fr); gap: 1rem; }
+@media (max-width: 900px) { .stage { grid-template-columns: 1fr; } }
+.grid { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
+figure { margin: 0; padding: .5rem; background: #2b3040; border-radius: 6px; }
+figure img { display: block; max-width: 100%; }
+figcaption, .soft { color: var(--soft); font-size: 13px; }
+ol { max-height: 24rem; overflow: auto; margin: .5rem 0; padding-left: 2.5rem; font-variant-numeric: tabular-nums; }
+li[aria-current] { color: var(--on); }
+.key { display: inline-block; width: .8em; height: .8em; margin: 0 .3em 0 .8em; }
+</style>
+<nav id="tabs"></nav>
+<main id="main"></main>
+<script>
+const FIGHTERS = ["goku", "vegeta", "gohan", "gotenks", "vegetto", "piccolo", "freezer", "cell", "mr_buu", "buu"];
+const COLORS = { corps: "#5aa9ff", attaque: "#ff5a5a", garde: "#ffd84d", touchable: "#63e08a" };
+const RATE = 60.0988, WAIT = 12;
+const main = document.getElementById("main");
+let timer = 0;
+
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+const loaded = {};
+const load = name => loaded[name] ??= new Promise((done, fail) =>
+  document.head.append(el("script", { src: `visionneuse/${name}.js`, onload: () => done(window.HD[name]), onerror: fail })));
+
+/* État du dessin à chaque trame, en rejouant le script depuis le début comme le jeu. */
+function timeline(commands) {
+  const steps = [], state = { image: null, x: 0, y: 0, flip: 0 };
+  let loops = false, notes = [];
+  commands.forEach((c, index) => {
+    if (c.type === "decalage") Object.assign(state, { x: c.x, y: c.y });
+    else if (c.type === "retournement") state.flip = c.valeur;
+    else if (c.type === "fin") loops = c.boucle;
+    else if (c.type === "image" || c.type === "attente") {
+      if (c.image !== null && c.image !== 0xEEEE) state.image = c.image;
+      steps.push({ ...state, index, length: c.duree ?? WAIT, notes });
+      notes = [];
+    } else notes.push(c);
+  });
+  return { steps, loops };
+}
+
+async function fighters() {
+  const pick = el("select", { ariaLabel: "Personnage" }, ...FIGHTERS.map(n => el("option", { textContent: n })));
+  const state = el("select", { ariaLabel: "Animation" }), play = el("button", { textContent: "Pause" });
+  const speed = el("select", { ariaLabel: "Vitesse" }, ...[1, .5, .25, .1].map(v => el("option", { value: v, textContent: `× ${v}` })));
+  const boxes = el("input", { type: "checkbox", checked: true }), next = el("button", { textContent: "Image suivante" });
+  const canvas = el("canvas", { width: 640, height: 480 }), list = el("ol"), info = el("p", { className: "soft" }), sheet = el("div", { className: "grid" });
+  main.append(el("div", { className: "bar" }, pick, state, play, next, speed, el("label", {}, boxes, " Rectangles")),
+    el("p", {}, ...Object.entries(COLORS).flatMap(([n, c]) => { const k = el("span", { className: "key" }); k.style.background = c; return [k, n]; })),
+    el("div", { className: "stage" }, canvas, el("div", {}, info, list)), el("h2", { textContent: "Images" }), sheet);
+  const g = canvas.getContext("2d"), cache = {};
+  let data, line, position = 0, clock = 0, running = true;
+
+  const picture = n => {
+    const i = data.images[n];
+    if (!i?.fichier) return null;
+    const src = `combattants/${pick.value}/images/${i.fichier}`;
+    return cache[src] ??= Object.assign(new Image(), { src });
+  };
+  function draw() {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, 640, 480);
+    g.imageSmoothingEnabled = false;
+    g.setTransform(3, 0, 0, 3, 320, 400);
+    g.fillStyle = "#596078";
+    g.fillRect(-107, 0, 214, .5);
+    const s = line.steps[position];
+    if (!s) return;
+    const image = data.images[s.image], bitmap = picture(s.image);
+    if (bitmap?.complete) {
+      g.save();
+      g.translate(s.x, s.y);
+      g.scale(s.flip & 0x40 ? -1 : 1, s.flip & 0x80 ? -1 : 1);
+      g.drawImage(bitmap, -image.ancre[0], -image.ancre[1]);
+      g.restore();
+    } else if (bitmap) bitmap.onload = draw;
+    if (boxes.checked) for (const [role, left, top, right, bottom] of image?.rectangles ?? []) {
+      g.strokeStyle = COLORS[role];
+      g.lineWidth = .7;
+      g.strokeRect(left, top, right - left, bottom - top);
+    }
+    [...list.children].forEach((li, i) => i === s.index ? li.setAttribute("aria-current", "true") : li.removeAttribute("aria-current"));
+    info.textContent = `Image ${s.image}, ${s.length} trames. ${line.loops ? "L'animation boucle." : "La dernière image reste affichée."}`;
+  }
+  function advance() {
+    if (position + 1 < line.steps.length) position++;
+    else position = 0;
+    clock = 0;
+    draw();
+  }
+  function show() {
+    line = timeline(data.animations[state.value]);
+    position = clock = 0;
+    list.replaceChildren(...data.animations[state.value].map(({ type, ...rest }) =>
+      el("li", { textContent: `${type} ${Object.entries(rest).filter(([k]) => k !== "octets").map(([k, v]) => `${k} ${v}`).join(", ")}` })));
+    draw();
+  }
+  async function change() {
+    data = await load(pick.value);
+    state.replaceChildren(...data.animations.map((_, i) => el("option", { value: i, textContent: `État $${i.toString(16).toUpperCase().padStart(2, "0")}` })));
+    sheet.replaceChildren(...data.images.filter(i => i.fichier).map(i => el("figure", {},
+      el("img", { loading: "lazy", alt: "", src: `combattants/${pick.value}/images/${i.fichier}` }), el("figcaption", { textContent: i.numero }))));
+    show();
+  }
+  pick.onchange = change;
+  state.onchange = show;
+  boxes.onchange = draw;
+  next.onclick = () => { running = false; play.textContent = "Lecture"; advance(); };
+  play.onclick = () => { running = !running; play.textContent = running ? "Pause" : "Lecture"; };
+  timer = setInterval(() => {
+    if (!running || !line?.steps.length) return;
+    clock += RATE / 30 * speed.value;
+    if (clock >= line.steps[position].length) advance();
+  }, 1000 / 30);
+  await change();
+}
+
+const gallery = items => el("div", { className: "grid" }, ...items.map(([src, text]) =>
+  el("figure", {}, el("img", { loading: "lazy", alt: "", src }), el("figcaption", { textContent: text }))));
+
+async function objects() {
+  for (const kind of await load("objets")) {
+    main.append(el("h2", { textContent: `${kind.genre}. ${kind.nom}` }), gallery(kind.suites.flatMap((s, n) => s.images
+      .filter(i => i.fichier).map(i => [`objets/${String(kind.genre).padStart(2, "0")}/${i.fichier}`, i.fichier.slice(0, -4)]))));
+  }
+}
+async function stages() {
+  main.append(gallery((await load("decors")).flatMap(d => Object.entries(d.plans).map(([n, f]) => [`decors/${f}`, `Décor ${d.numero}, ${n}, mode ${d.mode}`]))));
+}
+async function screens() {
+  const s = await load("ecrans");
+  main.append(el("h2", { textContent: "Plans" }), gallery(s.plans.map(p => [`ecrans/plans/${p.nom}.png`, p.nom + (p.observe ? "" : " (jamais observé)")])),
+    el("h2", { textContent: "Planches de tuiles" }), gallery(s.planches.map(p => [`ecrans/planches/${p.nom}.png`, p.nom])));
+}
+async function texts() {
+  main.append(gallery((await load("textes")).messages.flatMap(m => m.images.map(f => [`textes/${f}`, f.slice(0, -4)]))));
+}
+async function audio() {
+  const row = (src, text) => el("figure", {}, el("audio", { controls: true, preload: "none", src }), el("figcaption", { textContent: text }));
+  main.append(el("p", { textContent: "Les musiques sont dans audio/musiques, au format .spc : ouvrez-les avec un lecteur de musique Super Famicom." }),
+    el("h2", { textContent: "Voix" }), el("div", { className: "grid" }, ...(await load("voix")).map((v, i) => row(`audio/voix/${v.fichier}`, `Voix ${i}`))));
+  for (const [name, items] of Object.entries(await load("echantillons")))
+    main.append(el("h2", { textContent: name }), el("div", { className: "grid" }, ...items.map(i => row(`audio/echantillons/${i.fichier}`, `Instrument ${i.instrument}`))));
+}
+
+const TABS = { Combattants: fighters, Objets: objects, Décors: stages, Écrans: screens, Textes: texts, Audio: audio };
+for (const [name, open] of Object.entries(TABS)) {
+  const button = el("button", { textContent: name, ariaPressed: "false" });
+  button.onclick = () => {
+    clearInterval(timer);
+    main.replaceChildren();
+    document.querySelectorAll("#tabs button").forEach(b => b.ariaPressed = String(b === button));
+    open().catch(() => main.append("Données absentes : relancez l'extraction."));
+  };
+  document.getElementById("tabs").append(button);
+}
+document.querySelector("#tabs button").click();
+</script>
+</html>

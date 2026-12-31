@@ -77,11 +77,31 @@ Commandes envoyées dans le code suivi : 2, 3, 4, 5, 10, 13, 14, 15 ; ce sont au
 utilise son unité arithmétique (`$2250-$2254`, `$2306-$2307`). Aucun accès direct à son DMA au-delà de
 l'initialisation, ni à son lecteur de bits, n'a été relevé.
 
+### Ressources
+
+Les graphismes, palettes, animations, rectangles, décors, écrans, textes et sons sont extraits de la ROM par nos
+outils, puis comparés au jeu en marche :
+
+| Contrôle | Résultat |
+|---|---|
+| Images de jeu redessinées depuis la mémoire, contre captures | 113 identiques au pixel près sur 113 rendues |
+| Décors, case par case | 18 sur 18 |
+| Plans d'écran | 15 vus et exacts, 6 jamais vus |
+| Mémoire du processeur sonore en combat | pilote, tables et échantillons identiques |
+| Pilote sonore réassemblé par asar | 1 945 instructions, 0 octet différent |
+| Morceau exporté contre son du jeu | identique pour une partie des extraits, proche pour les autres |
+
+Détails et limites : [graphics_pipeline.md](graphics_pipeline.md), [audio.md](audio.md),
+[asset_formats.md](asset_formats.md). La place de chaque donnée est dans [memory_map.md](memory_map.md) ; 4 % de la ROM
+restent non identifiés.
+
 ### Structure du jeu
 
 - **Interruptions** : seule la NMI a été observée (202 261 fois) ; aucune IRQ, d'un processeur vers l'autre ou d'ailleurs.
 - **Modes** : `$00:9315` (15 pointeurs longs, indexés par `$32`) donne le code principal, `$00:944E` la routine NMI.
   Les entrées 2 et 3 sont nulles dans les deux tables.
+- **Mode 0** : menu d'essai resté dans la ROM (`$00:CB4C`). Aucun menu du jeu n'y mène. Son essai de décors (`$00:CCE9`)
+  charge les 18 décors l'un après l'autre ; nous l'utilisons, en modifiant la mémoire, pour les vérifier tous.
 - **Sous-étapes** : `$00:953C` est un `switch` dont la table suit l'appel ; 22 sites, le plus souvent sur `$1A04`.
 - **États des combattants** : `$0F:8004` et la table `$0F:8075`, décrits dans [gameplay.md](gameplay.md).
 - **Objets et effets** : `$0F:B445` met à jour 10 objets de 16 octets en `$3300`.
@@ -90,7 +110,7 @@ l'initialisation, ni à son lecteur de bits, n'a été relevé.
 
 ### Fonctions identifiées
 
-139 routines ont un nom de travail, un domaine et une justification dans `decomp/annotations.json` ;
+154 routines ont un nom de travail, un domaine et une justification dans `decomp/annotations.json` ;
 `reports/routines.csv` les liste avec leurs appels et leur coût. Elles couvrent 93 % du temps du S-CPU et 97 % de
 celui du SA-1, attente comprise. **Les autres routines gardent un nom automatique**, et nommer une routine ne veut pas
 dire que chacune de ses branches est comprise.
@@ -115,11 +135,18 @@ dire que chacune de ses branches est comprise.
 - **Position à l'écran** : 114 cas sur 221 634 où X écran ne suit pas la règle générale restent inexpliqués.
 - **Code non atteint** : 87 motifs ressemblant à un `JSL` vers une routine connue subsistent hors du code suivi (dont 40
   dans la banque `$5F`). La plupart sont probablement des données ; à trier.
-- **80 % de la ROM** n'est pas encore identifié : graphismes, palettes, animations, sons (phase 3).
+- **4 % de la ROM** (128 068 octets) restent non identifiés, contre 80 % à la fin de la phase 2. Les principales zones sont dans
+  [memory_map.md](memory_map.md).
+- **Images et entrées inutilisées** : les 2 165 numéros d'images se répartissent en 1 919 dessins cités par les
+  scripts, 35 dessins jamais cités, 14 assemblages jamais cités et sans graphismes à eux (Goku 147 à 154, Mr. Buu 69 à
+  74) et 197 numéros vides, dont 15 cités, sans doute pour rendre le combattant invisible. Du code pourrait encore
+  afficher directement une image non citée. Les ressources 70, 128, 130 et 131 ont une taille fausse ; aucun code connu
+  ne s'en sert.
+- **Script de Piccolo, état `$D8`** : sa liste d'images de victime serait lue 9 octets trop loin. Dans un essai où cet
+  état a été forcé, le jeu est passé à `$D9` avant de l'atteindre ; nous n'avons pas cherché d'autre chemin.
 
 ## Prochaines analyses
 
-1. Phase 3 : extraire graphismes, palettes, animations et rectangles à partir des tables listées dans
-   [memory_map.md](memory_map.md).
-2. Format des sons et de la musique : partir de `$00:D914` et de la table `$00:DC30`.
-3. Compléter les états et les techniques propres à chaque personnage, avec des scénarios ciblés.
+1. Phase 4 : reconstruire en C les routines comprises, une par une, et les comparer au jeu.
+2. Compléter les états et les techniques propres à chaque personnage, avec des scénarios ciblés.
+3. Sprites composés des menus, texte du générique, zones jamais lues.

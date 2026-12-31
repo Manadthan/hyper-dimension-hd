@@ -5,26 +5,19 @@ Ces tests figent les résultats documentés dans docs/ : toute régression du tr
 import json
 
 import pytest
+from local_rom import INFO, REASON, ROM
 
 from disassembler.annotations import load_annotations
 from disassembler.opcodes import OPCODES
 from disassembler.system import analyze
 from disassembler.tracer import HYPOTHESIS
+from gamedata.coverage import known_regions
 from rom_analyzer import reports
-from rom_analyzer.identify import identify
-from rom_analyzer.locate import find_rom
 from rom_analyzer.regions import build_regions
 from snes.bus import MAIN, SA1
 from snes.header import find_header
-from snes.rom import RomError, load_rom
 from verification.roundtrip import find_asar, roundtrip
 
-try:
-    ROM = load_rom(find_rom())
-    INFO = identify(ROM)
-    REASON = None if (INFO["known_dump"] or {}).get("reference") else "la ROM locale n'est pas la version de référence"
-except RomError as err:
-    REASON = str(err).splitlines()[0]
 pytestmark = pytest.mark.skipif(REASON is not None, reason=REASON or "")
 
 
@@ -75,10 +68,17 @@ def test_nmi_annotation_holds(game):
 
 
 def test_regions_cover_whole_rom(game):
-    code, data = build_regions(game)
+    known = known_regions(ROM)
+    code, data = build_regions(game, known)
     spans = sorted((r["rom_start"], r["rom_end"]) for r in code + data)
     assert spans[0][0] == 0 and spans[-1][1] == ROM.size - 1
     assert all(b[0] == a[1] + 1 for a, b in zip(spans, spans[1:]))
+    # Deux analyses indépendantes : le traceur ne suit jamais une donnée, l'extraction ne lit jamais du code.
+    covered = bytearray(ROM.size)
+    for start, size, _ in known:
+        covered[start:start + size] = b"\1" * size
+    assert not any(any(covered[r["rom_start"]:r["rom_end"] + 1]) for r in code)
+    assert sum(r["size"] for r in data if r["kind"] == "unknown") < 130_000
 
 
 def test_reports_are_written(game, tmp_path):

@@ -9,6 +9,7 @@ from pathlib import Path
 from disassembler.listing import hex24, make_labels, write_listing
 from disassembler.system import SystemAnalysis
 from disassembler.tracer import DEDUCED, HYPOTHESIS, TRACED, CellSource
+from gamedata.coverage import known_regions
 from snes import registers
 from snes.bus import CPUS, MAIN, SA1
 
@@ -49,7 +50,8 @@ def write_identity(info: dict, out: Path) -> None:
 
 def write_all(a: SystemAnalysis, info: dict, out: Path) -> dict:
     write_identity(info, out)
-    code, data = build_regions(a)
+    known = known_regions(a.rom) if a.annotations.names else []    # adresses valables pour cette seule version
+    code, data = build_regions(a, known)
     unresolved = [{"cpu": cpu, "address": hex24(pc), "reason": reason, "level": level}
                   for cpu, t in a.tracers.items() for (pc, reason), level in sorted(t.unresolved.items())]
     summary = _summary(a, code, data, unresolved)
@@ -170,8 +172,9 @@ def _memory_map_md(a: SystemAnalysis, code, data, summary) -> str:
     total = summary["rom_size"]
     L += ["", "## Répartition de la ROM", "", "| Contenu | Octets | Part |", "|---|---:|---:|"]
     names = {"code": "Code", "pointer_table": "Tables de pointeurs", "header": "En-tête et vecteurs",
-             "fill": f"Remplissage (≥ 256 octets identiques)", "unknown": "Non identifié"}
-    L += [f"| {names[k]} | {v:,} | {_pct(v, total)} |".replace(",", " ") for k, v in summary["bytes"].items()]
+             "fill": f"Remplissage (≥ 256 octets identiques)", "unknown": "Non identifié", "table": "Tables de données"}
+    L += [f"| {names.get(k, k.capitalize())} | {v:,} | {_pct(v, total)} |".replace(",", " ")
+          for k, v in sorted(summary["bytes"].items(), key=lambda item: -item[1])]
     L += ["", "## Banques contenant du code", "", "| Banque | Offset ROM | S-CPU | SA-1 | Partagé | Tables | Inconnu |",
           "|---|---|---:|---:|---:|---:|---:|"]
     for b in _banks(a, code, data):
