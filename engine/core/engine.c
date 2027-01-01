@@ -172,10 +172,15 @@ static uint32_t crc32(const uint8_t *data, uint32_t size)
     return ~crc;
 }
 
-engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size)
+bool engine_knows(const uint8_t *rom, uint32_t rom_size)
 {
     enum { KNOWN_SIZE = 0x300000 };
-    if (rom_size != KNOWN_SIZE || crc32(rom, rom_size) != 0xF4AB1557)
+    return rom_size == KNOWN_SIZE && crc32(rom, rom_size) == 0xF4AB1557;
+}
+
+engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size)
+{
+    if (!engine_knows(rom, rom_size))
         return ENGINE_BAD_ROM;
     memset(e, 0, sizeof *e);
     ppu_init(&e->ppu);

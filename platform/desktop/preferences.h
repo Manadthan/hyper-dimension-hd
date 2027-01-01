@@ -2,12 +2,7 @@
 #ifndef HD_PREFERENCES_H
 #define HD_PREFERENCES_H
 
-#include "controls.h"
-
-typedef enum {
-    SHAPE_TV,                  /* points un peu plus larges que hauts, 8 pour 7, comme sur un téléviseur */
-    SHAPE_SQUARE               /* points carrés, agrandissement entier */
-} picture_shape;
+#include "session.h"
 
 typedef struct {
     char rom[1024];

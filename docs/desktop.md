@@ -1,6 +1,7 @@
 # Version de bureau
 
-`build/hyper_dimension`, essayée sous Linux (X11). Elle entoure le moteur d'une fenêtre, d'une sortie audio et de commandes, avec SDL 3.4. SDL n'est pas dans
+`build/hyper_dimension`, essayée sous Linux (X11). Elle entoure le moteur d'une fenêtre, d'une sortie audio et de commandes, avec SDL 3.4. Le rythme, le son et les
+manettes sont dans `platform/sdl`, communs avec [Android](android_port.md). SDL n'est pas dans
 Ubuntu 24.04 : `scripts/bootstrap_sdl.sh` la construit dans `.tools/sdl`. Sans SDL, le reste du projet se compile et se teste comme avant.
 
 ## Lancer

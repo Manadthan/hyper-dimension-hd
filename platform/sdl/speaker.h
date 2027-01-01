@@ -16,6 +16,7 @@ typedef struct {
 bool speaker_open(speaker *s, int rate, int volume);
 void speaker_close(speaker *s);
 void speaker_play(speaker *s, int16_t (*samples)[2], int count);
+void speaker_volume(speaker *s, int volume);         /* 0 à 100 */
 void speaker_pause(speaker *s, bool paused);
 
 #endif

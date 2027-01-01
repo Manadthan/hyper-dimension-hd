@@ -20,6 +20,7 @@ typedef struct {
 
 void controls_init(controls *c);                   /* commandes par défaut, aucune manette */
 void controls_close(controls *c);
+void controls_swap(controls *c);                   /* échange A et B, X et Y sur les manettes : certaines consoles portables les annoncent à l'envers */
 void controls_event(controls *c, const SDL_Event *event);
 
 /* État d'une manette d'origine. Gauche et droite ensemble s'annulent, comme haut et bas : sa croix ne le permet pas. */

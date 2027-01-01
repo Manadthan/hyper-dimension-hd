@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nom">Hyper Dimension HD</string>
+    <string name="sans_rom">Il faut d\'abord votre ROM japonaise du jeu : un fichier .sfc ou .smc, ou un .zip qui la contient. Elle est copiée dans l\'application et n\'en sort pas.</string>
+    <string name="avec_rom">ROM reconnue. Pendant la partie, le bouton retour d\'Android ouvre le menu.</string>
+    <string name="lecture">Lecture du fichier…</string>
+    <string name="refusee">Ce fichier n\'est pas la version japonaise attendue. Rien n\'a été changé.</string>
+    <string name="illisible">Ce fichier n\'a pas pu être lu. Rien n\'a été changé.</string>
+    <string name="jouer">Jouer</string>
+    <string name="choisir">Choisir la ROM</string>
+    <string name="image_tele">Image : proportions d\'un téléviseur</string>
+    <string name="image_carre">Image : points carrés</string>
+    <string name="volume">Volume : %1$d %%</string>
+    <string name="boutons_origine">Boutons : A à droite, B en bas</string>
+    <string name="boutons_echange">Boutons : A en bas, B à droite</string>
+    <string name="reprendre">Reprendre</string>
+    <string name="recommencer">Redémarrer le jeu</string>
+    <string name="quitter">Quitter la partie</string>
+    <string name="mesures">Mesures : affichées après cinq secondes de jeu.</string>
+</resources>

@@ -44,6 +44,9 @@ typedef struct {
     uint16_t picture[PPU_WIDTH * PPU_HEIGHT]; /* mots BGR555 */
 } hd_engine;
 
+/* Vrai pour la seule version étudiée, sans en-tête. */
+bool engine_knows(const uint8_t *rom, uint32_t rom_size);
+
 /* `rom` reste à l'appelant, et doit durer autant que le moteur. Seule la version étudiée est acceptée. */
 engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size);
 

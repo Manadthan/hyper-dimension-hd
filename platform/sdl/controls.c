@@ -23,6 +23,15 @@ void controls_init(controls *c)
     *c = DEFAULTS;
 }
 
+void controls_swap(controls *c)
+{
+    for (int i = 4; i < 8; i += 2) {               /* A B, puis X Y */
+        SDL_GamepadButton kept = c->buttons[i];
+        c->buttons[i] = c->buttons[i + 1];
+        c->buttons[i + 1] = kept;
+    }
+}
+
 void controls_close(controls *c)
 {
     for (int i = 0; i < PLAYERS; i++) {

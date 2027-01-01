@@ -12,6 +12,8 @@ static void silence_add(speaker *s, int count)
     }
 }
 
+void speaker_volume(speaker *s, int volume) { SDL_SetAudioStreamGain(s->stream, (float)volume / 100); }
+
 bool speaker_open(speaker *s, int rate, int volume)
 {
     *s = (speaker){ 0 };
@@ -25,7 +27,7 @@ bool speaker_open(speaker *s, int rate, int volume)
         device.freq = rate;
     s->target = rate / 40 + (int)((int64_t)chunk * rate / device.freq);
     s->held = (float)s->target;
-    SDL_SetAudioStreamGain(s->stream, (float)volume / 100);
+    speaker_volume(s, volume);
     silence_add(s, s->target);
     SDL_ResumeAudioStreamDevice(s->stream);
     return true;

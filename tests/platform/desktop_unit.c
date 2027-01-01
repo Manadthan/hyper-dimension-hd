@@ -119,6 +119,17 @@ static void test_pads(void)
     CHECK(controls_read(&c, 1) == PAD_B);
     CHECK(!controls_read(&c, 1));
 
+    controls_swap(&c);                             /* A et B échangés : le bouton du bas devient A */
+    SDL_SetJoystickVirtualButton(one, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    SDL_SetJoystickVirtualButton(one, SDL_GAMEPAD_BUTTON_NORTH, true);
+    events_pass(&c);
+    CHECK(controls_read(&c, 0) == (PAD_A | PAD_Y));
+    SDL_SetJoystickVirtualButton(one, SDL_GAMEPAD_BUTTON_SOUTH, false);
+    SDL_SetJoystickVirtualButton(one, SDL_GAMEPAD_BUTTON_NORTH, false);
+    events_pass(&c);
+    controls_read(&c, 0);
+    controls_swap(&c);
+
     SDL_SetJoystickVirtualAxis(one, SDL_GAMEPAD_AXIS_LEFTX, 30000);
     SDL_SetJoystickVirtualAxis(one, SDL_GAMEPAD_AXIS_LEFTY, -30000);
     SDL_SetJoystickVirtualAxis(one, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);

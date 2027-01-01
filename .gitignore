@@ -19,3 +19,10 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+/platform/android/.gradle/
+/platform/android/.kotlin/
+/platform/android/build/
+/platform/android/app/build/
+/platform/android/app/.cxx/
+/platform/android/local.properties
+*.apk

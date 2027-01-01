@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dessin propre au projet : les lettres HD, rien du jeu. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF9A1F" android:pathData="M30,38h7v12h10v-12h7v32h-7v-13h-10v13h-7z" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M58,38h11c8,0 13,6 13,16s-5,16 -13,16h-11zM65,45v18h4c4,0 6,-3 6,-9s-2,-9 -6,-9z" />
+</vector>

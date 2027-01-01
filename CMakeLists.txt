@@ -11,7 +11,8 @@ set(CMAKE_C_FLAGS_RELWITHDEBINFO "-O3 -g -DNDEBUG")  # le contrôle du code reco
 
 option(HD_WERROR "Traiter les avertissements comme des erreurs" ON)
 add_library(hd_warnings INTERFACE)
-target_compile_options(hd_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion $<$<BOOL:${HD_WERROR}>:-Werror>)
+target_compile_options(hd_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion $<$<BOOL:${HD_WERROR}>:-Werror>
+  $<$<C_COMPILER_ID:Clang>:-Wno-sign-conversion -Wno-enum-float-conversion>)   # GCC, lui, ne les met pas dans ces options
 
 # Code reconstruit : bibliothèques sans dépendance à la plateforme.
 add_library(hd_memory STATIC decomp/memory/machine.c decomp/memory/sa1_bus.c)
@@ -61,12 +62,20 @@ add_library(hd_engine STATIC engine/core/engine.c engine/core/timing.c engine/au
 target_include_directories(hd_engine PUBLIC engine/core engine/audio engine/graphics/classic)
 target_link_libraries(hd_engine PUBLIC hd_decomp hd_sound_driver PRIVATE hd_warnings m)
 
+# L'APK a son propre projet, platform/android/jni, qui reprend ces bibliothèques ; ni bureau, ni outils, ni essais.
+if(ANDROID)
+  return()
+endif()
+
 # Version de bureau, construite seulement si SDL 3.4 est là (système, ou scripts/bootstrap_sdl.sh). Elle connaît le moteur, jamais l'inverse.
 find_package(SDL3 3.4 CONFIG QUIET HINTS ${CMAKE_SOURCE_DIR}/.tools/sdl)
 if(SDL3_FOUND)
-  add_library(hd_desktop STATIC platform/desktop/controls.c platform/desktop/pace.c platform/desktop/preferences.c platform/desktop/speaker.c)
+  add_library(hd_session STATIC platform/sdl/controls.c platform/sdl/pace.c platform/sdl/session.c platform/sdl/speaker.c)
+  target_include_directories(hd_session PUBLIC platform/sdl)
+  target_link_libraries(hd_session PUBLIC hd_engine SDL3::SDL3 PRIVATE hd_warnings)
+  add_library(hd_desktop STATIC platform/desktop/preferences.c)
   target_include_directories(hd_desktop PUBLIC platform/desktop)
-  target_link_libraries(hd_desktop PUBLIC hd_engine SDL3::SDL3 PRIVATE hd_warnings)
+  target_link_libraries(hd_desktop PUBLIC hd_session PRIVATE hd_warnings)
   add_executable(hyper_dimension platform/desktop/main.c)
   target_link_libraries(hyper_dimension PRIVATE hd_desktop hd_warnings)
   add_executable(desktop_unit tests/platform/desktop_unit.c)
