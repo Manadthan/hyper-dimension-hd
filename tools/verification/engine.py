@@ -83,8 +83,10 @@ def engine_check() -> Path:
     return path
 
 
-def _call(*args: object) -> str:
-    done = subprocess.run([str(engine_check()), *map(str, args)], capture_output=True, text=True, timeout=120)
+def _call(*args: object, sound: Path | None = None) -> str:
+    """`sound` : dossier où écrire le son du moteur."""
+    extra = {"ENGINE_SOUND": str(sound)} if sound else {}
+    done = subprocess.run([str(engine_check()), *map(str, args)], capture_output=True, text=True, timeout=120, env=os.environ | extra)
     if done.returncode:
         raise EngineError(done.stderr.strip())
     return done.stdout
@@ -106,7 +108,7 @@ def trace(name: str) -> Path:
     folder, script = FOLDER / name, build()
     pads = _pads(script, end)
     script.lines[0] = f"end {end}"
-    for line in ("fast", f"snap {end} {end} 1", f"pictures 1 {end}"):
+    for line in ("fast", "sound", f"snap {end} {end} 1", f"pictures 1 {end}"):
         script.add(line)
     note, pending = folder / "scenario.txt", folder / "en_cours.txt"
     if not note.exists() or note.read_text() != script.text():

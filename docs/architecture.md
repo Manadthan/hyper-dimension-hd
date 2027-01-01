@@ -141,5 +141,6 @@ Règle : `engine/` ne connaît ni Android ni les outils ([engine.md](engine.md))
 | `tests/cpu` | 256 opcodes × M/X contre asar et ca65 ; bus Python contre bus C ; lecture et comparaison des traces |
 | `tests/sa1` | Traceur sur programmes fabriqués et sur 4 programmes SA-1 libres ; formats de compression |
 | `tests/gameplay` | Code reconstruit sur des mémoires fabriquées (`decomp_unit.c`, sans la ROM), cœur du moteur (`engine_unit.c`) ; contrôles des règles de combat, sur données fabriquées : ils acceptent le bon cas et voient l'écart |
+| `tests/audio` | Pilote sonore sur une mémoire fabriquée (`driver_unit.c`) ; générateur de son sur échantillons fabriqués (`dsp_unit.c`) |
 | `tests/graphics` | Formats (tuiles, PNG, sprites, animations, BRR, SPC700) sur données fabriquées ; rendu du moteur sur images fabriquées (`ppu_unit.c`) ; contenu extrait de la vraie ROM |
-| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; code C comparé à l'original ; images et rythme du moteur comparés à Mesen ; absence de ROM dans Git |
+| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; code C comparé à l'original ; images, rythme et son du moteur comparés à Mesen ; absence de ROM dans Git |

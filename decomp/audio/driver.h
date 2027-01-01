@@ -70,14 +70,24 @@ static inline uint8_t high_of(int a, int b) { return (uint8_t)(a * b >> 8); }
 /* driver.c : départ, boucle, ordres et réceptions */
 void driver_start(hd_apu *a);
 void driver_turn(hd_apu *a);               /* un tour de la boucle, sans fin dans l'original */
-void driver_tick(hd_apu *a, uint8_t ticks);
+
+/* Le même tour, coupé là où le pilote regarde les ports : entre deux pistes, et à chaque octet qu'il attend. Rend la main après chaque
+ * morceau ; faux quand le tour est fini. Le S-CPU, qui appelle, peut ainsi avancer pendant une attente. */
+bool driver_step(hd_apu *a);
+
 void orders_read(hd_apu *a);
 void answers_write(hd_apu *a);
 void order_run(hd_apu *a, uint8_t order);
-void blocks_receive(hd_apu *a);
-void speech_receive(hd_apu *a, bool stop); /* un morceau de voix */
 void speech_check(hd_apu *a);
 void memory_clear(hd_apu *a);
+
+/* Réceptions. _begin annonce, puis _step fait un essai ; faux quand tout est reçu. _wait : sans l'annonce, pour le programme de démarrage. */
+void blocks_receive(hd_apu *a);
+void blocks_wait(hd_apu *a);
+bool blocks_step(hd_apu *a);
+bool blocks_expected(const hd_apu *a);     /* un envoi est en cours, ou annoncé */
+bool speech_expected(const hd_apu *a);     /* de même pour une voix */
+void speech_receive(hd_apu *a, bool stop); /* un morceau de voix */
 
 /* tracks.c : partitions. Certaines routines changent de piste : elles rendent celle que l'original laisse dans X. */
 uint8_t track_byte(hd_apu *a);

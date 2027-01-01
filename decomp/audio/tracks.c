@@ -15,6 +15,7 @@ static void track_word_set(hd_apu *a, unsigned at, uint8_t x, int value)
 /* $0FB7 — SPC700. */
 uint8_t track_byte(hd_apu *a)
 {
+    apu_spend(a, COST_BYTE);
     uint16_t at = apu_r16(a, D_CURSOR);
     apu_w16(a, D_CURSOR, at + 1);
     return a->ram[at];
@@ -40,6 +41,7 @@ static void track_rewind(hd_apu *a, uint8_t x) { a->ram[T_PHASE + x] = a->ram[T_
 /* $1601 — SPC700. */
 void track_defaults(hd_apu *a, uint8_t x)
 {
+    apu_spend(a, COST_DEFAULTS);
     static const uint16_t CLEARED[] = {
         T_TEMPO_LOW, T_PITCH_LOW, T_PITCH, T_TUNING, T_INSTRUMENT, T_SAMPLE, T_VOLUME_LOW, T_TRANSPOSE, T_UNUSED_1, T_PAN_LOW, T_TIED, T_SLUR,
         T_SLIDE, T_WAVE_KIND, T_DEPTH_TIME, T_VOLUME_TIME, T_PAN_TIME, T_TEMPO_TIME, T_UNUSED_2, T_NOISE, T_ENVELOPE, T_DIRECT, T_GLIDE_WAIT,
@@ -58,6 +60,7 @@ void track_defaults(hd_apu *a, uint8_t x)
 /* $15BD — SPC700. Un nouveau motif du même morceau garde les réglages de la piste. */
 void track_start(hd_apu *a, uint8_t x, uint16_t at)
 {
+    apu_spend(a, COST_START);
     a->ram[T_STATE + x] = TRACK_PLAYS;
     track_word_set(a, T_CURSOR, x, at);
     if (x >= MUSIC_TRACKS) {
@@ -165,6 +168,7 @@ void effect_stop(hd_apu *a)
 /* $09B7 — SPC700. Le temps est compté en fractions de pas : la hauteur avance même entre deux pas. */
 uint8_t track_play(hd_apu *a, uint8_t x)
 {
+    apu_spend(a, COST_PLAY);
     uint8_t tempo = a->ram[T_TEMPO + x];
     if (x < MUSIC_TRACKS && a->ram[D_HALF])
         tempo = (uint8_t)(tempo << 1);
@@ -193,6 +197,7 @@ static void note_off(hd_apu *a, uint8_t x)
 /* $09F2 — SPC700. */
 uint8_t track_steps(hd_apu *a, uint8_t x)
 {
+    apu_spend(a, COST_STEP);
     uint8_t *ram = a->ram, steps = ram[D_STEPS];
     bool over = ram[T_LEFT + x] <= steps;
     ram[T_LEFT + x] = ram[T_LEFT + x] ? (uint8_t)(ram[T_LEFT + x] - steps) : 0;
@@ -231,6 +236,7 @@ static void next_note_look(hd_apu *a, uint8_t x)
     ram[D_LAST] = 0;
     ram[D_COUNT] = ram[T_LOOPS + x];
     for (;;) {
+        apu_spend(a, COST_LOOK);
         uint8_t code = ram[(uint16_t)(at + y)];
         if (!code) {
             if (!ram[D_COUNT]) {
@@ -260,6 +266,7 @@ static void next_note_look(hd_apu *a, uint8_t x)
 /* $0BD0 — SPC700. Durée, tenue, et attaque si l'octet lu est une note. */
 static void note_time(hd_apu *a, uint8_t x)
 {
+    apu_spend(a, COST_NOTE);
     uint8_t *ram = a->ram, hold = high_of(ram[T_LENGTH + x], ram[T_GATE + x]);
     ram[T_LEFT + x] = ram[T_LENGTH + x];
     if (!hold)
@@ -418,6 +425,7 @@ uint16_t step_to(uint8_t from, uint8_t to, uint8_t time)
 /* $1492 — SPC700. */
 uint8_t glide_to(hd_apu *a, uint8_t x, uint8_t note, uint8_t time)
 {
+    apu_spend(a, COST_DIVIDE);
     uint16_t step = step_to(a->ram[T_PITCH + x], note, time);
     a->ram[T_GLIDE_TO + x] = note;
     x = a->ram[D_TRACK];
@@ -428,6 +436,7 @@ uint8_t glide_to(hd_apu *a, uint8_t x, uint8_t note, uint8_t time)
 /* Durée et valeur visée, puis pas à partir de la valeur actuelle. */
 static uint8_t slope_set(hd_apu *a, uint8_t x, unsigned time_at, unsigned to_at, unsigned step_at, unsigned now_at)
 {
+    apu_spend(a, COST_DIVIDE);
     uint8_t time = track_byte(a), to = track_byte(a), now = a->ram[now_at + x];
     a->ram[time_at + x] = time;
     a->ram[to_at + x] = to;

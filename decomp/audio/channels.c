@@ -14,6 +14,7 @@ static void word_set(hd_apu *a, unsigned at, uint8_t x, int value)
 /* Un pas vers la valeur visée ; exactement elle au dernier. `now` : tableau de mots, octets bas d'abord. */
 static void slope_step(hd_apu *a, uint8_t x, unsigned time, unsigned now, unsigned to, unsigned step)
 {
+    apu_spend(a, COST_SLOPE);
     word_set(a, now, x, --a->ram[time + x] ? word(a, now, x) + word(a, step, x) : a->ram[to + x] << 8);
 }
 
@@ -54,6 +55,7 @@ void track_waves(hd_apu *a, uint8_t x)
     }
     if (!ram[T_WAVE_KIND + x])
         return;
+    apu_spend(a, COST_WAVE);
     if (ram[T_WAVE_WAITED + x] < ram[T_WAVE_WAIT + x]) {
         ram[T_WAVE_WAITED + x]++;
         return;
@@ -87,6 +89,7 @@ void track_glide_between(hd_apu *a, uint8_t x)
 {
     if (a->ram[T_GLIDE_WAIT + x] || !a->ram[T_GLIDE_TIME + x])
         return;
+    apu_spend(a, COST_BETWEEN);
     a->ram[D_PITCH_NEW] = 1;
     word_set(a, T_PITCH_LOW, x, word(a, T_GLIDE_LOW, x) + part_of(word(a, T_GLIDE_STEP, x), a->ram[T_PHASE + x]));
 }
@@ -205,6 +208,7 @@ static void pitch_gather(hd_apu *a, uint8_t x)
 /* $0E05 — SPC700. Extinctions, bruit, puis chaque voix, et les attaques en dernier. Un effet passe après la musique : il l'emporte. */
 void voices_send(hd_apu *a)
 {
+    apu_spend(a, COST_SEND);
     uint8_t *ram = a->ram;
     dsp_write(a, 0x5C, ram[D_KEYS_OFF]);
     dsp_write(a, 0x3D, ram[D_NOISE_VOICES]);
@@ -233,6 +237,7 @@ void voices_send(hd_apu *a)
 /* $1019 — SPC700. Fréquence de la note (une octave de table, décalée), interpolée, puis multipliée par la hauteur de l'instrument. */
 void pitch_compute(hd_apu *a, uint8_t x)
 {
+    apu_spend(a, COST_PITCH);
     unsigned note = a->ram[D_LAST] & 0x7F, tone = note % 12 * 2;
     unsigned step = apu_r16(a, (uint16_t)(PITCH_STEPS + tone));
     uint16_t rate = (uint16_t)(apu_r16(a, (uint16_t)(PITCHES + tone)) + (step * a->ram[D_COUNT] >> 8));
@@ -245,6 +250,7 @@ void pitch_compute(hd_apu *a, uint8_t x)
  * les deux côtés sont égaux. */
 void volume_send(hd_apu *a, uint8_t x)
 {
+    apu_spend(a, COST_VOLUME);
     uint8_t *ram = a->ram, volume = ram[T_VOLUME + x];
     if (ram[D_HALF])
         volume = high_of(volume, 0x80);

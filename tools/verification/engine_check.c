@@ -2,6 +2,7 @@
  *
  *   engine_check replay ROM PARTIE EMPREINTES   rejoue une partie relevée dans Mesen et compare les images ligne par ligne
  *   engine_check run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]   laisse le moteur aller à son rythme
+ *   engine_check dsp JOURNAL ÉCHANTILLONS          donne au générateur de son ce qu'il a reçu dans Mesen, et compare le son produit
  *
  * PARTIE : texte, une ligne par événement, dans l'ordre des images. « t IMAGE GRAINE M1 M2 » : interruption d'affichage, avec la
  * graine aléatoire que Mesen avait alors et l'état des manettes. « r … » : la même pendant que la trame précédente n'est pas
@@ -13,11 +14,10 @@
  * lignes différentes, première et dernière, nombre de celles qui ne sont pas non plus les lignes d'avant le travail de la
  * trame, fonctions d'affichage absentes, et durée estimée de ce travail. run écrit
  * numéro, événement, mode, étape, empreinte de l'image et fonctions absentes, et met dans DOSSIER les images dont le numéro
- * est un multiple d'IMAGES, en mots BGR555.
+ * est un multiple d'IMAGES, en mots BGR555. Si la variable ENGINE_SOUND nomme un dossier, le son du moteur y est écrit aussi.
  */
 #include "engine.h"
 #include "game.h"
-#include "mute.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,15 +99,58 @@ static void event_play(hd_engine *e, const event *v)
             hd_w8(&e->m, v->values[0], (int)v->values[1]);
         return;
     }
+    engine_at(e, v->image);
     hd_w16(&e->m, G_RANDOM, (int)v->values[0]);
     engine_frame(e, (uint16_t)v->values[1], (uint16_t)v->values[2], v->kind == 'r');
 }
 
-static hd_engine *engine_start(const uint8_t *rom, size_t rom_size, mute_sound *mute)
+/* --- Son : chaque registre écrit dans le générateur, avec son instant (cycle u64, registre u8, valeur u8, 6 octets nuls), et les échantillons. */
+static const hd_apu_hardware *sound_hardware;
+static FILE *sound_log, *sound_samples;
+
+static void tapped_sound(hd_apu *a, uint8_t reg, uint8_t value)
+{
+    const hd_processor *s = (const hd_processor *)a;
+    if (reg == APU_DSP_VALUE) {
+        uint64_t record[2] = { s->time + a->cycles, (uint64_t)s->dsp_register | (uint64_t)value << 8 };
+        fwrite(record, sizeof record, 1, sound_log);
+    }
+    sound_hardware->write(a, reg, value);
+}
+
+static FILE *file_create(const char *folder, const char *name)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        perror(path);
+        exit(2);
+    }
+    return f;
+}
+
+static void sound_tap(hd_engine *e, const char *folder)
+{
+    static hd_apu_hardware tapped;
+    sound_hardware = e->sound.apu.hardware;
+    tapped = *sound_hardware;
+    tapped.write = tapped_sound;
+    e->sound.apu.hardware = &tapped;
+    sound_log = file_create(folder, "moteur_registres.bin");
+    sound_samples = file_create(folder, "moteur_son.bin");
+}
+
+static void sound_save(hd_engine *e)
+{
+    if (sound_samples)
+        fwrite(e->samples, sizeof e->samples[0], e->sample_count, sound_samples);
+}
+
+static hd_engine *engine_start(const uint8_t *rom, size_t rom_size)
 {
     hd_engine *e = malloc(sizeof *e);
-    engine_sound sound = mute_init(mute);
-    if (!e || engine_init(e, rom, (uint32_t)rom_size, &sound) != ENGINE_OK) {
+    if (!e || engine_init(e, rom, (uint32_t)rom_size) != ENGINE_OK) {
         fprintf(stderr, "ROM refusée\n");
         exit(2);
     }
@@ -136,8 +179,11 @@ static void replay(hd_engine *e, FILE *play, const uint8_t *pictures, size_t siz
         }
         place_print(e, le32(p), kind);
         engine_draw(e);
+        engine_at(e, le32(p));
+        engine_listen(e);
+        sound_save(e);
         compare(e, p);
-        printf(" %ld\n", kind == '-' ? 0L : (long)work_clocks(&e->work, e->loading));
+        printf(" %ld\n", kind == '-' ? 0L : (long)(e->reached - e->clock));
     }
     e->m.hardware = engine_hardware;
 }
@@ -164,6 +210,7 @@ static void run(hd_engine *e, FILE *play, unsigned last, unsigned step, const ch
             pads[1] = next[2];
         }
         engine_step_kind kind = engine_step(e, (uint16_t)pads[0], (uint16_t)pads[1]);
+        sound_save(e);
         uint32_t hash = 0;
         for (int y = 0; y < PPU_HEIGHT; y++)
             hash = hash * 31 + fingerprint(e->picture + y * PPU_WIDTH);
@@ -174,18 +221,60 @@ static void run(hd_engine *e, FILE *play, unsigned last, unsigned step, const ch
     }
 }
 
+/* Journal sound.bin et sortie samples.bin de hd_trace. Écrit : échantillons comparés, différents, rang du premier. */
+static void dsp_replay(const uint8_t *log, size_t log_size, const uint8_t *samples, size_t size)
+{
+    static hd_dsp dsp;
+    static uint8_t ram[0x10000];
+    dsp_init(&dsp, ram);
+    uint64_t now = 0;
+    uint8_t selected = 0;
+    size_t at = 0, wrong = 0, first = 0;
+    for (const uint8_t *r = log; r + 8 <= log + log_size; r += 8) {
+        uint64_t until = le32(r) | (uint64_t)(r[4] & 0x7F) << 32;
+        uint16_t address = (uint16_t)(r[5] | r[6] << 8);
+        for (; now < until; now++) {
+            int16_t out[2];
+            if (!dsp_step(&dsp, out) || at + 4 > size)
+                continue;
+            uint32_t want = le32(samples + at);
+            if ((uint16_t)out[0] != (want & 0xFFFF) || (uint16_t)out[1] != want >> 16)
+                first = wrong++ ? first : at / 4;
+            at += 4;
+        }
+        if (r[4] & 0x80)                           /* lecture */
+            continue;
+        ram[address] = r[7];
+        if (address == APU_DSP_REGISTER)
+            selected = r[7];
+        else if (address == APU_DSP_VALUE)
+            dsp_set(&dsp, selected, r[7]);
+    }
+    printf("%zu %zu %zu\n", at / 4, wrong, first);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && !strcmp(argv[1], "dsp")) {
+        size_t sizes[2];
+        uint8_t *log = file_read(argv[2], &sizes[0]), *samples = file_read(argv[3], &sizes[1]);
+        dsp_replay(log, sizes[0], samples, sizes[1]);
+        free(log);
+        free(samples);
+        return 0;
+    }
     bool running = argc > 1 && !strcmp(argv[1], "run");
     FILE *play = argc == 5 || (running && argc == 7) ? fopen(argv[3], "r") : NULL;
     if (!play) {
-        fprintf(stderr, "usage : engine_check replay ROM PARTIE EMPREINTES | run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]\n");
+        fprintf(stderr, "usage : engine_check replay ROM PARTIE EMPREINTES | run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]"
+                        " | dsp JOURNAL ÉCHANTILLONS\n");
         return 2;
     }
     size_t size;
     uint8_t *rom = file_read(argv[2], &size);
-    mute_sound mute;
-    hd_engine *e = engine_start(rom, size, &mute);
+    hd_engine *e = engine_start(rom, size);
+    if (getenv("ENGINE_SOUND"))
+        sound_tap(e, getenv("ENGINE_SOUND"));
     if (running) {
         unsigned step = argc == 7 ? (unsigned)strtoul(argv[5], NULL, 10) : 0;
         run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, argc == 7 ? argv[6] : NULL);
@@ -193,6 +282,10 @@ int main(int argc, char **argv)
         uint8_t *pictures = file_read(argv[4], &size);
         replay(e, play, pictures, size);
         free(pictures);
+    }
+    if (sound_log) {
+        fclose(sound_log);
+        fclose(sound_samples);
     }
     fclose(play);
     free(e);

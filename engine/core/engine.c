@@ -86,14 +86,29 @@ static void dma_run(hd_engine *e, uint8_t channels)
     e->m.accesses = e->work.main;
 }
 
+/* Instant présent, pour le processeur sonore. */
+static uint64_t sound_now(hd_engine *e)
+{
+    uint64_t now = e->clock + (uint64_t)work_clocks(&e->work, e->loading);
+    e->reached = now > e->reached ? now : e->reached;
+    return sound_cycles(e->reached);
+}
+
+/* Les octets lus et écrits pendant un envoi se comptent à part. */
+static void work_follows(hd_engine *e)
+{
+    e->m.accesses = processor_receives(&e->sound) ? e->work.upload : processor_listens(&e->sound) ? e->work.voice : e->work.main;
+}
+
 static void hardware_write(hd_machine *m, uint16_t reg, uint8_t value)
 {
     hd_engine *e = (hd_engine *)m;
     if (reg < 0x2140) {
         ppu_write(&e->ppu, reg, value);
     } else if (reg < 0x2144) {
-        e->work.sound += (reg & 3) == 0;
-        e->sound.write(e->sound.context, reg & 3, value);
+        e->work.port_writes++;
+        processor_write(&e->sound, sound_now(e), reg & 3, value);
+        work_follows(e);
     } else if (reg == 0x4200) {
         e->loading |= !(value & 0x80);
     } else if (reg == 0x420B) {
@@ -109,8 +124,12 @@ static void hardware_write(hd_machine *m, uint16_t reg, uint8_t value)
 static uint8_t hardware_read(hd_machine *m, uint16_t reg)
 {
     hd_engine *e = (hd_engine *)m;
-    if (reg >= 0x2140 && reg < 0x2144)
-        return e->sound.read(e->sound.context, reg & 3);
+    if (reg >= 0x2140 && reg < 0x2144) {
+        ++*(processor_receives(&e->sound) ? &e->work.upload_reads : &e->work.port_reads);
+        uint8_t value = processor_read(&e->sound, sound_now(e), reg & 3);
+        work_follows(e);
+        return value;
+    }
     switch (reg) {
     case 0x213E: return 0x01;
     case 0x213F: return 0x03;                      /* console à 60 images par seconde */
@@ -137,7 +156,7 @@ static uint32_t crc32(const uint8_t *data, uint32_t size)
     return ~crc;
 }
 
-engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size, const engine_sound *sound)
+engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size)
 {
     enum { KNOWN_SIZE = 0x300000 };
     if (rom_size != KNOWN_SIZE || crc32(rom, rom_size) != 0xF4AB1557)
@@ -148,45 +167,64 @@ engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size, c
     e->m.rom_size = rom_size;
     e->m.hardware = &HARDWARE;
     e->m.accesses = e->work.main;
-    e->sound = *sound;
+    processor_init(&e->sound);
     return ENGINE_OK;
+}
+
+/* Le travail d'une trame se fait ici d'un coup, à l'instant où l'image commence. Interrompu, le précédent finira plus tard d'autant. */
+static void work_end(hd_engine *e)
+{
+    sound_now(e);
+    uint64_t spent = e->reached - e->clock;
+    e->busy = (e->busy > e->clock ? e->busy : e->clock) + spent;
+}
+
+static void work_begin(hd_engine *e)
+{
+    e->work = (engine_work){ 0 };
+    e->m.accesses = e->work.main;
+    e->loading = false;
+    e->reached = e->clock;
 }
 
 void engine_boot(hd_engine *e)
 {
+    work_begin(e);
     sa1_reset(&e->m);
     game_boot(&e->m);
     e->loading = true;
-    e->left = work_clocks(&e->work, true);
+    work_end(e);
 }
+
+void engine_at(hd_engine *e, uint32_t image) { e->clock = (uint64_t)image * PICTURE_CLOCKS; }
 
 void engine_frame(hd_engine *e, uint16_t pad_1, uint16_t pad_2, bool late)
 {
     e->pads[0] = pad_1;
     e->pads[1] = pad_2;
-    e->work = (engine_work){ 0 };
-    e->loading = false;
+    work_begin(e);
     hd_w8(&e->m, G_FRAME_BUSY, late ? 0xFF : 0);
     frame_interrupt(&e->m);
     hd_w8(&e->m, G_FRAME_BUSY, 0);
+    work_end(e);
 }
 
-/* Le travail d'une trame se fait ici d'un coup ; sa durée estimée dit combien d'images il aurait occupées. */
+void engine_listen(hd_engine *e)
+{
+    e->sample_count = processor_samples(&e->sound, sound_cycles(e->clock + PICTURE_CLOCKS), e->samples, ENGINE_SAMPLES);
+}
+
 engine_step_kind engine_step(hd_engine *e, uint16_t pad_1, uint16_t pad_2)
 {
-    engine_step_kind kind = e->left <= 0 ? ENGINE_PLAYED : e->loading ? ENGINE_LOADING : ENGINE_LATE;
-    if (kind == ENGINE_PLAYED) {
-        if (mode_draws_random(hd_r8(&e->m, G_FRAME_MODE))) {
-            for (int32_t waited = -e->left; waited >= RANDOM_CLOCKS; waited -= RANDOM_CLOCKS)
-                random_step(&e->m);
-        }
-        e->left = 0;
+    engine_step_kind kind = e->busy <= e->clock ? ENGINE_PLAYED : e->loading ? ENGINE_LOADING : ENGINE_LATE;
+    if (kind == ENGINE_PLAYED && mode_draws_random(hd_r8(&e->m, G_FRAME_MODE))) {
+        for (uint64_t waited = e->clock - e->busy; waited >= RANDOM_CLOCKS; waited -= RANDOM_CLOCKS)
+            random_step(&e->m);
     }
-    if (kind != ENGINE_LOADING) {
+    if (kind != ENGINE_LOADING)
         engine_frame(e, pad_1, pad_2, kind == ENGINE_LATE);
-        e->left += work_clocks(&e->work, e->loading);
-    }
-    e->left -= PICTURE_CLOCKS;
     engine_draw(e);
+    engine_listen(e);
+    e->clock += PICTURE_CLOCKS;
     return kind;
 }

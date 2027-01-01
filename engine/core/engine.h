@@ -9,6 +9,7 @@
 
 #include "machine.h"
 #include "ppu.h"
+#include "processor.h"
 #include "timing.h"
 
 #include <stdbool.h>
@@ -20,12 +21,7 @@ enum {
     PAD_UP = 0x0800, PAD_START = 0x1000, PAD_SELECT = 0x2000, PAD_Y = 0x4000, PAD_B = 0x8000
 };
 
-/* Le processeur sonore, vu à travers ses quatre ports. */
-typedef struct {
-    void (*write)(void *context, unsigned port, uint8_t value);
-    uint8_t (*read)(void *context, unsigned port);
-    void *context;
-} engine_sound;
+enum { ENGINE_SAMPLES = 600 };  /* au plus, par image ; 533 ou 534 d'ordinaire */
 
 typedef enum { ENGINE_OK, ENGINE_BAD_ROM } engine_status;
 
@@ -37,14 +33,18 @@ typedef struct {
     uint16_t pads[2];
     bool vblank;
     bool loading;              /* l'interruption d'affichage a été coupée pendant le travail en cours */
-    int32_t left;              /* impulsions qu'il reste à ce travail au début de l'image ; négatif : attente déjà passée */
+    uint64_t clock;            /* début de l'image en cours, en impulsions depuis la mise sous tension */
+    uint64_t busy;             /* fin du travail en cours */
     engine_work work;
-    engine_sound sound;
+    uint64_t reached;          /* instant où en est ce travail : ne recule jamais */
+    hd_processor sound;
+    int16_t samples[ENGINE_SAMPLES][2];            /* son de l'image, à SOUND_RATE échantillons par seconde */
+    uint32_t sample_count;
     uint16_t picture[PPU_WIDTH * PPU_HEIGHT]; /* mots BGR555 */
 } hd_engine;
 
 /* `rom` reste à l'appelant, et doit durer autant que le moteur. Seule la version étudiée est acceptée. */
-engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size, const engine_sound *sound);
+engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size);
 
 /* Mise sous tension. Les premières images sont celles du chargement. */
 void engine_boot(hd_engine *e);
@@ -55,13 +55,18 @@ typedef enum {
     ENGINE_LOADING
 } engine_step_kind;
 
-/* Une image de la console, au rythme d'origine : 60,099 par seconde. `picture` contient ensuite ce qu'elle montre. */
+/* Une image de la console, au rythme d'origine : 60,099 par seconde. `picture` et `samples` contiennent ensuite ce
+ * qu'elle montre et fait entendre. */
 engine_step_kind engine_step(hd_engine *e, uint16_t pad_1, uint16_t pad_2);
 
 /* --- Morceaux d'engine_step, pour rejouer une partie dont le rythme est connu d'avance. */
 
+/* Place le moteur au début d'une image, comptée depuis la mise sous tension. */
+void engine_at(hd_engine *e, uint32_t image);
+
 /* L'interruption d'affichage, et avec elle tout le jeu. `late` : elle arrive avant la fin de la trame précédente. */
 void engine_frame(hd_engine *e, uint16_t pad_1, uint16_t pad_2, bool late);
 void engine_draw(hd_engine *e);                    /* l'image de l'état présent */
+void engine_listen(hd_engine *e);                  /* le son, jusqu'à la fin de l'image */
 
 #endif

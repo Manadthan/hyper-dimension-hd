@@ -1,6 +1,8 @@
 #include "driver.h"
 
 enum { ORDER_SPEECH = 0x98, ORDER_SPEECH_STOP = 0x99, SPEECH_EFFECT = 0x36, SPEECH_TRACK = 10 };
+enum { STAGE_TURN, STAGE_TRACKS, STAGE_TRACK_SPEECH, STAGE_SEND, STAGE_ORDERS, STAGE_ORDER_SPEECH, STAGE_BLOCKS };   /* hd_apu.stage ; 0 entre deux tours */
+enum { TRANSFER_NONE, SPEECH_BYTES, SPEECH_END, BLOCKS_READY, BLOCK_START, BLOCK_BYTES };                            /* hd_apu.transfer */
 enum { ORDER_TOGGLE_PAUSE = 0xF0, ORDER_TOGGLE_HALF = 0xF1, ORDER_CLEAR = 0xFD, ORDER_RESTART = 0xFE, ORDER_RECEIVE = 0xFF };
 
 /* --- Départ et boucle */
@@ -12,6 +14,7 @@ void driver_start(hd_apu *a)
         if (at < 0xF0 || at > 0xFF)
             a->ram[at] = 0;
     }
+    apu_spend(a, COST_RESET);
     a->ram[D_VOLUME + 1] = 0x90;
     for (uint8_t port = APU_PORT_0; port <= APU_PORT_3; port++)
         apu_out(a, port, 0);
@@ -33,15 +36,6 @@ void driver_start(hd_apu *a)
     apu_w16(a, D_EFFECTS, 0x1B92);
     echo_off(a);
     a->ram[D_ECHO_BUFFER] = 0xFF;
-}
-
-/* $0893 — SPC700. Un tour de la boucle. */
-void driver_turn(hd_apu *a)
-{
-    uint8_t ticks = apu_in(a, APU_TICKS);
-    if (ticks)
-        driver_tick(a, ticks);
-    orders_read(a);
 }
 
 /* Décompte jusqu'à zéro ; vrai au tour où il finit. */
@@ -68,9 +62,10 @@ static void echo_timers(hd_apu *a, uint8_t ticks)
     }
 }
 
-/* $091C — SPC700. Une piste. La piste d'un effet arrivé au même tour qu'un nouveau motif attend le suivant. */
-static void track_tick(hd_apu *a, uint8_t x)
+/* $091C — SPC700. Une piste. La piste d'un effet arrivé au même tour qu'un nouveau motif attend le suivant : faux, et le port n'est pas lu. */
+static bool track_tick(hd_apu *a, uint8_t x)
 {
+    apu_spend(a, COST_TRACK);
     uint8_t *state = &a->ram[T_STATE + x];
     for (uint8_t at = D_VOLUMES; at <= D_INSTRUMENTS_NEW; at += 2)
         apu_w16(a, at, apu_r16(a, at) << 1);
@@ -92,17 +87,18 @@ static void track_tick(hd_apu *a, uint8_t x)
             a->ram[D_EFFECT_VOICES] &= (uint8_t)~track_bit(x);
     } else if (*state && !(x < MUSIC_TRACKS && a->ram[D_PAUSED])) {
         if (x >= MUSIC_TRACKS && (a->ram[D_NEW_PATTERN] & track_bit(x)))
-            return;
+            return false;
         x = track_play(a, x);
         track_noise(a, x);
     }
     track_marks(a, x);
-    speech_check(a);
+    return true;
 }
 
 /* $089D — SPC700. */
-void driver_tick(hd_apu *a, uint8_t ticks)
+static void tick_begin(hd_apu *a, uint8_t ticks)
 {
+    apu_spend(a, COST_TICK);
     a->ram[D_TICKS] = ticks;
     echo_timers(a, ticks);
     a->ram[D_TRACK] = a->ram[D_VOICE] = a->ram[D_KEYS_ON] = a->ram[D_KEYS_OFF] = a->ram[D_NOISE] = a->ram[D_NOISE_VOICES] = 0;
@@ -110,14 +106,6 @@ void driver_tick(hd_apu *a, uint8_t ticks)
         a->ram[at] = 0;
     a->ram[D_TEMPO_USED] = (uint8_t)(a->ram[D_TEMPO_SHIFT] + a->ram[D_TEMPO]);
     a->ram[D_NEW_PATTERN] = 0;
-    for (uint8_t x = 0; x < TRACKS; x++) {
-        track_tick(a, x);
-        a->ram[D_TRACK]++;
-        a->ram[D_VOICE] = (a->ram[D_VOICE] + 0x10) & 0x7F;
-    }
-    a->ram[D_NEW_PATTERN] = 0;
-    voices_send(a);
-    general_step(a);
 }
 
 /* --- Ports. Le S-CPU peut changer un port pendant sa lecture : deux lectures de suite doivent s'accorder. */
@@ -129,12 +117,6 @@ static uint8_t port_read(hd_apu *a, uint8_t port)
         value = apu_in(a, port);
     while (value != apu_in(a, port));
     return value;
-}
-
-static void port_wait(hd_apu *a, uint8_t port, uint8_t value)
-{
-    while (port_read(a, port) != value) {
-    }
 }
 
 /* $172D — SPC700. Le S-CPU y lit le morceau joué, le dernier effet et le dernier ordre. */
@@ -171,12 +153,18 @@ static void effect_order(hd_apu *a)
     answers_write(a);
 }
 
-/* $16A6 — SPC700. Ordre dans le port 0 (0 : aucun), effet dans le port 1, arguments dans les deux autres. */
-void orders_read(hd_apu *a)
+static void blocks_begin(hd_apu *a);
+static void speech_begin(hd_apu *a, bool stop);
+static bool speech_step(hd_apu *a);
+
+/* $16A6 — SPC700. Ordre dans le port 0 (0 : aucun), effet dans le port 1, arguments dans les deux autres. Rend l'étape suivante : une
+ * réception, ou 0. */
+static uint8_t orders_begin(hd_apu *a)
 {
+    apu_spend(a, COST_ORDER);
     if (!a->ram[D_EFFECT_LATER] && !port_read(a, APU_PORT_0) && !port_read(a, APU_PORT_1)) {
         answers_write(a);
-        return;
+        return STAGE_TURN;
     }
     apu_out(a, APU_PORT_3, 1);
     a->ram[D_PORTS + 2] = apu_in(a, APU_PORT_2);
@@ -189,24 +177,22 @@ void orders_read(hd_apu *a)
         a->ram[D_ORDER] = order;
     switch (order) {
     case 0: break;
-    case ORDER_TOGGLE_PAUSE: order_run(a, a->ram[D_PAUSED] ? 0x82 : 0x81); return;
-    case ORDER_TOGGLE_HALF: order_run(a, 0x91); return;
-    case ORDER_CLEAR: memory_clear(a); return;
+    case ORDER_TOGGLE_PAUSE: order_run(a, a->ram[D_PAUSED] ? 0x82 : 0x81); return STAGE_TURN;
+    case ORDER_TOGGLE_HALF: order_run(a, 0x91); return STAGE_TURN;
+    case ORDER_CLEAR: memory_clear(a); return STAGE_TURN;
     case ORDER_RESTART:                            /* $179D : rend la main au programme de démarrage de la console, en $FFC0 */
         apu_out(a, APU_PORT_2, order);
         apu_out(a, APU_CONTROL, 0x80);
-        return;
+        return STAGE_TURN;
     case ORDER_RECEIVE:
         apu_out(a, APU_PORT_2, order);
-        blocks_receive(a);
-        apu_out(a, APU_PORT_3, 1);
-        ports_clear(a);
-        return;
+        blocks_begin(a);
+        return STAGE_BLOCKS;
     case ORDER_SPEECH:
     case ORDER_SPEECH_STOP:
-        speech_receive(a, order == ORDER_SPEECH_STOP);
-        a->ram[D_ORDER] = last;
-        break;
+        a->order_before = last;
+        speech_begin(a, order == ORDER_SPEECH_STOP);
+        return STAGE_ORDER_SPEECH;
     default:
         if (order < 0x20) {
             song_start(a, order);
@@ -220,6 +206,31 @@ void orders_read(hd_apu *a)
         }
     }
     effect_order(a);
+    return STAGE_TURN;
+}
+
+/* Ce qui suit une réception ; vrai si elle n'est pas finie. */
+static bool order_receives(hd_apu *a, uint8_t stage)
+{
+    if (stage == STAGE_BLOCKS) {
+        if (blocks_step(a))
+            return true;
+        apu_out(a, APU_PORT_3, 1);
+        ports_clear(a);
+    } else if (stage == STAGE_ORDER_SPEECH) {
+        if (speech_step(a))
+            return true;
+        a->ram[D_ORDER] = a->order_before;
+        effect_order(a);
+    }
+    return false;
+}
+
+void orders_read(hd_apu *a)
+{
+    uint8_t stage = orders_begin(a);
+    while (order_receives(a, stage)) {
+    }
 }
 
 /* $181F — SPC700. Ordres $80 à $97, table $182C. Au-delà, l'original sauterait à une adresse quelconque ; le jeu ne le demande jamais. */
@@ -273,6 +284,7 @@ void memory_clear(hd_apu *a)
     do {
         for (unsigned at = 0; at < 0x100; at++)
             a->ram[page << 8 | at] = 0;
+        apu_spend(a, COST_CLEAR);
     } while (++page < 0xFF);
 }
 
@@ -280,31 +292,66 @@ void memory_clear(hd_apu *a)
 
 /* $18C7 — SPC700. Le même échange qu'avec le programme de démarrage : annonce $AA $BB, départ par $CC, puis des blocs (adresse dans les ports
  * 2 et 3) dont chaque octet est numéroté dans le port 0. Un numéro en avance commence un bloc ; le port 1 nul finit l'envoi. */
-void blocks_receive(hd_apu *a)
+static void blocks_begin(hd_apu *a)
 {
     echo_off(a);
+    blocks_wait(a);
+}
+
+void blocks_wait(hd_apu *a)
+{
     apu_out(a, APU_PORT_0, 0xAA);
     apu_out(a, APU_PORT_1, 0xBB);
-    while (apu_in(a, APU_PORT_0) != 0xCC) {
+    a->transfer = BLOCKS_READY;
+}
+
+static bool block_address(hd_apu *a)
+{
+    a->to = apu_in(a, APU_PORT_2);
+    a->to |= (uint16_t)(apu_in(a, APU_PORT_3) << 8);
+    uint8_t number = apu_in(a, APU_PORT_0), more = apu_in(a, APU_PORT_1);
+    apu_out(a, APU_PORT_0, number);
+    a->number = 0;
+    a->transfer = more ? BLOCK_START : TRANSFER_NONE;
+    return more;
+}
+
+bool blocks_step(hd_apu *a)
+{
+    uint8_t asked = apu_in(a, APU_PORT_0);
+    switch (a->transfer) {
+    case BLOCKS_READY:
+        apu_spend(a, COST_RECEIVE);
+        return asked == 0xCC ? block_address(a) : true;
+    case BLOCK_START:
+        apu_spend(a, COST_RECEIVE);
+        if (asked)
+            return true;
+        a->transfer = BLOCK_BYTES;
+        asked = apu_in(a, APU_PORT_0);
+        break;
+    default: break;
     }
-    for (;;) {
-        uint16_t to = apu_in(a, APU_PORT_2);
-        to |= (uint16_t)(apu_in(a, APU_PORT_3) << 8);
-        uint8_t number = apu_in(a, APU_PORT_0), more = apu_in(a, APU_PORT_1);
-        apu_out(a, APU_PORT_0, number);
-        if (!more)
-            return;
-        while (apu_in(a, APU_PORT_0)) {
-        }
-        for (number = 0;;) {
-            if (apu_in(a, APU_PORT_0) == number) {
-                uint8_t value = apu_in(a, APU_PORT_1);
-                apu_out(a, APU_PORT_0, number++);
-                a->ram[to++] = value;
-            } else if ((uint8_t)(number - apu_in(a, APU_PORT_0)) & 0x80) {
-                break;
-            }
-        }
+    if (asked == a->number) {
+        uint8_t value = apu_in(a, APU_PORT_1);
+        apu_out(a, APU_PORT_0, a->number++);
+        a->ram[a->to++] = value;
+        apu_spend(a, COST_STORE);
+    } else if ((uint8_t)(a->number - apu_in(a, APU_PORT_0)) & 0x80) {
+        return block_address(a);
+    } else {
+        apu_spend(a, COST_RECEIVE);
+    }
+    return true;
+}
+
+bool blocks_expected(const hd_apu *a) { return a->transfer >= BLOCKS_READY; }
+bool speech_expected(const hd_apu *a) { return a->transfer == SPEECH_BYTES; }
+
+void blocks_receive(hd_apu *a)
+{
+    blocks_begin(a);
+    while (blocks_step(a)) {
     }
 }
 
@@ -319,32 +366,118 @@ static void speech_stop(hd_apu *a)
 
 /* $1963 et, en arrêtant d'abord la voix en cours, $1996 — SPC700. Chaque octet arrive avec son adresse et un numéro. L'adresse $00xx finit
  * l'envoi. Tout le reste attend, musique comprise. */
-void speech_receive(hd_apu *a, bool stop)
+static void speech_begin(hd_apu *a, bool stop)
 {
     if (stop)
         speech_stop(a);
-    uint8_t number = stop ? ORDER_SPEECH_STOP : ORDER_SPEECH;
-    apu_out(a, APU_PORT_2, number);
-    for (;;) {
-        apu_out(a, APU_PORT_0, number++);
-        port_wait(a, APU_PORT_0, number);
-        uint8_t page = apu_in(a, APU_PORT_3);
-        if (!page)
-            break;
-        uint8_t value = apu_in(a, APU_PORT_1), low = apu_in(a, APU_PORT_2);
-        a->ram[page << 8 | low] = value;
+    a->number = stop ? ORDER_SPEECH_STOP : ORDER_SPEECH;
+    apu_out(a, APU_PORT_2, a->number);
+    apu_out(a, APU_PORT_0, a->number++);
+    a->transfer = SPEECH_BYTES;
+}
+
+static bool speech_step(hd_apu *a)
+{
+    apu_spend(a, COST_RECEIVE);
+    uint8_t asked = port_read(a, APU_PORT_0);
+    if (a->transfer == SPEECH_END) {
+        if (asked)
+            return true;
+        a->transfer = TRANSFER_NONE;
+        return false;
     }
-    apu_out(a, APU_PORT_0, number);
-    port_wait(a, APU_PORT_0, 0);
+    if (asked != a->number)
+        return true;
+    uint8_t page = apu_in(a, APU_PORT_3);
+    if (!page) {
+        apu_out(a, APU_PORT_0, a->number);
+        a->transfer = SPEECH_END;
+        return true;
+    }
+    uint8_t value = apu_in(a, APU_PORT_1), low = apu_in(a, APU_PORT_2);
+    a->ram[page << 8 | low] = value;
+    apu_spend(a, COST_STORE);
+    apu_out(a, APU_PORT_0, a->number++);
+    return true;
+}
+
+void speech_receive(hd_apu *a, bool stop)
+{
+    speech_begin(a, stop);
+    while (speech_step(a)) {
+    }
 }
 
 /* $1675 — SPC700. Entre deux pistes : une voix n'attend pas la fin du tour. L'effet qui l'accompagne sera lancé ensuite. */
-void speech_check(hd_apu *a)
+static bool speech_asked(hd_apu *a)
 {
     uint8_t order = port_read(a, APU_PORT_0);
     if (order != ORDER_SPEECH && order != ORDER_SPEECH_STOP)
-        return;
+        return false;
     a->ram[D_EFFECT_LATER] = port_read(a, APU_PORT_1);
-    speech_receive(a, order == ORDER_SPEECH_STOP);
+    speech_begin(a, order == ORDER_SPEECH_STOP);
+    return true;
+}
+
+void speech_check(hd_apu *a)
+{
+    if (!speech_asked(a))
+        return;
+    while (speech_step(a)) {
+    }
     apu_out(a, APU_PORT_2, a->ram[D_ORDER]);
+}
+
+/* --- Boucle */
+
+static void track_end(hd_apu *a)
+{
+    a->ram[D_TRACK]++;
+    a->ram[D_VOICE] = (a->ram[D_VOICE] + 0x10) & 0x7F;
+    a->stage = a->ram[D_TRACK] < TRACKS ? STAGE_TRACKS : STAGE_SEND;
+}
+
+/* $0893 — SPC700. */
+bool driver_step(hd_apu *a)
+{
+    switch (a->stage) {
+    case STAGE_TURN: {
+        apu_spend(a, COST_TURN);
+        uint8_t ticks = apu_in(a, APU_TICKS);
+        if (ticks)
+            tick_begin(a, ticks);
+        a->stage = ticks ? STAGE_TRACKS : STAGE_ORDERS;
+        return true;
+    }
+    case STAGE_TRACKS:
+        if (track_tick(a, a->ram[D_TRACK]) && speech_asked(a))
+            a->stage = STAGE_TRACK_SPEECH;
+        else
+            track_end(a);
+        return true;
+    case STAGE_TRACK_SPEECH:
+        if (!speech_step(a)) {
+            apu_out(a, APU_PORT_2, a->ram[D_ORDER]);
+            track_end(a);
+        }
+        return true;
+    case STAGE_SEND:
+        a->ram[D_NEW_PATTERN] = 0;
+        voices_send(a);
+        general_step(a);
+        a->stage = STAGE_ORDERS;
+        return true;
+    case STAGE_ORDERS: a->stage = orders_begin(a); break;
+    default:
+        if (!order_receives(a, a->stage))
+            a->stage = STAGE_TURN;
+        break;
+    }
+    return a->stage != STAGE_TURN;
+}
+
+void driver_turn(hd_apu *a)
+{
+    while (driver_step(a)) {
+    }
 }

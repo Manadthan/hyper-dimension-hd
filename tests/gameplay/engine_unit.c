@@ -1,9 +1,9 @@
-/* Cœur du moteur, sans la ROM : refus d'une autre ROM, durées estimées, processeur sonore muet. */
+/* Cœur du moteur, sans la ROM : refus d'une autre ROM, durées estimées, dialogue avec le processeur sonore. */
 #include "engine.h"
-#include "mute.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int failures;
 #define CHECK(condition) do { if (!(condition)) { failures++; printf("ligne %d : %s\n", __LINE__, #condition); } } while (0)
@@ -13,12 +13,10 @@ static void test_unknown_rom_is_refused(void)
     enum { SIZE = 0x300000 };
     uint8_t *rom = calloc(1, SIZE);
     hd_engine *e = malloc(sizeof *e);
-    mute_sound mute;
-    engine_sound sound = mute_init(&mute);
     CHECK(rom && e);
     if (rom && e) {
-        CHECK(engine_init(e, rom, SIZE, &sound) == ENGINE_BAD_ROM);
-        CHECK(engine_init(e, rom, 1, &sound) == ENGINE_BAD_ROM);
+        CHECK(engine_init(e, rom, SIZE) == ENGINE_BAD_ROM);
+        CHECK(engine_init(e, rom, 1) == ENGINE_BAD_ROM);
     }
     free(rom);
     free(e);
@@ -38,30 +36,93 @@ static void test_durations(void)
     CHECK(mode_draws_random(1) && !mode_draws_random(4));
 }
 
-static void test_mute_sound_answers(void)
+/* Attend une valeur dans un port, comme le jeu ; rend l'instant, ou 0 si elle ne vient pas en un dixième de seconde. */
+static uint64_t wait_for(hd_processor *s, uint64_t now, unsigned port, uint8_t value)
 {
-    mute_sound mute;
-    engine_sound s = mute_init(&mute);
-    CHECK(s.read(s.context, 0) == 0xAA && s.read(s.context, 1) == 0xBB);
-    s.write(s.context, 1, 1);                      /* un bloc d'un octet, puis la fin */
-    s.write(s.context, 0, 0xCC);
-    CHECK(s.read(s.context, 0) == 0xCC);
-    s.write(s.context, 1, 0x12);
-    s.write(s.context, 0, 0);
-    CHECK(s.read(s.context, 0) == 0);
-    s.write(s.context, 1, 0);
-    s.write(s.context, 0, 2);
-    s.write(s.context, 0, 0x83);                   /* un ordre : il est aussitôt reçu */
-    CHECK(s.read(s.context, 2) == 0x83 && s.read(s.context, 3) == 0);
-    s.write(s.context, 0, 0xFF);
-    CHECK(s.read(s.context, 0) == 0xAA);
+    for (uint64_t end = now + 102400; now < end; now += 2) {
+        if (processor_read(s, now, port) == value)
+            return now;
+    }
+    return 0;
+}
+
+static uint64_t byte_send(hd_processor *s, uint64_t now, uint8_t data, uint8_t number)
+{
+    processor_write(s, now, 1, data);
+    processor_write(s, now, 0, number);
+    return wait_for(s, now, 0, number);
+}
+
+/* Démarrage, envoi d'un bloc, ordre, puis envoi d'un second bloc par le pilote : le protocole de $00:D914. */
+static void test_sound_dialogue(void)
+{
+    hd_processor *s = malloc(sizeof *s);
+    CHECK(s);
+    if (!s)
+        return;
+    processor_init(s);
+    uint64_t now = wait_for(s, 0, 0, 0xAA);
+    CHECK(now && processor_read(s, now + 8, 1) == 0xBB);
+    for (int round = 0; round < 2; round++) {
+        processor_write(s, now, 2, 0x00);
+        processor_write(s, now, 3, 0x30);          /* deux octets en $3000 */
+        now = byte_send(s, now, 1, 0xCC);
+        uint64_t first = now = byte_send(s, now, 0x12, 0);
+        now = byte_send(s, now, (uint8_t)(0x34 + round), 1);
+        CHECK(now > first && now - first < 40);    /* 25 cycles par octet sur la console */
+        now = byte_send(s, now, 0, 4);             /* un numéro en avance, et plus rien à envoyer */
+        CHECK(now && s->apu.ram[0x3000] == 0x12 && s->apu.ram[0x3001] == 0x34 + round);
+        now += 40000;                              /* le pilote démarre, ou reprend */
+        CHECK(processor_read(s, now, 3) == 0);
+        if (round)
+            break;
+        processor_write(s, now, 0, 0x87);          /* ordre : mono */
+        now = wait_for(s, now, 2, 0x87);
+        CHECK(now && s->apu.ram[0x49] == 1);
+        processor_write(s, now + 20000, 0, 0xFF);
+        now = wait_for(s, now + 20000, 0, 0xAA);
+        CHECK(now);
+    }
+    int16_t out[600][2];
+    uint32_t before = processor_samples(s, now, out, 600);
+    CHECK(before == 600);                          /* le reste attend */
+    while (processor_samples(s, now, out, 600)) {
+    }
+    CHECK(processor_samples(s, now + 3200, out, 600) == 100);
+    free(s);
+}
+
+/* Minuteur : périodes de 2 048 cycles, comptées sur quatre bits et remises à zéro par la lecture. Ports effacés par moitié. */
+static void test_sound_registers(void)
+{
+    hd_processor *s = malloc(sizeof *s);
+    CHECK(s);
+    if (!s)
+        return;
+    processor_init(s);
+    const hd_apu_hardware *h = s->apu.hardware;
+    h->write(&s->apu, APU_CONTROL, 1);
+    h->read(&s->apu, APU_TICKS);
+    s->time += 5 * 2048;
+    CHECK(h->read(&s->apu, APU_TICKS) == 5);
+    CHECK(h->read(&s->apu, APU_TICKS) == 0);
+    s->time += 20 * 2048;
+    CHECK(h->read(&s->apu, APU_TICKS) == 4);
+    CHECK(h->read(&s->apu, APU_TICKS) == 0);
+    memset(s->in, 7, sizeof s->in);
+    h->write(&s->apu, APU_CONTROL, 0x11);
+    CHECK(!s->in[0] && !s->in[1] && s->in[2] == 7 && s->in[3] == 7);
+    h->write(&s->apu, APU_CONTROL, 0x21);
+    CHECK(!s->in[2] && !s->in[3]);
+    free(s);
 }
 
 int main(void)
 {
     test_unknown_rom_is_refused();
     test_durations();
-    test_mute_sound_answers();
+    test_sound_dialogue();
+    test_sound_registers();
     printf(failures ? "%d échecs\n" : "moteur : tout est juste\n", failures);
     return failures != 0;
 }

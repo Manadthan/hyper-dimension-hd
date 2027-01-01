@@ -1,11 +1,47 @@
-Quatre points d'observation dans Emulator.h, pour suivre les deux processeurs sans le débogueur de Mesen.
+Points d'observation dans Emulator.h et Spc.cpp, pour suivre les deux processeurs et la puce sonore sans le débogueur de Mesen.
 Le comportement émulé n'est pas modifié. Mesen est sous licence GPLv3, donc ce correctif aussi.
 
+diff --git a/Core/SNES/Spc.cpp b/Core/SNES/Spc.cpp
+index efeac45..be01c79 100644
+--- a/Core/SNES/Spc.cpp
++++ b/Core/SNES/Spc.cpp
+@@ -172,6 +172,7 @@ void Spc::IncCycleCount(int32_t addr)
+ 	_state.Cycle += cpuWait[speedSelect];
+ #ifndef DUMMYSPC
+ 	_dsp->Exec();
++	_emu->HdSoundClock++;
+ #endif
+ 
+ 	uint8_t timerInc = timerMultiplier[speedSelect];
+@@ -265,6 +266,7 @@ uint8_t Spc::Read(uint16_t addr, MemoryOperationType type)
+ 	}
+ 
+ #ifndef DUMMYSPC
++	if(_emu->HdTrace && addr >= 0xF0 && addr <= 0xFF && type == MemoryOperationType::Read) { _emu->HdTrace->Sound(_emu->HdSoundClock, addr, value, false); }
+ 	_emu->ProcessMemoryRead<CpuType::Spc>(addr, value, type);
+ #else 
+ 	LogMemoryOperation(addr, value, type);
+@@ -281,6 +283,7 @@ void Spc::Write(uint16_t addr, uint8_t value, MemoryOperationType type)
+ 	LogMemoryOperation(addr, value, type);
+ #else
+ 
++	if(_emu->HdTrace) { _emu->HdTrace->Sound(_emu->HdSoundClock, addr, value, true); }
+ 	//Writes always affect the underlying RAM
+ 	if(_state.WriteEnabled) {
+ 		if(_emu->ProcessMemoryWrite<CpuType::Spc>(addr, value, type)) {
+@@ -397,6 +400,7 @@ void Spc::ProcessEndFrame()
+ 
+ 	uint16_t sampleCount = _dsp->GetSampleCount();
+ 	if(sampleCount != 0) {
++		if(_emu->HdTrace) { _emu->HdTrace->Samples(_dsp->GetSamples(), sampleCount); }
+ 		_emu->GetSoundMixer()->PlayAudioBuffer(_dsp->GetSamples(), sampleCount / 2, _spcSampleRate);
+ 	}
+ 	_dsp->ResetOutput();
 diff --git a/Core/Shared/Emulator.h b/Core/Shared/Emulator.h
-index d962bb0..2eb06fa 100644
+index d962bb0..12d4008 100644
 --- a/Core/Shared/Emulator.h
 +++ b/Core/Shared/Emulator.h
-@@ -55,8 +55,21 @@ struct ConsoleMemoryInfo
+@@ -55,8 +55,25 @@ struct ConsoleMemoryInfo
  	uint32_t Size;
  };
  
@@ -17,6 +53,9 @@ index d962bb0..2eb06fa 100644
 +	virtual void Read(CpuType cpu, uint32_t addr, uint8_t value, MemoryOperationType type) = 0;
 +	virtual void Write(CpuType cpu, uint32_t addr, uint8_t value, MemoryOperationType type) = 0;
 +	virtual void Interrupt(CpuType cpu, uint32_t from, uint32_t to, bool nmi) = 0;
++	//Processeur sonore : clock compte ses cycles, un par pas du DSP
++	virtual void Sound(uint64_t clock, uint16_t addr, uint8_t value, bool write) = 0;
++	virtual void Samples(const int16_t* samples, uint32_t count) = 0;
 +};
 +constexpr bool HdTraced(CpuType type) { return type == CpuType::Snes || type == CpuType::Sa1; }
 +
@@ -24,10 +63,11 @@ index d962bb0..2eb06fa 100644
  {
 +public:
 +	IHdTrace* HdTrace = nullptr;
++	uint64_t HdSoundClock = 0;
  private:
  	friend class DebuggerRequest;
  	friend class EmulatorLock;
-@@ -250,6 +263,7 @@ public:
+@@ -250,6 +267,7 @@ public:
  	
  	template<CpuType type> __forceinline void ProcessInstruction()
  	{
@@ -35,7 +75,7 @@ index d962bb0..2eb06fa 100644
  		if(_debugger) {
  			_debugger->ProcessInstruction<type>();
  		}
-@@ -257,6 +271,7 @@ public:
+@@ -257,6 +275,7 @@ public:
  
  	template<CpuType type, uint8_t accessWidth = 1, MemoryAccessFlags flags = MemoryAccessFlags::None, typename T> __forceinline void ProcessMemoryRead(uint32_t addr, T& value, MemoryOperationType opType)
  	{
@@ -43,7 +83,7 @@ index d962bb0..2eb06fa 100644
  		if(_debugger) {
  			_debugger->ProcessMemoryRead<type, accessWidth, flags>(addr, value, opType);
  		}
-@@ -264,6 +279,7 @@ public:
+@@ -264,6 +283,7 @@ public:
  
  	template<CpuType type, uint8_t accessWidth = 1, MemoryAccessFlags flags = MemoryAccessFlags::None, typename T> __forceinline bool ProcessMemoryWrite(uint32_t addr, T& value, MemoryOperationType opType)
  	{
@@ -51,7 +91,7 @@ index d962bb0..2eb06fa 100644
  		if(_debugger) {
  			return _debugger->ProcessMemoryWrite<type, accessWidth, flags>(addr, value, opType);
  		}
-@@ -314,6 +330,7 @@ public:
+@@ -314,6 +334,7 @@ public:
  
  	template<CpuType type> void ProcessInterrupt(uint32_t originalPc, uint32_t currentPc, bool forNmi)
  	{

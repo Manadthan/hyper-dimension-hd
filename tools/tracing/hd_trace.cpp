@@ -16,6 +16,8 @@
 //   watch A B              journal des écritures de A à B (adresses canoniques en hexadécimal) dans watch.bin
 //   poke N ADR VAL [C V]   force un octet à l'image N, seulement si l'octet C vaut V : expérience, pas une partie normale
 //   audio                  son du jeu dans audio.wav (32 kHz stéréo, sans traitement)
+//   sound                  journal du processeur sonore dans sound.bin, et sortie brute de la puce, avant tout mixage, dans
+//                          samples.bin (mots de 16 bits, gauche puis droite)
 //   fast                   n'enregistre pas l'exécution : images, mémoire et son seulement, sans autre différence
 //   ram zeros|ones|random  contenu des RAM à la mise sous tension
 //
@@ -62,7 +64,7 @@ struct Scenario
 	vector<Snap> snaps;
 	vector<Range> pictures, watches;
 	RamState ram = RamState::AllZeros;
-	bool audio = false, fast = false;
+	bool audio = false, sound = false, fast = false;
 };
 
 constexpr uint32_t AudioRate = 32000; // cadence du DSP
@@ -156,6 +158,9 @@ Scenario ParseScenario(const string& path)
 			s.pokes.insert({ a, { b, (uint8_t)c, guard, (uint8_t)expected } });
 		} else if(cmd == "audio") {
 			s.audio = true;
+		} else if(cmd == "sound") {
+			s.sound = true;
+			continue;
 		} else if(cmd == "fast") {
 			s.fast = true;
 			continue;
@@ -263,7 +268,7 @@ class Tracer final : public IHdTrace, public INotificationListener, public IInpu
 	vector<WatchRecord> _watch;
 	vector<DmaRecord> _dma;
 	uint8_t _regs[0x4400] = {}; // dernières valeurs écrites par le S-CPU dans $2100-$43FF
-	std::ofstream _snap, _nmi, _pictures;
+	std::ofstream _snap, _nmi, _pictures, _sound, _samples;
 	bool _done = false;
 
 	static int Index(CpuType cpu) { return cpu == CpuType::Sa1 ? 1 : 0; }
@@ -415,8 +420,24 @@ public:
 
 	Tracer(Emulator& emu, const Scenario& s, const string& dir) : _emu(emu), _s(s), _dir(dir)
 	{
+		if(s.sound) { _sound.open(dir + "/sound.bin", ios::binary); _samples.open(dir + "/samples.bin", ios::binary); }
 		if(!s.pictures.empty()) { _pictures.open(dir + "/pictures.bin", ios::binary); }
 		if(!s.snaps.empty()) { _snap.open(dir + "/snap.bin", ios::binary); _nmi.open(dir + "/interruptions.bin", ios::binary); }
+	}
+
+	// sound.bin : cycle u40, adresse u16, valeur u8. Le bit 39 du cycle marque une lecture. Toutes les écritures en mémoire, piles et
+	// variables du pilote ($0000-$07FF) exceptées, et les registres $F0-$FF ; parmi les lectures, celles du minuteur et du DSP.
+	void Sound(uint64_t clock, uint16_t addr, uint8_t value, bool write) override
+	{
+		bool reg = addr >= 0xF0 && addr <= 0xFF;
+		if(!_sound.is_open() || (write ? !reg && addr < 0x0800 : addr != 0xFD && addr != 0xF3)) { return; }
+		uint64_t record = (clock | (uint64_t)!write << 39) | (uint64_t)addr << 40 | (uint64_t)value << 56;
+		_sound.write((const char*)&record, 8);
+	}
+
+	void Samples(const int16_t* samples, uint32_t count) override
+	{
+		if(_samples.is_open()) { _samples.write((const char*)samples, count * 2); }
 	}
 
 	void Instruction(CpuType type) override

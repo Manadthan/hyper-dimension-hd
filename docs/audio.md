@@ -23,6 +23,10 @@ Vérifié (E) :
 programme du SPC700. Ils forment une bibliothèque à part, `hd_sound_driver`, qui ne connaît que 64 Kio de mémoire et seize registres
 (`apu.h`). Ils lisent les tables de notes, de forces et de filtres dans la mémoire envoyée par le jeu : aucune n'est recopiée dans le dépôt.
 
+**Étapes.** L'original attend les ports dans des boucles : accusé de réception, octet suivant d'une voix ou d'un envoi. Le C s'arrête à ces endroits et rend la main
+(`driver_step`) ; la routine reprend là où elle en était. `driver_turn`, `blocks_receive` et `speech_receive` enchaînent ces étapes et gardent
+les noms et les effets de l'original : ce sont elles que les contrôles ci-dessous comparent. `apu_spend` compte le temps estimé de chaque partie.
+
 **Un tour.** Le pilote lit le minuteur (périodes de 2 ms), avance les seize pistes, envoie les changements au générateur, puis lit les ports. Sur la
 console, un tour dure 2 à 7 périodes ; le pilote les rattrape, et la musique garde son tempo.
 
@@ -38,8 +42,8 @@ console, un tour dure 2 à 7 périodes ; le pilote les rattrape, et la musique g
 temporaires `$00-$07`, `$0E`, `$0F`, `$1C` et `$1D`, et, face à Mesen, le tampon d'écho et les niveaux que la puce écrit elle-même.
 
 1 943 des 1 945 instructions ont été exécutées pendant ces comparaisons. Les deux autres (`$0DCE`, `$0DD1`) ne peuvent pas l'être : voir la montée du
-volume, ci-dessous. Le générateur de son lui-même (échantillons, enveloppes, mélange, écho) n'est pas reconstruit : c'est un composant de la console, pas
-du code du jeu.
+volume, ci-dessous. Le générateur de son lui-même (échantillons, enveloppes, mélange, écho) est un composant de la console, pas du code du jeu :
+il est dans le moteur, `engine/audio/dsp.c` ([engine.md](engine.md)).
 
 97 fautes glissées dans le C (`verification.mutate`) : 90 signalées, 5 sans effet, 2 manquées. Ces deux-là touchaient le tour de la boucle, comparé depuis
 avec ses propres variantes ; elles sont maintenant signalées.
@@ -180,6 +184,5 @@ attendent sans fin.
 
 - Les WAV des échantillons sont à la hauteur d'une note de référence ; l'enveloppe et l'écho, appliqués par la puce, n'y sont
   pas. Les `.spc` donnent le son complet.
-- Seul le son du morceau 19 a été comparé à celui du jeu. Pour les 20, ce sont les registres du générateur qui sont comparés, pas le son produit.
-- Les durées du C ne sont pas celles du SPC700 : le nombre de périodes par tour lui est donné. Le moteur natif devra le fixer.
+- Les durées du C sont estimées, pas celles du SPC700 : 1 à 2 % d'écart par tour. Dans `spc_check`, le nombre de périodes par tour lui est donné.
 - Le lien entre numéro de morceau et scène du jeu n'est pas encore documenté.

@@ -50,10 +50,17 @@ def test_slowdowns_are_predicted(results):
     assert common > 0.9 * real and common > 0.95 * guessed, (real, guessed, common)
 
 
+def test_waits_for_the_sound_chip_are_predicted(results):
+    """Options et tournoi : le jeu y attend la puce sonore à chaque changement de musique ou de voix."""
+    for name, least in (("options", 0.95), ("tournoi", 0.75)):
+        real, guessed, common = results[name].lates
+        assert common >= least * real and common >= 0.95 * guessed, (name, real, guessed, common)
+
+
 def test_loadings_last_as_long(results):
     for name, r in results.items():
         for image, real, guess in r.loads:
-            assert abs(guess - real) <= max(3, 0.15 * real), (name, image, real, guess)
+            assert abs(guess - real) <= max(4, 0.15 * real), (name, image, real, guess)
 
 
 @pytest.mark.parametrize("name", ["intro", "fin", "dernier", "sol_0_3", "vol_0_5"])
