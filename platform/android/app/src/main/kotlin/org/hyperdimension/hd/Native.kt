@@ -13,6 +13,7 @@ object Native {
     const val CAPTURE = 7
     const val DEFAULT = 8
     const val GRAPHICS = 9
+    const val WIDE = 10
 
     init {
         System.loadLibrary("SDL3")

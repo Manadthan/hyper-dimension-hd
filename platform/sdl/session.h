@@ -25,7 +25,9 @@ typedef enum {
 extern const char *const GRAPHICS_NAMES[GRAPHICS_COUNT];
 graphics_mode graphics_named(const char *name);
 
-enum { TV_WIDTH = PPU_WIDTH * 8, TV_HEIGHT = PPU_HEIGHT * 7 };
+/* Proportions, sur un téléviseur, d'une image large de `width` points de la console. */
+#define TV_RATIO(width) ((float)((width) * 8) / (float)(PPU_HEIGHT * 7))
+
 
 typedef struct {
     hd_engine *engine;
@@ -41,6 +43,7 @@ typedef struct {
     uint8_t *pack_file;
     hd_pack pack;
     picture_shape shape;
+    bool wide;                 /* 16/9 en combat ; n'agit qu'en mode HD */
     controls *controls;
     speaker speaker;
     pace pace;
@@ -64,6 +67,9 @@ bool session_window(session *s, int width, int height, SDL_WindowFlags flags, bo
 const char *session_pack(session *s, const char *path);
 /* Après session_window. En cas d'échec, reste au mode précédent. */
 bool session_graphics(session *s, graphics_mode mode);
+bool session_wide(session *s, bool wide);
+/* Largeur montrée, en points de la console : 256, ou 348 en 16/9. */
+int session_width(const session *s);
 void session_pause(session *s, bool paused);
 void session_restart(session *s);
 

@@ -80,12 +80,22 @@ static void hardware_sa1(hd_machine *m, uint8_t command)
 /* L'OAM vient d'être envoyée : les images relevées pendant la trame sont à l'écran, sauf celles que d'autres sprites ont remplacées depuis. */
 static void drawing_publish(hd_engine *e)
 {
-    e->shown.count = 0;
+    uint8_t places[HD_DRAWN_MAX];
+    e->shown.count = e->shown.beyond_count = 0;
     for (unsigned i = 0; i < e->prepared.count; i++) {
         const hd_drawn *d = &e->prepared.items[i];
         const uint8_t *o = &e->ppu.oam[4 * d->first];
-        if ((o[0] | (uint32_t)o[1] << 8 | (uint32_t)o[2] << 16 | (uint32_t)o[3] << 24) == d->mark)
-            e->shown.items[e->shown.count++] = *d;
+        places[i] = HD_DRAWN_MAX;
+        if (d->count && (o[0] | (uint32_t)o[1] << 8 | (uint32_t)o[2] << 16 | (uint32_t)o[3] << 24) != d->mark)
+            continue;
+        places[i] = (uint8_t)e->shown.count;
+        e->shown.items[e->shown.count++] = *d;
+    }
+    for (unsigned i = 0; i < e->prepared.beyond_count; i++) {
+        hd_beyond b = e->prepared.beyond[i];
+        b.item = places[b.item];
+        if (b.item < HD_DRAWN_MAX)
+            e->shown.beyond[e->shown.beyond_count++] = b;
     }
 }
 

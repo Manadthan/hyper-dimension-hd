@@ -24,7 +24,8 @@ class GameActivity : SDLActivity(), InputManager.InputDeviceListener {
     }
 
     /* Ordre de jni/main.c. */
-    override fun getArguments() = arrayOf(settings.rom.path, if (settings.square) "carre" else "tele", settings.volume.toString(), settings.buttons, settings.graphics.code)
+    override fun getArguments() = arrayOf(settings.rom.path, if (settings.square) "carre" else "tele", settings.volume.toString(), settings.buttons, settings.graphics.code,
+        if (settings.wide) "large" else "4/3")
 
     /* SDL garde toutes les touches pour le jeu : le bouton retour est pris avant lui. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

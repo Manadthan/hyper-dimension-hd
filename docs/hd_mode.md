@@ -17,6 +17,25 @@ L'image fait 1024 × 896, quatre points sur quatre pour chaque point de la conso
 L'agrandissement suit les contours (Scale2x appliqué deux fois). **C'est un remplacement provisoire, pas le but** : le cahier des charges demande des images redessinées.
 Trois réglages : Classic (par défaut), HD, et HD sans lissage.
 
+## Le 16/9
+
+Réglage à part, éteint par défaut, qui n'agit qu'en mode HD et pendant un combat : 348 points au lieu de 256, **46 de plus de chaque côté**. Rien n'est étiré : avec des points de 8 sur 7, 348 × 224
+fait 1,776, et un écran 16/9 fait 1,778. Les menus, les textes et les barres gardent leur taille et leur place, au milieu. Le combat est le même : ce qui
+se passe sur les côtés existait déjà, l'original ne le montrait pas.
+
+| Ce que l'on voit sur les côtés | D'où cela vient |
+|---|---|
+| décors 0 à 2, 9 à 17 | des plans dessinés sur 512 points. La position allant de 0 à 255, l'image large s'arrête à 46 points du bord : au bout du décor, c'est le combat qui s'approche du bord de l'image |
+| ciel des décors 16 et 17 | 384 points seulement : il cesse de suivre le décor près des bords |
+| décors 3 à 5 | des plans de 256 points, que la console répète |
+| mer des décors 6 à 8 | un motif de 512 points, répété ; le ciel, de 512 points, s'arrête à son bord |
+| combattants et objets à droite de l'écran | `composite` écarte les sprites qui commencent après 255, mais garde ceux de gauche. Ils sont notés dans `hd_drawing.beyond`, hors de la mémoire du jeu |
+| rayons et disques | le jeu les coupe au bord de son écran ; leur vraie étendue est lue dans `I_BEAM_1` et `I_BEAM_2` |
+| bandes de vitesse, entre deux décors | le motif, 65 points tous les 128, est continué |
+
+Les mots « READY » et « FIGHT » sont des sprites : ils glissent avec le combat si la caméra est près d'un bord. Un changement de décor commence quand le combattant
+sort de l'écran d'origine, et non de l'image large : on le voit donc parfois encore au bord.
+
 ## Dessiner un combattant
 
 Il faut sa propre ROM, et avoir extrait ses images (`python3 -m asset_extractor`). Avec `PYTHONPATH=tools` :
@@ -80,7 +99,9 @@ Ordre, fenêtres, transparences et fondus suivent donc les règles de la console
 
 - **Paquet témoin** : toutes les images originales des combattants, passées par le chemin des dessins. Une image sur dix des 22 parties enregistrées, sans lissage, doit
   être identique au mode Classic, point par point : `python3 -m verification.canvas`, `reports/mode_hd.md`. Le témoin reste sur la machine, il contient les images du jeu.
-- `canvas_unit.c`, sans ROM : tous les modes et mélanges tirés au hasard, pentes, fenêtres, sol, place et ordre d'un dessin, paquets abîmés.
+- **16/9** : sur les mêmes images, tant que rien n'a glissé au bord d'un décor, les 256 points du milieu doivent aussi être ceux du mode Classic. Les côtés n'ont pas de
+  référence : ils ont été regardés, dans les 18 décors, caméra à gauche, au milieu et à droite.
+- `canvas_unit.c`, sans ROM : tous les modes et mélanges tirés au hasard, pentes, fenêtres, sol, place et ordre d'un dessin, paquets abîmés ; côtés du 16/9 comparés à ce que la console montrerait en se tournant.
 - `test_drawings.py`, sans ROM : PNG, fautes de dessin, paquet, guides. `test_canvas.py` : un faux dessin suivi du PNG jusqu'à l'écran.
 
 Dans les mélanges à moitié et les fondus, le mode HD garde trois bits de plus que la console : les dégradés sont plus doux, d'un cran au plus.

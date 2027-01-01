@@ -11,6 +11,8 @@
     <string name="graphismes_classic">Graphismes : Classic</string>
     <string name="graphismes_hd">Graphismes : HD</string>
     <string name="graphismes_hd_carre">Graphismes : HD, points carrés</string>
+    <string name="format_origine">Format : 4/3, comme l\'original</string>
+    <string name="format_large">Format : 16/9 en combat (mode HD)</string>
     <string name="image_tele">Image : proportions d\'un téléviseur</string>
     <string name="image_carre">Image : points carrés</string>
     <string name="volume">Volume : %1$d %%</string>

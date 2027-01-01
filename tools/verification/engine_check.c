@@ -7,6 +7,7 @@
  *                                                  techniques ; écrit leurs appuis comme des lignes de scénario de hd_trace
  *
  *   engine_check canvas ROM PARTIE DERNIÈRE PAS PAQUET [DOSSIER]   dessine une image sur PAS par le mode HD ; PAQUET : images HD, ou « - »
+ *   engine_check large …                         comme canvas avec un DOSSIER, en 16/9
  *
  * PARTIE : texte, une ligne par événement, dans l'ordre des images. « t IMAGE GRAINE M1 M2 » : interruption d'affichage, avec la
  * graine aléatoire que Mesen avait alors et l'état des manettes. « r … » : la même pendant que la trame précédente n'est pas
@@ -19,7 +20,8 @@
  * trame, fonctions d'affichage absentes, et durée estimée de ce travail. run écrit
  * numéro, événement, mode, étape, empreinte de l'image et fonctions absentes, et met dans DOSSIER les images dont le numéro
  * est un multiple d'IMAGES, en mots BGR555. canvas rejoue la même PARTIE que replay. Sans DOSSIER, il règle le mode HD pour qu'il rende l'image Classic
- * agrandie, et écrit pour chaque image : numéro, mode, points de la console différents, images HD montrées, et durée du dessin en microsecondes.
+ * agrandie, et écrit pour chaque image : numéro, mode, points de la console différents, images HD montrées, durée du dessin en microsecondes, et
+ * points différents au milieu de l'image 16/9 (-1 : le décor y a glissé, ou passe derrière les bandes de vitesse).
  * Avec DOSSIER, il y écrit les images du mode HD ordinaire, en mots XRGB. Si la variable ENGINE_SOUND nomme un dossier, le son du moteur y est écrit aussi.
  */
 #define _POSIX_C_SOURCE 199309L
@@ -241,27 +243,29 @@ static long micros(void)
 }
 
 /* Points de la console dont un des seize points HD n'a pas la couleur, à la précision de la console près. */
-static int canvas_compare(const uint16_t *classic, const uint32_t *big)
+/* `width`, en points de la console : l'image Classic est comparée au milieu. Rend le nombre de points différents. */
+static int canvas_compare(const uint16_t *classic, const uint32_t *big, unsigned width)
 {
     int wrong = 0;
-    for (int y = 0; y < PPU_HEIGHT; y++) {
-        for (int x = 0; x < PPU_WIDTH; x++) {
+    for (unsigned y = 0; y < PPU_HEIGHT; y++) {
+        for (unsigned x = 0; x < PPU_WIDTH; x++) {
             unsigned w = classic[y * PPU_WIDTH + x], bad = 0;
             uint32_t wanted = (w & 31) << 19 | (w >> 5 & 31) << 11 | (w >> 10 & 31) << 3;
-            for (int i = 0; i < CANVAS_SCALE * CANVAS_SCALE; i++)
-                bad |= (big[(y * CANVAS_SCALE + i / CANVAS_SCALE) * CANVAS_WIDTH + x * CANVAS_SCALE + i % CANVAS_SCALE] & 0xF8F8F8) ^ wanted;
+            for (unsigned i = 0; i < CANVAS_SCALE * CANVAS_SCALE; i++)
+                bad |= (big[(y * CANVAS_SCALE + i / CANVAS_SCALE) * CANVAS_SCALE * width + (x + (width - PPU_WIDTH) / 2) * CANVAS_SCALE + i % CANVAS_SCALE] & 0xF8F8F8) ^ wanted;
             wrong += bad != 0;
         }
     }
     return wrong;
 }
 
-static void canvas_run(hd_engine *e, FILE *play, unsigned last, unsigned step, const hd_pack *pack, const char *folder)
+static void canvas_run(hd_engine *e, FILE *play, unsigned last, unsigned step, const hd_pack *pack, const char *folder, bool wide)
 {
-    static hd_canvas canvas;
-    static uint32_t big[CANVAS_WIDTH * CANVAS_HEIGHT];
+    static hd_canvas canvas, large;
+    static uint32_t big[CANVAS_WIDE * CANVAS_HEIGHT];
     static hd_ppu ppu;
-    canvas_init(&canvas, &e->m, &e->shown, pack, folder ? (canvas_options){ .smooth = true, .fine = true } : (canvas_options){ .limited = true });
+    canvas_init(&canvas, &e->m, &e->shown, pack, folder ? (canvas_options){ .smooth = true, .fine = true, .wide = wide } : (canvas_options){ .limited = true });
+    canvas_init(&large, &e->m, &e->shown, pack, (canvas_options){ .limited = true, .wide = true });
     event v;
     bool more = event_read(play, &v);
     for (unsigned image = 1; image <= last; image++) {
@@ -278,14 +282,25 @@ static void canvas_run(hd_engine *e, FILE *play, unsigned last, unsigned step, c
             engine_draw(e);
             canvas_paint(&canvas, 0, PPU_HEIGHT, big);
             long spent = micros() - start;
+            int wrong = folder ? 0 : canvas_compare(e->picture, big, PPU_WIDTH), moved = -1;
+            if (!folder) {
+                /* En 16/9, le milieu est encore l'image Classic, sauf près des bords du décor, où le décor et le combat glissent, et derrière les
+                 * bandes de vitesse, que l'image large ne coupe pas. */
+                e->ppu = ppu;
+                e->painter_owner = &large;
+                engine_draw(e);
+                canvas_paint(&large, 0, PPU_HEIGHT, big);
+                if (!large.slid && !large.bands)
+                    moved = canvas_compare(e->picture, big, PPU_WIDE);
+            }
             e->painter = NULL;
             e->ppu = after;
-            printf("%u %d %d %u %ld\n", image, hd_r8(&e->m, G_FRAME_MODE), folder ? 0 : canvas_compare(e->picture, big), canvas.image_count, spent);
+            printf("%u %d %d %u %ld %d\n", image, hd_r8(&e->m, G_FRAME_MODE), wrong, canvas.image_count, spent, moved);
             if (folder) {
                 char name[32];
                 snprintf(name, sizeof name, "hd_%u.bin", image);
                 FILE *f = file_create(folder, name);
-                fwrite(big, sizeof big, 1, f);
+                fwrite(big, sizeof *big, (size_t)canvas.width * CANVAS_SCALE * CANVAS_HEIGHT, f);
                 fclose(f);
             }
         }
@@ -386,12 +401,12 @@ int main(int argc, char **argv)
         return 0;
     }
     bool running = argc > 1 && !strcmp(argv[1], "run"), trying = argc == 6 && !strcmp(argv[1], "techniques");
-    bool painting = (argc == 7 || argc == 8) && !strcmp(argv[1], "canvas");
+    bool painting = (argc == 7 || argc == 8) && (!strcmp(argv[1], "canvas") || (argc == 8 && !strcmp(argv[1], "large")));
     FILE *play = argc == 5 || painting || trying || (running && argc == 7) ? fopen(argv[3], "r") : NULL;
     if (!play) {
         fprintf(stderr, "usage : engine_check replay ROM PARTIE EMPREINTES | run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]"
                         " | dsp JOURNAL ÉCHANTILLONS | techniques ROM PARTIE DERNIÈRE GRAINE"
-                        " | canvas ROM PARTIE DERNIÈRE PAS PAQUET [DOSSIER]\n");
+                        " | canvas ROM PARTIE DERNIÈRE PAS PAQUET [DOSSIER] | large ROM PARTIE DERNIÈRE PAS PAQUET DOSSIER\n");
         return 2;
     }
     size_t size, pack_size;
@@ -410,7 +425,7 @@ int main(int argc, char **argv)
             return 2;
         }
         unsigned step = (unsigned)strtoul(argv[5], NULL, 10);
-        canvas_run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, data ? &pack : NULL, argc == 8 ? argv[7] : NULL);
+        canvas_run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, data ? &pack : NULL, argc == 8 ? argv[7] : NULL, !strcmp(argv[1], "large"));
         free(data);
     } else if (running) {
         unsigned step = argc == 7 ? (unsigned)strtoul(argv[5], NULL, 10) : 0;

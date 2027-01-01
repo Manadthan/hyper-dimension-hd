@@ -29,12 +29,13 @@ static void settings_write(const settings *s, FILE *f)
                "rom = %s\n"
                "image = %s            # tele : proportions d'un téléviseur ; carre : points carrés\n"
                "graphismes = %s       # classic ; hd ; hd_carre : hd, où ce qui n'est pas redessiné garde ses points carrés\n"
+               "large = %s             # oui : 16/9 en combat, en mode HD ; non : 4/3, comme l'original\n"
                "images_hd = %s        # paquet fabriqué par sprite_converter ; vide : aucun\n"
                "plein_ecran = %s\n"
                "synchro = %s           # attend le rafraîchissement de l'écran\n"
                "volume = %d\n\n"
                "# Les boutons sont ceux de la manette d'origine.\n",
-            s->rom, s->shape == SHAPE_TV ? "tele" : "carre", GRAPHICS_NAMES[s->graphics], s->pack, s->fullscreen ? "oui" : "non", s->vsync ? "oui" : "non", s->volume);
+            s->rom, s->shape == SHAPE_TV ? "tele" : "carre", GRAPHICS_NAMES[s->graphics], s->wide ? "oui" : "non", s->pack, s->fullscreen ? "oui" : "non", s->vsync ? "oui" : "non", s->volume);
     for (int player = 0; player < PLAYERS; player++) {
         for (int i = 0; i < PAD_BUTTONS; i++)
             fprintf(f, "clavier%d.%s = %s\n", player + 1, PAD_NAMES[i], key_name(s->controls.keys[player][i]));
@@ -82,6 +83,8 @@ static bool setting_read(settings *s, const char *name, const char *value)
         s->shape = value[0] == 't' ? SHAPE_TV : SHAPE_SQUARE;
     } else if (!strcmp(name, "graphismes") && graphics_named(value) != GRAPHICS_COUNT) {
         s->graphics = graphics_named(value);
+    } else if (!strcmp(name, "large") && flag_read(value, &flag)) {
+        s->wide = flag;
     } else if (!strcmp(name, "images_hd") && strlen(value) < sizeof s->pack) {
         strcpy(s->pack, value);
     } else if (!strcmp(name, "plein_ecran") && flag_read(value, &flag)) {

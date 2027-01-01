@@ -163,6 +163,8 @@ typedef struct {
     bool math[PPU_WIDTH];
 } screen_line;
 
+static const ppu_view CLASSIC_VIEW = { 0, PPU_WIDTH };
+
 static uint16_t palette_color(const hd_ppu *p, unsigned index)
 {
     return (uint16_t)(p->cgram[index * 2] | p->cgram[index * 2 + 1] << 8);
@@ -200,12 +202,13 @@ unsigned ppu_mosaic(const hd_ppu *p, unsigned plane)
 }
 
 /* Mosaïque : chaque bloc prend le point de son coin. */
-static void mosaic_apply(const hd_ppu *p, unsigned plane, layer_line *l)
+static void mosaic_apply(const hd_ppu *p, unsigned plane, ppu_view view, layer_line *l)
 {
-    unsigned size = ppu_mosaic(p, plane);
-    for (unsigned x = 0; size > 1 && x < PPU_WIDTH; x++) {
-        l->index[x] = l->index[x - x % size];
-        l->depth[x] = l->depth[x - x % size];
+    unsigned size = ppu_mosaic(p, plane), start = (unsigned)(view.from + 256 * 16 * 15);      /* multiple de toutes les tailles utiles, et positif */
+    for (unsigned x = 0; size > 1 && x < view.width; x++) {
+        unsigned back = (start + x) % size;
+        l->index[x] = l->index[back < x ? x - back : 0];
+        l->depth[x] = l->depth[back < x ? x - back : 0];
     }
 }
 
@@ -214,38 +217,39 @@ static unsigned mosaic_line(const hd_ppu *p, unsigned plane, unsigned y)
     return y - (y - 1) % ppu_mosaic(p, plane);
 }
 
-void ppu_background(const hd_ppu *p, unsigned plane, unsigned bits, unsigned y, const uint8_t depths[2], layer_line *out)
+void ppu_background(const hd_ppu *p, unsigned plane, unsigned bits, unsigned y, const uint8_t depths[2], ppu_view view, layer_line *out)
 {
     unsigned base = (REG(p, 0x210B + (plane - 1) / 2) >> 4 * ((plane - 1) & 1) & 15u) << 13, mode = REG(p, 0x2105) & 7;
     unsigned across = p->scroll[plane - 1].across, down = p->scroll[plane - 1].down, fine = across & 7;
     unsigned first = mode == 0 ? 32 * (plane - 1) : 0;
     y = mosaic_line(p, plane, y);
     memset(out->index, 0, sizeof out->index);
-    for (unsigned cell = 0; cell < 33; cell++) {
+    int first_cell = (view.from + (int)fine + 8 * PPU_WIDE) / 8 - PPU_WIDE, cells = ((int)view.width + 14) / 8;
+    for (int cell = first_cell; cell < first_cell + cells; cell++) {
         unsigned sx = across, sy = down + y;
         if (mode == 2 && cell) {                   /* le troisième plan donne un défilement par colonne */
-            unsigned column = (p->scroll[2].across >> 3) + cell - 1;
+            unsigned column = (p->scroll[2].across >> 3) + (unsigned)cell - 1;
             unsigned h = map_word(p, 3, column, p->scroll[2].down >> 3), v = map_word(p, 3, column, (p->scroll[2].down + 8u) >> 3);
             if (h >> (12 + plane) & 1)
                 sx = h & 0x3F8;
             if (v >> (12 + plane) & 1)
                 sy = v + y;
         }
-        unsigned word = map_word(p, plane, (sx >> 3) + cell, sy >> 3);
+        unsigned word = map_word(p, plane, (sx >> 3) + (unsigned)cell, sy >> 3);
         uint8_t points[8];
         if (!tile_line(p, base + (word & 0x3FF) * 8 * bits, word & 0x8000 ? 7 - (sy & 7) : sy & 7, bits, points))
             continue;
         unsigned palette = bits == 8 ? 0 : first + ((word >> 10 & 7) << bits);
         for (unsigned k = 0; k < 8; k++) {
-            unsigned x = 8 * cell + k - fine;
+            unsigned x = (unsigned)(8 * cell + (int)k - (int)fine - view.from);
             uint8_t value = points[word & 0x4000 ? 7 - k : k];
-            if (value && x < PPU_WIDTH) {
+            if (value && x < view.width) {
                 out->index[x] = (uint8_t)(palette + value);
                 out->depth[x] = depths[word >> 13 & 1];
             }
         }
     }
-    mosaic_apply(p, plane, out);
+    mosaic_apply(p, plane, view, out);
 }
 
 static int sign_extend(unsigned value, unsigned bits)
@@ -284,34 +288,40 @@ static void background_7(const hd_ppu *p, unsigned y, const uint8_t depths[2], l
         out->index[x] = ppu_point_7(p, t.x, t.y);
         out->depth[x] = depths[0];
     }
-    mosaic_apply(p, 1, out);
+    mosaic_apply(p, 1, CLASSIC_VIEW, out);
 }
 
 /* Le sprite de plus petit numéro est devant. Au-delà de 32 sprites ou de 34 tuiles sur une ligne, le reste manque. */
-void ppu_sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], const bool *skip, bool limited, layer_line *out, uint8_t *owners)
+void ppu_sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], const bool *skip, bool limited, ppu_view view, const ppu_sprite *more, unsigned count_more,
+                 layer_line *out, uint8_t *owners)
 {
     static const uint8_t SIZES[8][2][2] = {        /* largeur et hauteur en points, petits puis grands */
         { { 8, 8 }, { 16, 16 } }, { { 8, 8 }, { 32, 32 } }, { { 8, 8 }, { 64, 64 } }, { { 16, 16 }, { 32, 32 } },
         { { 16, 16 }, { 64, 64 } }, { { 32, 32 }, { 64, 64 } }, { { 16, 32 }, { 32, 64 } }, { { 16, 32 }, { 32, 32 } }
     };
     unsigned select = REG(p, 0x2101), base = (select & 7) << 14, second = ((select >> 3 & 3) + 1) << 13;
-    struct { int x; unsigned row, number, flags, width, height, owner; } found[SPRITE_COUNT];
-    int count = 0, most = limited ? SPRITES_PER_LINE : SPRITE_COUNT;
+    struct { int x; unsigned row, number, flags, width, height, owner; } found[SPRITE_COUNT + PPU_MORE];
+    int count = 0, most = limited ? SPRITES_PER_LINE : SPRITE_COUNT + PPU_MORE, end = view.from + (int)view.width;
     memset(out->index, 0, sizeof out->index);
-    for (unsigned i = 0; i < SPRITE_COUNT && count < most; i++) {
-        if (skip && skip[i])
+    for (unsigned i = 0; i < SPRITE_COUNT + count_more && count < most; i++) {
+        ppu_sprite s;
+        if (i < SPRITE_COUNT) {
+            if (skip && skip[i])
+                continue;
+            const uint8_t *o = &p->oam[4 * i];
+            unsigned high = p->oam[0x200 + (i >> 2)] >> 2 * (i & 3) & 3u;
+            s = (ppu_sprite){ o[0] - (high & 1 ? 256 : 0), o[1], o[2], o[3], (uint8_t)i, high >> 1 };
+        } else {
+            s = more[i - SPRITE_COUNT];
+        }
+        unsigned width = SIZES[select >> 5][s.large][0], height = SIZES[select >> 5][s.large][1], row = (y - 1 - s.y) & 0xFF;
+        if (row >= height || s.x <= view.from - (int)width || (limited && s.x <= -(int)width))
             continue;
-        const uint8_t *o = &p->oam[4 * i];
-        unsigned high = p->oam[0x200 + (i >> 2)] >> 2 * (i & 3) & 3u;
-        unsigned width = SIZES[select >> 5][high >> 1][0], height = SIZES[select >> 5][high >> 1][1], row = (y - 1 - o[1]) & 0xFF;
-        int x = o[0] - (high & 1 ? 256 : 0);
-        if (row >= height || x <= -(int)width)
-            continue;
-        found[count].x = x;
-        found[count].row = o[3] & 0x80 ? height - 1 - row : row;
-        found[count].number = o[2];
-        found[count].flags = o[3];
-        found[count].owner = i;
+        found[count].x = s.x;
+        found[count].row = s.flags & 0x80 ? height - 1 - row : row;
+        found[count].number = s.number;
+        found[count].flags = s.flags;
+        found[count].owner = s.owner;
         found[count].width = width;
         found[count++].height = height;
     }
@@ -320,7 +330,7 @@ void ppu_sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], const boo
         unsigned flags = found[count].flags, number = found[count].number, row = found[count].row, columns = found[count].width / 8;
         for (unsigned k = 0; k < columns; k++) {
             int x = found[count].x + 8 * (int)k;
-            if (x <= -8 || x >= PPU_WIDTH)
+            if (x <= view.from - 8 || x >= end)
                 continue;
             if (++tiles > TILES_PER_LINE && limited)
                 return;
@@ -331,11 +341,12 @@ void ppu_sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], const boo
                 continue;
             for (int i = 0; i < 8; i++) {
                 uint8_t value = points[flags & 0x40 ? 7 - i : i];
-                if (value && x + i >= 0 && x + i < PPU_WIDTH) {
-                    out->index[x + i] = (uint8_t)(128 | (flags >> 1 & 7) << 4 | value);
-                    out->depth[x + i] = depths[flags >> 4 & 3];
+                int at = x + i - view.from;
+                if (value && at >= 0 && at < (int)view.width) {
+                    out->index[at] = (uint8_t)(128 | (flags >> 1 & 7) << 4 | value);
+                    out->depth[at] = depths[flags >> 4 & 3];
                     if (owners)
-                        owners[x + i] = (uint8_t)found[count].owner;
+                        owners[at] = (uint8_t)found[count].owner;
                 }
             }
         }
@@ -479,11 +490,11 @@ static void line_draw(hd_ppu *p, unsigned y, void *picture)
         if (mode == 7)
             background_7(p, y, layout.planes[0], &layer);
         else
-            ppu_background(p, plane, bits, y, layout.planes[plane - 1], &layer);
+            ppu_background(p, plane, bits, y, layout.planes[plane - 1], CLASSIC_VIEW, &layer);
         layer_merge(p, &layer, plane, bits == 8 && REG(p, 0x2130) & 1, screens);
     }
     if (wanted & 0x10) {
-        ppu_sprites(p, y, layout.sprites, NULL, true, &layer, NULL);
+        ppu_sprites(p, y, layout.sprites, NULL, true, CLASSIC_VIEW, NULL, 0, &layer, NULL);
         layer_merge(p, &layer, SPRITES, false, screens);
     }
     colors_finish(p, &main, screens[1], out);

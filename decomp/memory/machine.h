@@ -26,17 +26,27 @@ typedef struct {
 /* Une image composée que le SA-1 vient d'assembler : ce que le mode HD lit pour la remplacer. Le jeu n'en sait rien. */
 typedef struct {
     uint32_t name;        /* HD_FIGHTER ou HD_OBJECT ; 0 : sans nom */
-    uint32_t mark;        /* son premier sprite, tel qu'écrit dans l'OAM : permet de vérifier que c'est toujours lui qui est montré */
+    uint32_t mark;        /* son premier sprite, tel qu'écrit dans l'OAM, si `count` n'est pas nul : permet de vérifier que c'est toujours lui qui est montré */
     int16_t x, y;         /* point d'ancrage à l'écran */
     uint8_t flags;        /* retournement, priorité et palette, comme l'octet haut des attributs d'un sprite */
     uint8_t first, count; /* ses sprites dans l'OAM */
 } hd_drawn;
 
-enum { HD_DRAWN_MAX = 64 };
+/* Un sprite que l'original écarte parce qu'il commence à droite de l'écran, entre 256 et HD_BEYOND_END. Une image plus large le montre. */
+typedef struct {
+    int16_t x;
+    uint8_t y, number, flags, large;
+    uint8_t item;         /* rang de son image dans `items` */
+} hd_beyond;
+
+enum { HD_DRAWN_MAX = 64, HD_BEYOND_MAX = 64, HD_BEYOND_END = 352 };
 
 typedef struct {
     hd_drawn items[HD_DRAWN_MAX];
     unsigned count;
+    hd_beyond beyond[HD_BEYOND_MAX];
+    unsigned beyond_count;
+    bool finished;        /* la trame est assemblée : la prochaine image en commence une autre */
 } hd_drawing;
 
 #define HD_FIGHTER(character, image) (0x10000000u | (uint32_t)(character) << 16 | (uint32_t)(image))

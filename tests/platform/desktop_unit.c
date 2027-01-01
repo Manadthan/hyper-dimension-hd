@@ -250,6 +250,7 @@ static void test_settings(const char *path)
     made.volume = 40;
     made.shape = SHAPE_SQUARE;
     made.graphics = GRAPHICS_HD_SHARP;
+    made.wide = true;
     strcpy(made.pack, "/dossier/a b.hdpack");
     made.controls.keys[0][4] = SDL_SCANCODE_SPACE;
     made.controls.buttons[4] = SDL_GAMEPAD_BUTTON_NORTH;
@@ -257,7 +258,7 @@ static void test_settings(const char *path)
     settings_init(&read);
     CHECK(settings_load(&read, path) == 0);
     CHECK(!strcmp(read.rom, made.rom) && read.volume == 40 && read.shape == SHAPE_SQUARE && !read.fullscreen && read.vsync);
-    CHECK(read.graphics == GRAPHICS_HD_SHARP && !strcmp(read.pack, made.pack));
+    CHECK(read.graphics == GRAPHICS_HD_SHARP && read.wide && !strcmp(read.pack, made.pack));
     CHECK(!memcmp(read.controls.keys, made.controls.keys, sizeof made.controls.keys));
     CHECK(!memcmp(read.controls.buttons, made.controls.buttons, sizeof made.controls.buttons));
 

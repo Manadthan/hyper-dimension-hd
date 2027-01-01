@@ -1,5 +1,6 @@
 /* Mode HD sur des images et un paquet fabriqués. Ne demande pas la ROM. */
 #include "canvas.h"
+#include "game.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,13 +14,14 @@ static hd_canvas canvas;
 static uint8_t memory[0x10000];
 static ppu_channel channels[PPU_CHANNELS];
 static uint16_t classic[PPU_WIDTH * PPU_HEIGHT];
-static uint32_t big[CANVAS_WIDTH * CANVAS_HEIGHT];
+static uint32_t big[CANVAS_WIDE * CANVAS_HEIGHT];
 
 #define CHECK(condition) do { if (!(condition)) { failures++; printf("ligne %d : %s\n", __LINE__, #condition); } } while (0)
 #define BIG(x, y) (big[(y) * CANVAS_WIDTH + (x)] & 0xFFFFFF)
 
 enum { RED = 31, GREEN = 31 << 5, BLUE = 31 << 10 };
-static const canvas_options PLAIN = { .limited = true }, NICE = { .smooth = true, .fine = true };
+static const canvas_options PLAIN = { .limited = true }, NICE = { .smooth = true, .fine = true }, LARGE = { .wide = true };
+#define LARGE_BIG(x, y) (big[(y) * CANVAS_WIDE + ((x) + PPU_MARGIN) * CANVAS_SCALE] & 0xFFFFFF)       /* x, y : points de la console */
 
 static uint8_t read_memory(const void *context, uint32_t address) { (void)context; return memory[address & 0xFFFF]; }
 static void set(uint16_t reg, int value) { ppu_write(&p, reg, (uint8_t)value); }
@@ -276,6 +278,100 @@ static void test_damaged_packs(void)
     CHECK(refused > 150 && refused < 400);
 }
 
+/* En 16/9 : hors du combat, l'image Classic entre deux bandes noires ; en combat, la même au milieu, et de chaque côté ce que la console montrerait si elle
+ * était tournée par là. */
+static void test_wide_picture(void)
+{
+    enum { ROWS = 3 };
+    static uint16_t middle[PPU_WIDTH * PPU_HEIGHT], left[PPU_WIDTH * PPU_HEIGHT], right[PPU_WIDTH * PPU_HEIGHT];
+    for (unsigned round = 0; round < 12; round++) {
+        bool seven = round % 3 == 2;
+        begin(seven ? 7 : 1);
+        for (unsigned i = 0; i < sizeof p.vram; i++)
+            p.vram[i] = (uint8_t)(noise() & noise());
+        for (unsigned i = 0; i < 256; i++)
+            color(i, noise() & 0x7FFF);
+        set(0x2107, 0x11);                         /* plan de 512 points */
+        set(0x212C, 0x01);
+        set2(0x211B, 0x100);
+        set2(0x211C, seven ? 0x40 : 0);
+        int across = 130 + (int)round;             /* ni l'un ni l'autre des bords */
+        uint16_t *pictures[ROWS] = { middle, left, right };
+        static const int TURN[ROWS] = { 0, -PPU_MARGIN, PPU_MARGIN };
+        for (unsigned i = 0; i < ROWS; i++) {
+            set2(0x210D, across + TURN[i]);
+            draw(PLAIN, NULL);
+            memcpy(pictures[i], classic, sizeof classic);
+        }
+        set2(0x210D, across);
+        hd_w16(&machine, 0x0560, across);
+        for (int fight = 0; fight < 2; fight++) {
+            hd_w8(&machine, G_MODE, fight);
+            draw(LARGE, NULL);
+            bool good = true;
+            for (int y = 0; y < PPU_HEIGHT; y++) {
+                const uint16_t *m = middle + y * PPU_WIDTH, *l = left + y * PPU_WIDTH, *r = right + y * PPU_WIDTH;
+                for (int x = 0; x < PPU_WIDTH; x++)
+                    good &= LARGE_BIG(x, y * CANVAS_SCALE) == wide(m[x]);
+                for (int x = 0; x < PPU_MARGIN; x++) {
+                    good &= LARGE_BIG(x - PPU_MARGIN, y * CANVAS_SCALE) == (fight ? wide(l[x]) : 0);
+                    good &= LARGE_BIG(PPU_WIDTH + x, y * CANVAS_SCALE) == (fight ? wide(r[PPU_WIDTH - PPU_MARGIN + x]) : 0);
+                }
+            }
+            CHECK(good);
+        }
+    }
+    hd_w8(&machine, G_MODE, 0);
+}
+
+/* Près du bord du décor, l'image s'arrête au bout du plan et les sprites glissent avec lui ; un plan lointain suit à son pas. */
+static void test_wide_picture_stops_at_the_edge(void)
+{
+    begin(1);
+    set(0x2107, 0x11);
+    set(0x212C, 0x11);
+    color(1, RED);
+    color(0x81, GREEN);
+    for (unsigned i = 0; i < 16; i++)
+        p.vram[32 + i] = i & 1 ? 0 : 0xFF;         /* tuile 1, pleine */
+    for (unsigned i = 0; i < 32; i++)
+        p.vram[0x2000 + 64 * i] = 1;               /* la première colonne du décor */
+    memcpy(p.oam, (uint8_t[]){ 100, 50, 1, 0x30 }, 4);
+    hd_w8(&machine, G_MODE, 1);
+    hd_w16(&machine, 0x0560, 10);
+    set2(0x210D, 10);
+    draw(LARGE, NULL);
+    CHECK(canvas.shift == PPU_MARGIN - 10);
+    CHECK(LARGE_BIG(-PPU_MARGIN, 400) == wide(RED) && LARGE_BIG(-PPU_MARGIN + 7, 400) == wide(RED) && LARGE_BIG(-PPU_MARGIN + 8, 400) == 0);
+    CHECK(LARGE_BIG(100 - canvas.shift, 51 * 4) == wide(GREEN) && LARGE_BIG(99 - canvas.shift, 51 * 4) == 0);
+    hd_w8(&machine, G_MODE, 0);
+}
+
+/* Un sprite que l'original écarte à droite de son écran est dans l'image large, sauf si son image est remplacée par un dessin. */
+static void test_wide_picture_shows_sprites_beyond(void)
+{
+    hd_pack pack;
+    uint32_t name = HD_OBJECT(1, 2, 3);
+    pack_make(name);
+    CHECK(!pack_open(&pack, file, file_size));
+    begin(1);
+    set(0x212C, 0x10);
+    color(0x81, GREEN);
+    for (unsigned i = 0; i < 16; i++)
+        p.vram[32 + i] = i & 1 ? 0 : 0xFF;
+    shown = (hd_drawing){ .count = 1, .items = { { .name = name, .x = 280, .y = 60, .flags = 0x30 } }, .beyond_count = 1,
+                          .beyond = { { .x = 270, .y = 50, .number = 1, .flags = 0x30 } } };
+    hd_w8(&machine, G_MODE, 1);
+    hd_w16(&machine, 0x0560, 128);
+    draw(LARGE, NULL);
+    CHECK(LARGE_BIG(270, 204) == wide(GREEN) && LARGE_BIG(277, 204) == wide(GREEN) && !LARGE_BIG(269, 204) && !LARGE_BIG(278, 204));
+    draw(LARGE, &pack);
+    CHECK(!LARGE_BIG(270, 204) && LARGE_BIG(279, 236) == 0xFF0000 && LARGE_BIG(280, 236) == 0x0000FF);
+    draw(PLAIN, NULL);
+    CHECK(same());                                 /* en 4/3, rien de tout cela */
+    hd_w8(&machine, G_MODE, 0);
+}
+
 int main(void)
 {
     test_plain_equals_classic();
@@ -284,6 +380,9 @@ int main(void)
     test_floor_has_more_detail();
     test_drawing_replaces_its_sprites();
     test_damaged_packs();
+    test_wide_picture();
+    test_wide_picture_stops_at_the_edge();
+    test_wide_picture_shows_sprites_beyond();
     printf(failures ? "%d échec(s)\n" : "mode HD : tout est juste\n", failures);
     return failures != 0;
 }

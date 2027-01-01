@@ -33,7 +33,7 @@ build/hyper_dimension rom/rom.sfc          # le chemin est retenu pour les fois 
 ```
 
 Flèches, `S` (B), `D` (A), `A` (Y), `W` (X), `Q` et `E` (L et R), Entrée (Start), Retour arrière (Select) ; sur un clavier AZERTY, les mêmes places : `S`, `D`, `Q`, `Z`, `A`, `E`.
-`F7` Classic ou HD, `F11` plein écran, `P` pause, `F8` forme de l'image, `Ctrl+R` redémarrer, `Ctrl+Q` quitter.
+`F7` Classic ou HD, `F6` 16/9 en mode HD, `F11` plein écran, `P` pause, `F8` forme de l'image, `Ctrl+R` redémarrer, `Ctrl+Q` quitter.
 
 Pour construire l'application Android, sans la ROM :
 

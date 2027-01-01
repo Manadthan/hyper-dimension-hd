@@ -11,11 +11,12 @@
 #include "pack.h"
 #include "ppu_lines.h"
 
-enum { CANVAS_SCALE = 4, CANVAS_WIDTH = PPU_WIDTH * CANVAS_SCALE, CANVAS_HEIGHT = PPU_HEIGHT * CANVAS_SCALE, CANVAS_IMAGES = 32 };
+enum { CANVAS_SCALE = 4, CANVAS_WIDTH = PPU_WIDTH * CANVAS_SCALE, CANVAS_WIDE = PPU_WIDE * CANVAS_SCALE, CANVAS_HEIGHT = PPU_HEIGHT * CANVAS_SCALE, CANVAS_IMAGES = 32 };
 
 typedef struct {
     bool smooth;               /* contours agrandis en suivant leur forme ; sinon, chaque point devient un carré */
     bool fine;                 /* sol en perspective, rayons et halos calculés à la taille HD */
+    bool wide;                 /* 16/9 : en combat, plus de décor de chaque côté ; ailleurs, l'image d'origine entre deux bandes noires */
     bool limited;              /* limites de sprites par ligne de la console ; pour les comparaisons */
 } canvas_options;
 
@@ -30,10 +31,26 @@ typedef struct {
     mode_layout layout;
     unsigned palette;          /* rang dans `palettes` */
     ppu_trip trip;
+    int from;                  /* point de la console montré à gauche, pour les sprites et les fenêtres */
+    bool open;                 /* montre ce qui dépasse de l'écran d'origine */
 } canvas_line;
+
+/* Jusqu'où va vraiment un rayon que l'original coupe au bord de l'écran. */
+typedef struct {
+    int left, right, x, y, radius;                 /* radius : 0 pour autre chose qu'un disque */
+} canvas_beam;
 
 typedef struct {
     canvas_options options;
+    unsigned width;            /* en points de la console */
+    bool fight, bands, sea;    /* en combat ; entre deux décors, derrière les bandes de vitesse ; au-dessus de la mer */
+    bool short_sky;            /* le ciel de ce décor s'arrête à 384 points : il ne suit plus le décor près des bords */
+    int world, shift;          /* position du décor, et de combien l'image large s'en écarte pour ne pas dépasser ses bords */
+    bool parked;               /* avant la traversée, le jeu gare les combattants juste hors de son écran : l'image large ne doit pas les montrer */
+    bool slid;                 /* quelque chose a glissé dans la dernière image reçue */
+    canvas_beam beams[2];
+    ppu_sprite more[HD_BEYOND_MAX];
+    unsigned more_count;
     const hd_machine *machine; /* pour les couleurs de référence, dans la ROM */
     const hd_pack *pack;       /* NULL : aucun dessin */
     const hd_drawing *shown;
@@ -44,7 +61,7 @@ typedef struct {
     canvas_line lines[PPU_HEIGHT];
     layer_line layers[PPU_BACKDROP][PPU_HEIGHT];   /* sprites, puis plans 1 à 4 */
     bool used[PPU_BACKDROP][PPU_HEIGHT];
-    uint8_t owners[PPU_HEIGHT][PPU_WIDTH];
+    uint8_t owners[PPU_HEIGHT][PPU_WIDE];
     uint8_t palettes[PPU_HEIGHT][0x200];
     unsigned palette_count;
 } hd_canvas;
@@ -55,7 +72,7 @@ void canvas_init(hd_canvas *c, const hd_machine *machine, const hd_drawing *show
 /* À donner au moteur comme `painter`, avec la toile pour `painter_owner`. */
 void canvas_take(hd_ppu *p, unsigned y, void *canvas);
 
-/* Dessine les lignes `from` à `to` exclue, comptées en lignes de la console, de la dernière image reçue : mots XRGB, CANVAS_WIDTH par ligne. À appeler avant
+/* Dessine les lignes `from` à `to` exclue, comptées en lignes de la console, de la dernière image reçue : mots XRGB, CANVAS_WIDTH par ligne, ou CANVAS_WIDE avec `wide`. À appeler avant
  * que le moteur ne reparte. Deux fils peuvent dessiner deux parties de la même image. */
 void canvas_paint(const hd_canvas *c, unsigned from, unsigned to, uint32_t *picture);
 

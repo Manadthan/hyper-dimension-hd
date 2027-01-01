@@ -1,7 +1,7 @@
 /* Hyper Dimension HD sur Android : la partie, lancée par GameActivity, et ce que son menu lui demande.
  *
  * Arguments, dans l'ordre : ROM, image (tele ou carre), volume, boutons (ce qu'écrit controls_write, `echange`, ou rien), graphismes
- * (GRAPHICS_NAMES).
+ * (GRAPHICS_NAMES), format (large ou 4/3).
  */
 #include "session.h"
 
@@ -11,7 +11,7 @@
 #include <string.h>
 
 /* Demandes du menu, dans l'ordre de GameActivity.kt. Le menu est dans un autre fil : elles passent par la file d'événements. */
-enum { ASK_PAUSE, ASK_RESTART, ASK_SHAPE, ASK_VOLUME, ASK_SWAP, ASK_QUIT, ASK_TOUCH, ASK_CAPTURE, ASK_DEFAULT, ASK_GRAPHICS };
+enum { ASK_PAUSE, ASK_RESTART, ASK_SHAPE, ASK_VOLUME, ASK_SWAP, ASK_QUIT, ASK_TOUCH, ASK_CAPTURE, ASK_DEFAULT, ASK_GRAPHICS, ASK_WIDE };
 
 typedef struct {
     session game;
@@ -74,6 +74,7 @@ static void ask_handle(app *a, int what, int value)
     case ASK_CAPTURE: a->capture = value; break;
     case ASK_DEFAULT: controls_default(&a->controls); buttons_tell(a, false); break;
     case ASK_GRAPHICS: session_graphics(&a->game, (graphics_mode)value); break;
+    case ASK_WIDE: session_wide(&a->game, value); break;
     case ASK_QUIT: a->game.quit = true; break;
     default: break;
     }
@@ -103,11 +104,11 @@ static void report_step(void *owner)
     SDL_LockMutex(report_lock);
     SDL_snprintf(report, sizeof report,
                  "%.2f images par seconde, %u répétées, %u sautées\nmoteur : %.2f ms par image, %.2f au plus\n"
-                 "son : %u coupures, réserve %.0f ms\nécran : %d × %d, %.1f Hz, %s\ngraphismes : %s\nmanettes : %s ; %s",
+                 "son : %u coupures, réserve %.0f ms\nécran : %d × %d, %.1f Hz, %s\ngraphismes : %s%s\nmanettes : %s ; %s",
                  (double)played * 1e9 / (double)spent, a->game.doubled - a->doubled, a->game.skipped - a->skipped,
                  (double)(a->game.working - a->working) / 1e6 / played, (double)a->game.longest / 1e6, a->game.speaker.gaps - a->gaps,
                  (double)a->game.speaker.held * 1000 / (double)SOUND_RATE, mode ? mode->w : 0, mode ? mode->h : 0,
-                 mode ? (double)mode->refresh_rate : 0, SDL_GetRendererName(a->game.renderer), GRAPHICS_NAMES[a->game.graphics],
+                 mode ? (double)mode->refresh_rate : 0, SDL_GetRendererName(a->game.renderer), GRAPHICS_NAMES[a->game.graphics], session_width(&a->game) > PPU_WIDTH ? ", 16/9" : "",
                  a->controls.pads[0] ? SDL_GetGamepadName(a->controls.pads[0]) : "aucune",
                  a->controls.pads[1] ? SDL_GetGamepadName(a->controls.pads[1]) : "aucune");
     SDL_UnlockMutex(report_lock);
@@ -140,6 +141,7 @@ static const char *start(app *a, char **argv)
     problem = session_pack(&a->game, "dessins.hdpack");            /* dans l'APK */
     if (problem)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Dessins HD refusés : %s", problem);
+    a->game.wide = !strcmp(argv[6], "large");
     graphics_mode graphics = graphics_named(argv[5]);
     if (graphics != GRAPHICS_COUNT && !session_graphics(&a->game, graphics))
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Pas de mode HD : %s", SDL_GetError());
@@ -156,7 +158,7 @@ int main(int argc, char **argv)
     /* La manette est aussi lue pendant que le menu est devant : un bouton relâché là ne doit pas rester appuyé dans le jeu. */
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    if (argc != 6 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
+    if (argc != 7 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         return 1;
     if (!report_lock)
         report_lock = SDL_CreateMutex();

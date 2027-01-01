@@ -40,7 +40,7 @@ static bool texture_make(session *s)
     /* Les mots de la console ont déjà cet ordre : rouge dans les bits bas. */
     bool hd = s->graphics != GRAPHICS_CLASSIC;
     s->texture = SDL_CreateTexture(s->renderer, hd ? SDL_PIXELFORMAT_XRGB8888 : SDL_PIXELFORMAT_XBGR1555, SDL_TEXTUREACCESS_STREAMING,
-                                   hd ? CANVAS_WIDTH : PPU_WIDTH, hd ? CANVAS_HEIGHT : PPU_HEIGHT);
+                                   hd ? session_width(s) * CANVAS_SCALE : PPU_WIDTH, hd ? CANVAS_HEIGHT : PPU_HEIGHT);
     return s->texture;
 }
 
@@ -55,19 +55,23 @@ bool session_window(session *s, int width, int height, SDL_WindowFlags flags, bo
 
 /* --- Image */
 
+int session_width(const session *s)
+{
+    return s->wide && s->graphics != GRAPHICS_CLASSIC ? PPU_WIDE : PPU_WIDTH;
+}
+
 static SDL_FRect picture_place(const session *s)
 {
-    int width, height;
+    int width, height, points = session_width(s);
     SDL_GetCurrentRenderOutputSize(s->renderer, &width, &height);
     SDL_FRect place;
     if (s->shape == SHAPE_SQUARE) {
-        int scale = SDL_max(1, SDL_min(width / PPU_WIDTH, height / PPU_HEIGHT));
-        place.w = (float)(PPU_WIDTH * scale);
+        int scale = SDL_max(1, SDL_min(width / points, height / PPU_HEIGHT));
+        place.w = (float)(points * scale);
         place.h = (float)(PPU_HEIGHT * scale);
     } else {
-        float scale = SDL_min((float)width / TV_WIDTH, (float)height / TV_HEIGHT);
-        place.w = SDL_roundf(TV_WIDTH * scale);
-        place.h = SDL_roundf(TV_HEIGHT * scale);
+        place.h = SDL_roundf(SDL_min((float)height, (float)width / TV_RATIO(points)));
+        place.w = SDL_min((float)width, SDL_roundf(place.h * TV_RATIO(points)));
     }
     place.x = SDL_floorf(((float)width - place.w) / 2);
     place.y = SDL_floorf(((float)height - place.h) / 2);
@@ -77,7 +81,7 @@ static SDL_FRect picture_place(const session *s)
 static void picture_send(session *s)
 {
     if (s->graphics != GRAPHICS_CLASSIC) {
-        SDL_UpdateTexture(s->texture, NULL, s->big, CANVAS_WIDTH * (int)sizeof *s->big);
+        SDL_UpdateTexture(s->texture, NULL, s->big, session_width(s) * CANVAS_SCALE * (int)sizeof *s->big);
         return;
     }
     SDL_UpdateTexture(s->texture, NULL, s->engine->picture, PPU_WIDTH * (int)sizeof *s->engine->picture);
@@ -113,7 +117,7 @@ static void canvas_attach(session *s)
     s->engine->painter_owner = s->canvas;
     if (hd)
         canvas_init(s->canvas, &s->engine->m, &s->engine->shown, s->pack.count ? &s->pack : NULL,
-                    (canvas_options){ .smooth = s->graphics == GRAPHICS_HD, .fine = true });
+                    (canvas_options){ .smooth = s->graphics == GRAPHICS_HD, .fine = true, .wide = s->wide });
 }
 
 const char *session_pack(session *s, const char *path)
@@ -128,7 +132,7 @@ bool session_graphics(session *s, graphics_mode mode)
     graphics_mode last = s->graphics;
     if (mode != GRAPHICS_CLASSIC && !s->canvas) {
         s->canvas = malloc(sizeof *s->canvas);
-        s->big = calloc(CANVAS_WIDTH * CANVAS_HEIGHT, sizeof *s->big);
+        s->big = calloc(CANVAS_WIDE * CANVAS_HEIGHT, sizeof *s->big);
         crew_open(&s->painters, BANDS, band_paint, s);
     }
     hd_ppu *ppu = malloc(sizeof *ppu);
@@ -151,6 +155,17 @@ bool session_graphics(session *s, graphics_mode mode)
     }
     free(ppu);
     return ready;
+}
+
+bool session_wide(session *s, bool wide)
+{
+    bool last = s->wide;
+    s->wide = wide;
+    if (s->graphics == GRAPHICS_CLASSIC || session_graphics(s, s->graphics))
+        return true;
+    s->wide = last;
+    session_graphics(s, s->graphics);
+    return false;
 }
 
 /* --- Marche */

@@ -15,6 +15,7 @@ version du jeu est refusée. `--images` et `--mesures` servent aux essais : s'ar
 |---|---|
 | `F11`, `Alt+Entrée` | plein écran ; `Échap` en sort |
 | `F8` | proportions d'un téléviseur, ou points carrés |
+| `F6` | 4/3, ou 16/9 en combat (mode HD) |
 | `F7` | Classic, HD, HD sans lissage ([hd_mode.md](hd_mode.md)) |
 | `P`, `Pause` | pause |
 | `Ctrl+R` | redémarrer la console |
@@ -36,7 +37,7 @@ haut et bas : la croix de la console ne le permet pas, et le jeu n'est pas prév
 ## Réglages
 
 Le fichier `reglages.txt` est créé au premier lancement ; son chemin est écrit dans la console (d'ordinaire `~/.local/share/hyper-dimension-hd/`). Le programme
-ne le récrit jamais. Il règle la ROM, l'image, les graphismes et le fichier d'images HD, le plein écran, la synchronisation, le volume et toutes les commandes. Une ligne fausse est
+ne le récrit jamais. Il règle la ROM, l'image, les graphismes, le 16/9 (`large = oui`) et le fichier d'images HD, le plein écran, la synchronisation, le volume et toutes les commandes. Une ligne fausse est
 signalée et ignorée. La cartouche ne sauvegarde rien : le jeu oublie ses options à l'arrêt, comme l'original.
 
 ## Image

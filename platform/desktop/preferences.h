@@ -8,6 +8,7 @@ typedef struct {
     char rom[1024];
     picture_shape shape;
     graphics_mode graphics;
+    bool wide;                 /* 16/9 en combat, en mode HD */
     char pack[1024];           /* images HD ; vide : aucune */
     bool fullscreen;
     bool vsync;

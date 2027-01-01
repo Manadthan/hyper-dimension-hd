@@ -37,7 +37,9 @@ static bool window_open(app *a)
 {
     int width = PPU_WIDTH * WINDOW_SCALE, height = PPU_HEIGHT * WINDOW_SCALE;
     if (a->settings.shape == SHAPE_TV)
-        width = height * TV_WIDTH / TV_HEIGHT;
+        width = (int)((float)height * TV_RATIO(PPU_WIDTH));
+    if (a->settings.wide && a->settings.graphics != GRAPHICS_CLASSIC)
+        width = width * PPU_WIDE / PPU_WIDTH;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (a->settings.fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
     if (!session_window(&a->game, width, height, flags, a->settings.vsync))
         return fail(a, SDL_GetError());
@@ -45,6 +47,7 @@ static bool window_open(app *a)
     const char *problem = *a->settings.pack ? session_pack(&a->game, a->settings.pack) : NULL;
     if (problem)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Images HD refusées : %s", problem);
+    a->game.wide = a->settings.wide;
     if (!session_graphics(&a->game, a->settings.graphics))
         return fail(a, SDL_GetError());
     a->game.controls = &a->settings.controls;
@@ -80,6 +83,8 @@ static bool key_handle(app *a, const SDL_KeyboardEvent *key)
         a->game.shape = a->game.shape == SHAPE_TV ? SHAPE_SQUARE : SHAPE_TV;
     else if (key->key == SDLK_F7)
         session_graphics(&a->game, (a->game.graphics + 1) % GRAPHICS_COUNT);
+    else if (key->key == SDLK_F6)
+        session_wide(&a->game, !a->game.wide);
     else if (key->key == SDLK_P || key->key == SDLK_PAUSE)
         pause_set(a, !a->game.paused);
     else if (key->key == SDLK_R && control)

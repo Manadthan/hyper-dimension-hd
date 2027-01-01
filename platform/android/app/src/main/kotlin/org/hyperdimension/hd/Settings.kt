@@ -24,6 +24,10 @@ class Settings(context: Context) {
     var graphics: Graphics
         get() = Graphics.entries.firstOrNull { it.code == saved.getString("graphismes", null) } ?: Graphics.CLASSIC
         set(value) { saved.edit().putString("graphismes", value.code).commit() }
+    /** 16/9 en combat ; sans effet en Classic. */
+    var wide: Boolean
+        get() = saved.getBoolean("large", false)
+        set(value) { saved.edit().putBoolean("large", value).commit() }
     var square: Boolean
         get() = saved.getBoolean("carre", false)
         set(value) { saved.edit().putBoolean("carre", value).commit() }
@@ -50,6 +54,10 @@ class Settings(context: Context) {
             row({ context.getString(graphics.text) }) {
                 graphics = Graphics.entries[(graphics.ordinal + 1) % Graphics.entries.size]
                 ask(Native.GRAPHICS, graphics.ordinal)
+            },
+            row({ context.getString(if (wide) R.string.format_large else R.string.format_origine) }) {
+                wide = !wide
+                ask(Native.WIDE, if (wide) 1 else 0)
             },
             row({ context.getString(if (square) R.string.image_carre else R.string.image_tele) }) {
                 square = !square

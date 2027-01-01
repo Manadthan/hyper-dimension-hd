@@ -1,10 +1,12 @@
 #include "canvas.h"
+#include "beams.h"
+#include "game.h"
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { S = CANVAS_SCALE, W = CANVAS_WIDTH, FULL = 248 };   /* une composante va de 0 à 248 : cinq bits de la console, et trois de plus */
+enum { S = CANVAS_SCALE, W = CANVAS_WIDE, FULL = 248 };   /* une composante va de 0 à 248 : cinq bits de la console, et trois de plus */
 enum { LUT_DIRECT = 1, LUT_IMAGES = 2, LUTS = LUT_IMAGES + CANVAS_IMAGES };
 
 #define REG(l, address) PPU_REG((l)->registers, address)
@@ -16,11 +18,18 @@ void canvas_init(hd_canvas *c, const hd_machine *machine, const hd_drawing *show
     c->shown = shown;
     c->pack = pack;
     c->options = options;
+    c->width = options.wide ? PPU_WIDE : PPU_WIDTH;
     for (unsigned y = 0; y < PPU_HEIGHT; y++)
         c->lines[y].registers[0] = 0x80;           /* écran éteint tant que rien n'a été reçu */
 }
 
 /* --- Réception des lignes */
+
+/* Rang d'une image parmi les sprites : celui de son premier, ou, si aucun n'est sur l'écran d'origine, après eux tous. */
+static uint8_t image_rank(const hd_drawing *shown, unsigned i)
+{
+    return shown->items[i].count ? shown->items[i].first : (uint8_t)(PPU_SPRITE_COUNT + i);
+}
 
 static void images_find(hd_canvas *c)
 {
@@ -31,16 +40,17 @@ static void images_find(hd_canvas *c)
         image->drawn = c->shown->items[i];
         if (!image->drawn.name || !pack_find(c->pack, image->drawn.name, &image->image))
             continue;
+        image->drawn.first = image_rank(c->shown, i);
         c->image_count++;
         for (unsigned k = 0; k < image->drawn.count && image->drawn.first + k < PPU_SPRITE_COUNT; k++)
             c->replaced[image->drawn.first + k] = true;
     }
 }
 
-static bool line_used(const layer_line *l)
+static bool line_used(const hd_canvas *c, const layer_line *l)
 {
     unsigned any = 0;
-    for (unsigned x = 0; x < PPU_WIDTH; x++)
+    for (unsigned x = 0; x < c->width; x++)
         any |= l->index[x];
     return any;
 }
@@ -52,6 +62,106 @@ static unsigned wanted_layers(const canvas_line *l)
 
 static bool line_is_7(const canvas_line *l) { return (REG(l, 0x2105) & 7) == 7; }
 
+enum { LAST = 255 };            /* dernière position d'un plan de 512 points */
+
+static int shift_within(int at)
+{
+    return at < PPU_MARGIN ? PPU_MARGIN - at : at > LAST + 1 - PPU_MARGIN ? LAST + 1 - PPU_MARGIN - at : 0;
+}
+
+/* L'image large montre 46 points de plus de chaque côté. Les décors à plans font 512 points, et la position va de 0 à 255 : près d'un bord, l'image s'arrête
+ * au bout du décor, et c'est le combat qui s'y déplace. */
+static void scene_read(hd_canvas *c)
+{
+    enum { POSITION = 0x0560, FAR = 4 * PPU_WIDTH };
+    const hd_machine *m = c->machine;
+    int stage = hd_r8(m, G_STAGE), x = hd_r16(m, I_CAMERA_X_INT), y = hd_r16(m, I_CAMERA_Y_INT);
+    c->fight = c->options.wide && hd_r8(m, G_MODE) == 1;
+    c->slid = false;
+    c->sea = c->fight && stage >= 6 && stage <= 8;
+    c->short_sky = stage == 16 || stage == 17;
+    c->shift = 0;
+    c->bands = c->fight && hd_r8(m, G_FIGHT_STEP) & 0x40 && hd_r8(m, G_SPEED_LINES);
+    c->parked = c->bands && ((hd_r8(m, G_FIGHT_STEP) & 0x3F) == 6 || (hd_r8(m, G_FIGHT_STEP) & 0x3F) == 7);
+    if (stage < 3 || stage > 8) {
+        int at = hd_rs16(m, POSITION);
+        c->world = at < 0 ? 0 : at > LAST ? LAST : at;
+        c->shift = shift_within(c->world);
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        uint16_t beam = i ? I_BEAM_2 : I_BEAM_1;
+        int kind = hd_r8(m, beam), left = hd_r16(m, beam + BM_X + 0u) - x, right = hd_r16(m, beam + BM_X2 + 0u) - x;
+        canvas_beam *b = &c->beams[i];
+        *b = (canvas_beam){ -FAR, FAR, left, hd_r16(m, beam + BM_Y + 0u) - y, 0 };
+        if (kind == 1 || kind == 3 || kind == 4) {
+            b->left = left;
+            b->right = right;
+        } else if (kind == 2 || kind == 5) {
+            b->radius = hd_r16(m, beam + BM_SIZE + 0u);
+        }
+    }
+    c->more_count = 0;
+    for (unsigned i = 0; c->fight && i < c->shown->beyond_count; i++) {
+        const hd_beyond *b = &c->shown->beyond[i];
+        uint32_t name = c->shown->items[b->item].name;
+        pack_image unused;
+        if (!c->pack || !name || !pack_find(c->pack, name, &unused))
+            c->more[c->more_count++] = (ppu_sprite){ b->x, b->y, b->number, b->flags, image_rank(c->shown, b->item), b->large };
+    }
+}
+
+/* Un plan lointain défile moins vite que le décor, un plan proche plus vite : il suit l'écart à son propre pas. Ses pas sont ceux de background_scroll. */
+static ppu_view plane_view(const hd_canvas *c, const canvas_line *l, unsigned across)
+{
+    enum { HORIZON = 95, SKY = 0x40 };
+    int from = l->from, now = c->world, then = now + c->shift;
+    across &= 0x3FF;
+    if (l->open && c->sea)                         /* le ciel fait 512 points, et défile à part ; l'horizon ne bouge pas */
+        from += across > LAST || l - c->lines >= HORIZON ? 0 : shift_within((int)across);
+    if (l->open && c->shift && across != (unsigned)now) {
+        from = -PPU_MARGIN;
+        if (across == (unsigned)now * 2)
+            from += 2 * c->shift;
+        else if (across == (unsigned)now / 2 + SKY)
+            from += then / 2 - now / 2;
+        else if (across == (unsigned)now / 4 + 0x60)
+            from += then / 4 - now / 4;
+    }
+    if (l->open && c->short_sky && across == (unsigned)now / 2 + SKY) {
+        int start = (int)across + from, last = SKY + 384 - PPU_WIDE;
+        from += start < SKY ? SKY - start : start > last ? last - start : 0;
+    }
+    return (ppu_view){ from, c->width };
+}
+
+/* Bandes de vitesse (speed_lines_step) : 65 points de large, tous les 128. L'original n'en place que deux, coupées au bord de son écran ; le motif donne les
+ * autres. Rend la place de l'une d'elles, ou -1 si les fenêtres de la ligne n'en sont pas. */
+static int band_place(const canvas_line *l)
+{
+    int place = -1, free = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        int edge = REG(l, 0x2126 + i);
+        if (edge == 0 || edge == PPU_WIDTH - 1)
+            continue;
+        int at = (edge + (i & 1 ? 64 : 0)) & 127;
+        if (place >= 0 && at != place)
+            return -1;
+        place = at;
+        free++;
+    }
+    return free < 2 ? -1 : place;
+}
+
+/* Le bandeau du combat et les menus font 256 points : au-delà, leur plan se répéterait. */
+static void margins_clear(layer_line *l)
+{
+    enum { RIGHT = PPU_MARGIN + PPU_WIDTH };
+    memset(l->index, 0, PPU_MARGIN);
+    memset(l->depth, 0, PPU_MARGIN);
+    memset(l->index + RIGHT, 0, PPU_MARGIN);
+    memset(l->depth + RIGHT, 0, PPU_MARGIN);
+}
+
 void canvas_take(hd_ppu *p, unsigned y, void *canvas)
 {
     hd_canvas *c = canvas;
@@ -61,6 +171,7 @@ void canvas_take(hd_ppu *p, unsigned y, void *canvas)
         c->ppu = p;
         c->palette_count = 0;
         images_find(c);
+        scene_read(c);
     }
     memcpy(l->registers, p->registers, sizeof l->registers);
     for (unsigned i = 0; i < PPU_BACKDROP; i++)
@@ -72,22 +183,34 @@ void canvas_take(hd_ppu *p, unsigned y, void *canvas)
     if (!c->palette_count || memcmp(c->palettes[c->palette_count - 1], p->cgram, sizeof p->cgram))
         memcpy(c->palettes[c->palette_count++], p->cgram, sizeof p->cgram);
     l->palette = c->palette_count - 1;
+    if (c->parked && band_place(l) >= 0)
+        PPU_REG(l->registers, 0x212C) &= (uint8_t)~0x10;
     unsigned wanted = wanted_layers(l);
+    l->open = c->fight && wanted & 0x13;           /* le bandeau n'emploie que le troisième plan */
+    l->from = c->options.wide ? -PPU_MARGIN + (l->open ? c->shift : 0) : 0;
+    c->slid |= l->open && c->shift;
     if (line_is_7(l)) {
         l->trip = ppu_trip_7(p, y);
+        l->trip.x += l->from * l->trip.step_x;
+        l->trip.y += l->from * l->trip.step_y;
         c->used[1][row] = wanted & 1;
     } else {
         for (unsigned plane = 1; plane <= 4; plane++) {
             if (!l->layout.bits[plane - 1] || !(wanted >> (plane - 1) & 1))
                 continue;
             layer_line *out = &c->layers[plane][row];
-            ppu_background(p, plane, l->layout.bits[plane - 1], y, l->layout.planes[plane - 1], out);
-            c->used[plane][row] = line_used(out);
+            ppu_view view = plane_view(c, l, p->scroll[plane - 1].across);
+            ppu_background(p, plane, l->layout.bits[plane - 1], y, l->layout.planes[plane - 1], view, out);
+            c->slid |= c->options.wide && view.from != -PPU_MARGIN;
+            if (c->options.wide && !l->open)
+                margins_clear(out);
+            c->used[plane][row] = line_used(c, out);
         }
     }
     if (wanted & 0x10) {
-        ppu_sprites(p, y, l->layout.sprites, c->replaced, c->options.limited, &c->layers[PPU_SPRITES][row], c->owners[row]);
-        c->used[PPU_SPRITES][row] = line_used(&c->layers[PPU_SPRITES][row]);
+        ppu_sprites(p, y, l->layout.sprites, c->replaced, c->options.limited, (ppu_view){ l->from, c->width }, c->more, l->open ? c->more_count : 0,
+                    &c->layers[PPU_SPRITES][row], c->owners[row]);
+        c->used[PPU_SPRITES][row] = line_used(c, &c->layers[PPU_SPRITES][row]);
     }
 }
 
@@ -148,16 +271,16 @@ static unsigned neighbour(const hd_canvas *c, unsigned layer, unsigned row, int 
             break;
         const canvas_line *l = &c->lines[next];
         unsigned bit = layer == PPU_SPRITES ? 4 : layer - 1;
-        if (REG(l, 0x2100) & 0x80 || !(wanted_layers(l) >> bit & 1) || (layer && (line_is_7(l) || !l->layout.bits[layer - 1])))
+        if (REG(l, 0x2100) & 0x80 || l->open != c->lines[row].open || !(wanted_layers(l) >> bit & 1) || (layer && (line_is_7(l) || !l->layout.bits[layer - 1])))
             break;
         found = (unsigned)next;
     }
     return found;
 }
 
-static void layer_repeat(const uint8_t *key, const uint8_t *value, big_lines *out)
+static void layer_repeat(const uint8_t *key, const uint8_t *value, unsigned width, big_lines *out)
 {
-    for (unsigned x = 0; x < W; x++) {
+    for (unsigned x = 0; x < S * width; x++) {
         out->key[0][x] = key[x / S];
         out->value[0][x] = value[x / S];
     }
@@ -173,7 +296,7 @@ static bool layer_enlarge(const hd_canvas *c, unsigned layer, unsigned row, big_
     bool smooth = c->options.smooth && (!layer || !(REG(&c->lines[row], 0x2106) >> (layer - 1) & 1));      /* une mosaïque garde ses carrés */
     if (!smooth) {
         if (c->used[layer][row])
-            layer_repeat(c->layers[layer][row].index, layer_values(c, layer, row), out);
+            layer_repeat(c->layers[layer][row].index, layer_values(c, layer, row), c->width, out);
         return c->used[layer][row];
     }
     unsigned rows[5];
@@ -186,17 +309,17 @@ static bool layer_enlarge(const hd_canvas *c, unsigned layer, unsigned row, big_
         return false;
     padded_line small[5], middle[4];
     for (unsigned k = 0; k < 5; k++)
-        line_pad(&small[k], c->layers[layer][rows[k]].index, layer_values(c, layer, rows[k]), PPU_WIDTH);
+        line_pad(&small[k], c->layers[layer][rows[k]].index, layer_values(c, layer, rows[k]), c->width);
     /* À demi-taille : bas de la ligne du dessus, haut et bas de celle-ci, haut de celle du dessous. */
     static const uint8_t SOURCES[4][3] = { { 2, 1, 0 }, { 1, 2, 3 }, { 3, 2, 1 }, { 2, 3, 4 } };
     for (unsigned k = 0; k < 4; k++) {
         uint8_t key[W / 2], value[W / 2];
-        half_scale(&small[SOURCES[k][0]], &small[SOURCES[k][1]], &small[SOURCES[k][2]], PPU_WIDTH, key, value);
-        line_pad(&middle[k], key, value, W / 2);
+        half_scale(&small[SOURCES[k][0]], &small[SOURCES[k][1]], &small[SOURCES[k][2]], c->width, key, value);
+        line_pad(&middle[k], key, value, c->width * 2);
     }
     for (unsigned j = 0; j < S; j++) {
         unsigned at = 1 + j / 2;
-        half_scale(&middle[j & 1 ? at + 1 : at - 1], &middle[at], &middle[j & 1 ? at - 1 : at + 1], W / 2, out->key[j], out->value[j]);
+        half_scale(&middle[j & 1 ? at + 1 : at - 1], &middle[at], &middle[j & 1 ? at - 1 : at + 1], c->width * 2, out->key[j], out->value[j]);
     }
     return true;
 }
@@ -215,6 +338,13 @@ static const canvas_line *line_toward(const hd_canvas *c, unsigned row, unsigned
 
 static int64_t eighths(int64_t here, int64_t there, unsigned j) { return here * (8 - toward(j)) + there * toward(j); }
 
+/* Décors 6 à 8 : la mer occupe la moitié haute de la carte, et c'est un motif de 512 points ; l'image large en voit les répétitions. */
+static uint8_t point_7(const hd_canvas *c, int x, int y)
+{
+    enum { SEA = (512 << 8) - 1 };
+    return c->sea ? ppu_point_7(c->ppu, x & SEA, y & SEA) : ppu_point_7(c->ppu, x, y);
+}
+
 static void layer_7(const hd_canvas *c, unsigned row, big_lines *out)
 {
     enum { JUMP = 32 << 8, TURN = 256 };           /* au-delà, les deux lignes ne montrent pas la même surface */
@@ -232,15 +362,15 @@ static void layer_7(const hd_canvas *c, unsigned row, big_lines *out)
         if (!fine && j) {
             memcpy(out->key[j], out->key[0], W);
         } else if (!fine) {
-            for (unsigned i = 0; i < W; i++) {
-                int at = (int)(i / S - i / S % mosaic);
-                out->key[0][i] = ppu_point_7(c->ppu, t->x + at * t->step_x, t->y + at * t->step_y);
+            for (unsigned i = 0; i < S * c->width; i++) {
+                int point = (int)(i / S) + c->lines[row].from, back = (point % (int)mosaic + (int)mosaic) % (int)mosaic, at = (int)(i / S) - back;
+                out->key[0][i] = point_7(c, t->x + at * t->step_x, t->y + at * t->step_y);
             }
         } else {
             x -= 3 * step_x;                       /* le point de la console est au milieu des quatre points HD */
             y -= 3 * step_y;
-            for (unsigned i = 0; i < W; i++, x += 2 * step_x, y += 2 * step_y)
-                out->key[j][i] = ppu_point_7(c->ppu, (int)(x >> 6), (int)(y >> 6));
+            for (unsigned i = 0; i < S * c->width; i++, x += 2 * step_x, y += 2 * step_y)
+                out->key[j][i] = point_7(c, (int)(x >> 6), (int)(y >> 6));
         }
         memset(out->value[j], c->lines[row].layout.planes[0][0], W);
     }
@@ -248,29 +378,74 @@ static void layer_7(const hd_canvas *c, unsigned row, big_lines *out)
 
 /* --- Fenêtres */
 
+/* Un bord tenu par celui de l'écran de la console va aussi loin que le rayon ; une fenêtre qui n'est pas un rayon ne s'arrête pas. */
+static void edges_open(const hd_canvas *c, const canvas_beam *beam, unsigned row, int *a, int *b)
+{
+    int left = beam->left, right = beam->right, first = *a, last = *b - 1;
+    if (!c->options.wide)
+        return;
+    if (beam->radius) {
+        int down = (int)row - beam->y, half = (int)sqrtf(fmaxf(0, (float)(beam->radius * beam->radius - down * down)));
+        left = beam->x - half;
+        right = beam->x + half;
+    }
+    if (first == 0 && left < 0)
+        *a = left;
+    if (last == PPU_WIDTH - 1 && right > last)
+        *b = right + 1;
+    if (first == PPU_WIDTH - 1 && left > first)
+        *a = left;
+    if (last == 0 && right < 0)
+        *b = right + 1;
+}
+
 static void edges(const hd_canvas *c, unsigned row, unsigned j, uint16_t left_reg, int *left, int *right)
 {
     enum { JUMP = 24 };
     const canvas_line *l = &c->lines[row], *o = line_toward(c, row, j);
-    int a = REG(l, left_reg), b = REG(l, left_reg + 1) + 1;
+    const canvas_beam *beam = &c->beams[left_reg == 0x2128];
+    int a = REG(l, left_reg), b = REG(l, left_reg + 1) + 1, oa = 1, ob = 0;
+    bool empty = a >= b;
+    if (o) {
+        oa = REG(o, left_reg);
+        ob = REG(o, left_reg + 1) + 1;
+    }
+    bool alone = empty || oa >= ob;
+    if (!empty)
+        edges_open(c, beam, row, &a, &b);
+    if (!alone)
+        edges_open(c, beam, j < S / 2 ? row - 1 : row + 1, &oa, &ob);
     *left = a * S;
     *right = b * S;
-    if (a >= b || !o)
-        return;
-    int oa = REG(o, left_reg), ob = REG(o, left_reg + 1) + 1;
-    if (oa >= ob)
-        return;
-    if (abs(oa - a) <= JUMP)
+    if (!alone && abs(oa - a) <= JUMP)
         *left = (int)(eighths(a, oa, j) * S / 8);
-    if (abs(ob - b) <= JUMP)
+    if (!alone && abs(ob - b) <= JUMP)
         *right = (int)(eighths(b, ob, j) * S / 8);
+    *left -= l->from * S;
+    *right -= l->from * S;
 }
 
 static void span_fill(uint8_t *out, int left, int right, bool inverted)
 {
+    left = left < 0 ? 0 : left;
+    right = right > W ? W : right;
     memset(out, inverted, W);
     if (left < right)
         memset(out + left, !inverted, (size_t)(right - left));
+}
+
+static bool bands_row(const hd_canvas *c, unsigned row, unsigned j, uint8_t *restrict inside)
+{
+    const canvas_line *l = &c->lines[row], *o = line_toward(c, row, j);
+    int place = c->bands ? band_place(l) : -1, other = o ? band_place(o) : -1;
+    if (place < 0)
+        return false;
+    other = other < 0 ? place : place + ((other - place + 64) & 127) - 64;
+    unsigned left = (unsigned)((int)(eighths(place + 128, other + 128, j) * S / 8) - l->from * S);
+    bool outside = REG(l, 0x2125) >> 4 & 1;
+    for (unsigned x = 0; x < W; x++)
+        inside[x] = ((x - left) % (128 * S) < 65 * S) != outside;
+    return true;
 }
 
 /* Comme `window` dans ppu.c, à la taille HD. Rend faux si aucune fenêtre ne concerne la source. */
@@ -283,6 +458,8 @@ static bool window_row(const hd_canvas *c, unsigned row, unsigned j, unsigned so
         memset(inside, 0, W);
         return false;
     }
+    if (source == 5 && (select & 10) == 10 && bands_row(c, row, j, inside))
+        return true;
     if (select & 2) {
         edges(c, row, j, 0x2126, &left, &right);
         span_fill(inside, left, right, select & 1);
@@ -415,15 +592,15 @@ static void image_row(const hd_canvas *c, unsigned number, int line, uint8_t *ke
 {
     const canvas_image *image = &c->images[number];
     const pack_image *a = &image->image;
-    int scale = (int)a->scale, down = line - image->drawn.y * S, from = image->drawn.x * S;
+    int scale = (int)a->scale, down = line - image->drawn.y * S, from = (image->drawn.x - c->lines[line / S].from) * S;
     if (image->drawn.flags & 0x80)
         down = -1 - down;
     int row = floor_div(down * scale, S) + a->anchor_y;
-    if (row < 0 || row >= (int)a->height)
+    if (row < 0 || row >= (int)a->height || (!image->drawn.count && !c->lines[line / S].open))
         return;
     uint8_t points[PACK_SIDE_MAX];
     pack_row(c->pack, a, (unsigned)row, points);
-    for (int x = 0; x < W; x++) {
+    for (int x = 0; x < (int)c->width * S; x++) {
         int across = image->drawn.flags & 0x40 ? from - 1 - x : x - from, at = floor_div(across * scale, S) + a->anchor_x;
         if (at < 0 || at >= (int)a->width || !points[at] || (key[x] && owner[x] < image->drawn.first))
             continue;
@@ -447,6 +624,8 @@ static bool sprites_paint(const hd_canvas *c, unsigned row, brush *b)
     memset(depths, 0, sizeof depths);
     for (unsigned i = 0; i < PPU_SPRITE_COUNT; i++)
         depths[i] = l->layout.sprites[c->ppu->oam[4 * i + 3] >> 4 & 3];
+    for (unsigned i = 0; i < c->shown->count; i++)
+        depths[PPU_SPRITE_COUNT + i] = l->layout.sprites[c->shown->items[i].flags >> 4 & 3];
     for (unsigned j = 0; j < S; j++) {
         uint8_t *key = b->layer.key[j], *value = b->layer.value[j];
         for (unsigned i = c->image_count; i-- > 0;)
@@ -454,7 +633,7 @@ static bool sprites_paint(const hd_canvas *c, unsigned row, brush *b)
         bool math[LUTS] = { false };
         for (unsigned i = 0; i < c->image_count; i++)
             math[LUT_IMAGES + i] = c->images[i].drawn.flags & 8;       /* quatre dernières palettes : mélangées */
-        for (unsigned x = 0; x < W; x++) {
+        for (unsigned x = 0; x < S * c->width; x++) {
             if (!key[x])
                 continue;
             b->math[j][x] = b->lut[j][x] ? math[b->lut[j][x]] : key[x] >= 192;
@@ -464,10 +643,10 @@ static bool sprites_paint(const hd_canvas *c, unsigned row, brush *b)
     return true;
 }
 
-static void screen_merge(big_screen *restrict o, const uint8_t *restrict key, const uint8_t *restrict depth, const uint8_t *restrict lut,
+static void screen_merge(unsigned width, big_screen *restrict o, const uint8_t *restrict key, const uint8_t *restrict depth, const uint8_t *restrict lut,
                          const uint8_t *restrict math, const uint8_t *restrict hidden)
 {
-    for (unsigned x = 0; x < W; x++) {
+    for (unsigned x = 0; x < width; x++) {
         uint8_t take = (uint8_t)-((key[x] != 0) & (depth[x] > o->depth[x]) & !hidden[x]);
         o->index[x] = (uint8_t)((key[x] & take) | (o->index[x] & ~take));
         o->lut[x] = (uint8_t)((lut[x] & take) | (o->lut[x] & ~take));
@@ -490,7 +669,7 @@ static void layer_merge(const hd_canvas *c, unsigned row, unsigned source, brush
         windowed = windowed && window_row(c, row, j, bit, hidden);
         for (unsigned s = 0; s < (REG(l, 0x2130) & 2 ? 2u : 1u); s++) {
             if (REG(l, 0x212C + s) >> bit & 1)
-                screen_merge(&b->screens[s][j], b->layer.key[j], b->layer.value[j], b->lut[j], math ? b->math[j] : NONE,
+                screen_merge(S * c->width, &b->screens[s][j], b->layer.key[j], b->layer.value[j], b->lut[j], math ? b->math[j] : NONE,
                              windowed && REG(l, 0x212E + s) >> bit & 1 ? hidden : NONE);
         }
     }
@@ -498,9 +677,9 @@ static void layer_merge(const hd_canvas *c, unsigned row, unsigned source, brush
 
 static bool in_region(unsigned when, bool inside) { return when == 3 || (when == 2 && inside) || (when == 1 && !inside); }
 
-static void bytes_blend(uint8_t *restrict a, const uint8_t *restrict b, const uint8_t *restrict apply, const uint8_t *restrict half, bool subtract)
+static void bytes_blend(unsigned count, uint8_t *restrict a, const uint8_t *restrict b, const uint8_t *restrict apply, const uint8_t *restrict half, bool subtract)
 {
-    for (unsigned i = 0; i < 4 * W; i++) {
+    for (unsigned i = 0; i < count; i++) {
         int sum = subtract ? a[i] - b[i] : a[i] + b[i];
         sum = sum < 0 ? 0 : sum;
         sum = half[i] ? sum >> 1 : sum > FULL ? FULL : sum;
@@ -513,9 +692,9 @@ static void row_finish(const hd_canvas *c, unsigned row, unsigned j, const brush
 {
     const canvas_line *l = &c->lines[row];
     const big_screen *main = &b->screens[0][j], *sub = REG(l, 0x2130) & 2 ? &b->screens[1][j] : NULL;
-    unsigned control = REG(l, 0x2130), math = REG(l, 0x2131), brightness = REG(l, 0x2100) & 15;
+    unsigned w = S * c->width, control = REG(l, 0x2130), math = REG(l, 0x2131), brightness = REG(l, 0x2100) & 15;
     const uint32_t *luts = b->luts[0];
-    for (unsigned x = 0; x < W; x++)
+    for (unsigned x = 0; x < w; x++)
         out[x] = luts[(unsigned)main->lut[x] << 8 | main->index[x]];
     if (control >> 6 || (math & 0x3F && (control >> 4 & 3) != 3)) {
         uint32_t other[W], apply[W], half[W];
@@ -527,21 +706,23 @@ static void row_finish(const hd_canvas *c, unsigned row, unsigned j, const brush
             black[i] = in_region(control >> 6, i) ? ~0u : 0;
             open[i] = in_region(control >> 4 & 3, i) ? 0 : ~0u;
         }
-        for (unsigned x = 0; x < W; x++) {
+        for (unsigned x = 0; x < w; x++) {
             bool there = sub && sub->depth[x];     /* là où le second écran est vide, la couleur fixe, sans moitié */
             out[x] &= ~black[inside[x]];
             other[x] = there ? luts[(unsigned)sub->lut[x] << 8 | sub->index[x]] : fixed;
             apply[x] = main->math[x] ? open[inside[x]] : 0;
             half[x] = math & 0x40 && (!sub || there) ? ~black[inside[x]] : 0;
         }
-        bytes_blend((uint8_t *)out, (const uint8_t *)other, (const uint8_t *)apply, (const uint8_t *)half, math & 0x80);
+        bytes_blend(4 * w, (uint8_t *)out, (const uint8_t *)other, (const uint8_t *)apply, (const uint8_t *)half, math & 0x80);
     }
     if (brightness < 15) {
         uint8_t *bytes = (uint8_t *)out;
-        for (unsigned i = 0; i < 4 * W; i++)
+        for (unsigned i = 0; i < 4 * w; i++)
             bytes[i] = (uint8_t)((uint32_t)bytes[i] * brightness * 4370 >> 16);    /* divisé par 15, juste jusqu'à 248 × 15 */
     }
-    for (unsigned x = 0; x < W; x++)
+    for (unsigned x = 0; x < S * PPU_MARGIN && c->options.wide && !c->fight; x++)
+        out[x] = out[w - 1 - x] = 0;
+    for (unsigned x = 0; x < w; x++)
         out[x] |= 0xFF000000 | (out[x] >> 5 & 0x070707);   /* 248 devient 255 ; les cinq bits de la console ne changent pas */
 }
 
@@ -549,7 +730,7 @@ static void line_paint(const hd_canvas *c, unsigned row, brush *b, uint32_t *out
 {
     const canvas_line *l = &c->lines[row];
     if (REG(l, 0x2100) & 0x80) {
-        for (unsigned x = 0; x < S * W; x++)
+        for (unsigned x = 0; x < S * S * c->width; x++)
             out[x] = 0xFF000000;
         return;
     }
@@ -576,7 +757,7 @@ static void line_paint(const hd_canvas *c, unsigned row, brush *b, uint32_t *out
     if (wanted & 0x10 && sprites_paint(c, row, b))
         layer_merge(c, row, PPU_SPRITES, b);
     for (unsigned j = 0; j < S; j++)
-        row_finish(c, row, j, b, out + j * W);
+        row_finish(c, row, j, b, out + j * S * c->width);
 }
 
 void canvas_paint(const hd_canvas *c, unsigned from, unsigned to, uint32_t *picture)
@@ -584,5 +765,5 @@ void canvas_paint(const hd_canvas *c, unsigned from, unsigned to, uint32_t *pict
     brush b;
     b.palette = ~0u;
     for (unsigned row = from; row < to; row++)
-        line_paint(c, row, &b, picture + (size_t)row * S * W);
+        line_paint(c, row, &b, picture + (size_t)row * S * S * c->width);
 }

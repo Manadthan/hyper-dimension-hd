@@ -38,6 +38,8 @@ joueur 2. Une manette qui n'a que « retour » pour Select le garde pour le jeu.
 
 **Graphismes** : Classic (par défaut), HD ou HD sans lissage, à l'accueil ou pendant la partie. Le mode HD demande environ quatre fois plus de calcul, partagé entre quatre cœurs.
 
+**Format** : 4/3 (par défaut) ou 16/9 en combat, en mode HD seulement ([hd_mode.md](hd_mode.md#le-169)).
+
 Le menu affiche les mesures des cinq dernières secondes de jeu : images par seconde, images répétées ou sautées, temps du moteur, coupures du son, écran, manettes.
 
 ## Mises à jour

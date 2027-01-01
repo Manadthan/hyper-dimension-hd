@@ -21,15 +21,25 @@ static bool line_visible(int y, bool top)
 }
 
 /* Relève l'image qui vient d'être assemblée. Ajout au code d'origine : ne touche ni à sa mémoire, ni au compte de ses accès. */
-static void drawing_note(hd_machine *m, const hd_sprite *s, uint16_t first, uint16_t end)
+static void drawing_note(hd_machine *m, const hd_sprite *s, uint16_t first, uint16_t end, const hd_beyond *beyond, unsigned beyond_count)
 {
     hd_drawing *d = m->drawing;
-    if (!d || first >= end)
+    if (!d || (first >= end && !beyond_count))
         return;
-    while (d->count && d->items[d->count - 1].first >= (first - I_OAM) / 4)
-        d->count--;                                /* une nouvelle trame repart du premier sprite */
+    if (d->finished)
+        d->count = d->beyond_count = 0;
+    d->finished = false;
+    /* Une nouvelle trame repart du premier sprite. */
+    while (d->count && d->items[d->count - 1].first + (d->items[d->count - 1].count != 0) > (first - I_OAM) / 4)
+        d->count--;
+    while (d->beyond_count && d->beyond[d->beyond_count - 1].item >= d->count)
+        d->beyond_count--;
     if (d->count == HD_DRAWN_MAX)
         return;
+    for (unsigned i = 0; i < beyond_count && d->beyond_count < HD_BEYOND_MAX; i++) {
+        d->beyond[d->beyond_count] = beyond[i];
+        d->beyond[d->beyond_count++].item = (uint8_t)d->count;
+    }
     const uint8_t *o = &m->iram[first - 0x3000];
     d->items[d->count++] = (hd_drawn){ s->name, o[0] | (uint32_t)o[1] << 8 | (uint32_t)o[2] << 16 | (uint32_t)o[3] << 24, (int16_t)s->x, (int16_t)s->y,
                                        s->flags, (uint8_t)((first - I_OAM) / 4), (uint8_t)((end - first) / 4) };
@@ -38,6 +48,8 @@ static void drawing_note(hd_machine *m, const hd_sprite *s, uint16_t first, uint
 static void composite(hd_machine *m, const hd_sprite *s, bool top)
 {
     uint16_t slot = hd_r16(m, I_OAM_NEXT), first = slot;
+    hd_beyond beyond[HD_BEYOND_MAX];
+    unsigned beyond_count = 0;
     for (uint32_t at = s->image; slot < I_OAM_END && hd_r8(m, at) != END_MARK; at += 4) {
         int attributes = hd_r16(m, at + 2);
         bool large = attributes & 0x1000;          /* bit 12 : 16 × 16 ; retiré de l'attribut */
@@ -48,6 +60,10 @@ static void composite(hd_machine *m, const hd_sprite *s, bool top)
             dy = (int8_t)(-dy - (large ? 16 : 8));
         int x = s->x + dx, y = s->y + dy, page = x >> 8 & 0xFF;
         hd_w8(m, slot, x);                         /* écrit même si le sprite est ensuite rejeté */
+        if (x >= 256 && x < HD_BEYOND_END && line_visible(y, top) && beyond_count < HD_BEYOND_MAX) {
+            uint16_t word = (uint16_t)(((attributes & 0xCFFF) + s->tiles) ^ s->flags << 8);
+            beyond[beyond_count++] = (hd_beyond){ (int16_t)x, (uint8_t)y, (uint8_t)word, (uint8_t)(word >> 8), large, 0 };
+        }
         if ((page != 0 && page != 0xFF) || !line_visible(y, top))
             continue;
         hd_w8(m, slot + 1u, y);
@@ -57,7 +73,7 @@ static void composite(hd_machine *m, const hd_sprite *s, bool top)
         slot = (uint16_t)(slot + 4);
     }
     hd_w16(m, I_OAM_NEXT, slot);
-    drawing_note(m, s, first, slot);
+    drawing_note(m, s, first, slot, beyond, beyond_count);
 }
 
 /* $00:84C2 — SA-1 ; $00:80E1 : la même, en commande 5. */
@@ -78,6 +94,8 @@ void sa1_command_02_hide_sprites(hd_machine *m)
         } while (at < last);
     }
     hd_w16(m, 0x3026, next);
+    if (m->drawing)
+        m->drawing->finished = true;
 }
 
 /* Priorité devant les plans : plus faible dans les décors $0C à $0F et $11, qui ont un premier plan. */
