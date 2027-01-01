@@ -94,10 +94,12 @@ lent ce jour-là. Le code ARM64, lancé par `qemu-aarch64-static`, rend trois im
 
 Version 0.6 : APK construit, tests Kotlin passés ; pas lancée dans l'émulateur. Le code ARM64, sous qemu, rend trois parties en Classic et trois images HD en 16/9 identiques à celles du PC.
 
+Version 0.7 : APK construit avec 27 images de Goku (24 dessins, 3 copies), tests Kotlin passés ; pas lancée dans l'émulateur. Sous qemu, une partie en Classic et deux images en 16/9 avec tous les dessins du paquet témoin, décors compris, identiques à celles du PC.
+
 Retroid Pocket 6, version 0.1 : « le jeu fonctionne bien », d'après l'auteur du projet. Version 0.3, mode HD, menu de la partie : 60,11 images par
 seconde, 3 répétées, 5 sautées, moteur 12,54 ms par image et 14,30 au plus, aucune coupure du son, écran 1920 × 1080 à 60 Hz.
 
-**Pas encore essayé sur un appareil réel** : les dessins HD (version 0.5), le 16/9 (version 0.6), ce qu'ajoutent les versions 0.2 et 0.3, surtout le dessin HD partagé entre quatre cœurs (version 0.4), plusieurs doigts à la fois, les manettes Bluetooth et USB, l'autonomie.
+**Pas encore essayé sur un appareil réel** : les dessins HD (version 0.5), le 16/9 (version 0.6), les dessins de décors et d'effets (version 0.7), ce qu'ajoutent les versions 0.2 et 0.3, surtout le dessin HD partagé entre quatre cœurs (version 0.4), plusieurs doigts à la fois, les manettes Bluetooth et USB, l'autonomie.
 
 ## Limites
 
