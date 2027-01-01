@@ -28,8 +28,21 @@ static const uint8_t *locate(const hd_machine *m, uint32_t address)
 static bool bitmap(uint32_t address) { return (address >> 20 & 15) == 6; }
 static uint32_t bitmap_at(uint32_t address) { return (address & 0xFFFFF) >> 1 & (HD_BWRAM_SIZE - 1); }
 
+static void count(const hd_machine *m, bool write)
+{
+    if (m->accesses)
+        m->accesses[write]++;
+}
+
+void hd_spend(hd_machine *m, uint32_t reads)
+{
+    if (m->accesses)
+        m->accesses[0] += reads;
+}
+
 uint8_t hd_r8(const hd_machine *m, uint32_t address)
 {
+    count(m, false);
     const uint8_t *p = locate(m, address);
     if (p)
         return *p;
@@ -53,6 +66,7 @@ int hd_rs16(const hd_machine *m, uint32_t address)
 
 void hd_w8(hd_machine *m, uint32_t address, int value)
 {
+    count(m, true);
     const uint8_t *p = locate(m, address);
     if (!p) {
         if (bitmap(address)) {

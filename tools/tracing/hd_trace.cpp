@@ -7,6 +7,8 @@
 //   end N                  dernière image
 //   pad P A B BOUTONS      manette P (1 ou 2), images A à B incluses, p. ex. « Right+A »
 //   shot N                 capture d'écran shot_N.png
+//   pictures A B           empreinte de chaque ligne des images A à B dans pictures.bin : image u32, largeur u16, hauteur u16,
+//                          puis, pour 239 lignes, FNV-1a sur 32 bits de ses mots BGR555 (0 pour une ligne absente)
 //   dump N                 toutes les mémoires dans dump_N.bin (voir DUMPS)
 //   snap A B PAS           WRAM $0000-$1FFF, I-RAM et BW-RAM dans snap.bin, toutes les PAS images ; et, à chaque
 //                          interruption d'affichage du S-CPU, l'image, la graine aléatoire $62 et l'octet
@@ -58,7 +60,7 @@ struct Scenario
 	std::multimap<uint32_t, Poke> pokes;
 	unordered_set<uint32_t> shots, dumps;
 	vector<Snap> snaps;
-	vector<Range> watches;
+	vector<Range> pictures, watches;
 	RamState ram = RamState::AllZeros;
 	bool audio = false, fast = false;
 };
@@ -143,6 +145,8 @@ Scenario ParseScenario(const string& path)
 			in >> a; s.dumps.insert(a);
 		} else if(cmd == "snap") {
 			in >> a >> b >> c; s.snaps.push_back({ a, b, c ? c : 1 });
+		} else if(cmd == "pictures") {
+			in >> a >> b; s.pictures.push_back({ a, b });
 		} else if(cmd == "watch") {
 			in >> std::hex >> a >> b; s.watches.push_back({ a, b });
 		} else if(cmd == "poke") {
@@ -259,7 +263,7 @@ class Tracer final : public IHdTrace, public INotificationListener, public IInpu
 	vector<WatchRecord> _watch;
 	vector<DmaRecord> _dma;
 	uint8_t _regs[0x4400] = {}; // dernières valeurs écrites par le S-CPU dans $2100-$43FF
-	std::ofstream _snap, _nmi;
+	std::ofstream _snap, _nmi, _pictures;
 	bool _done = false;
 
 	static int Index(CpuType cpu) { return cpu == CpuType::Sa1 ? 1 : 0; }
@@ -318,6 +322,20 @@ class Tracer final : public IHdTrace, public INotificationListener, public IInpu
 		PNGHelper::WritePNG(path, out.data(), info.Width, info.Height);
 	}
 
+	void Fingerprint()
+	{
+		constexpr uint32_t Lines = 239;
+		PpuFrameInfo info = _emu.GetPpuFrame();
+		const uint16_t* in = (const uint16_t*)info.FrameBuffer;
+		struct { uint32_t frame; uint16_t width, height; uint32_t lines[Lines]; } record = { _frame, (uint16_t)info.Width, (uint16_t)info.Height, {} };
+		for(uint32_t y = 0; y < Lines && y < info.Height; y++) {
+			uint32_t hash = 0x811C9DC5;
+			for(uint32_t x = 0; x < info.Width; x++) { hash = (hash ^ in[y * info.Width + x]) * 0x01000193; }
+			record.lines[y] = hash;
+		}
+		_pictures.write((const char*)&record, sizeof(record));
+	}
+
 	void Append(std::ofstream& out, MemoryType type, uint32_t size)
 	{
 		ConsoleMemoryInfo mem = _emu.GetMemory(type);
@@ -340,6 +358,9 @@ class Tracer final : public IHdTrace, public INotificationListener, public IInpu
 	{
 		if(_done) { return; }
 		if(_s.shots.count(_frame)) { Screenshot(_dir + "/shot_" + std::to_string(_frame) + ".png"); }
+		for(const Range& r : _s.pictures) {
+			if(_frame >= r.first && _frame <= r.last) { Fingerprint(); break; }
+		}
 		if(_s.dumps.count(_frame)) {
 			// DUMPS : WRAM 128 Kio, I-RAM 2 Kio, BW-RAM 8 Kio, VRAM 64 Kio, CGRAM 512, OAM 544, registres écrits $2100-$43FF,
 			// RAM du processeur sonore 64 Kio, registres du DSP 128, puis 17 mots : défilements X et Y des 4 plans, matrice du
@@ -394,6 +415,7 @@ public:
 
 	Tracer(Emulator& emu, const Scenario& s, const string& dir) : _emu(emu), _s(s), _dir(dir)
 	{
+		if(!s.pictures.empty()) { _pictures.open(dir + "/pictures.bin", ios::binary); }
 		if(!s.snaps.empty()) { _snap.open(dir + "/snap.bin", ios::binary); _nmi.open(dir + "/interruptions.bin", ios::binary); }
 	}
 

@@ -129,10 +129,10 @@ trame rend le numéro du mode à lancer, ou `NO_MODE`, et c'est `frame_interrupt
 
 ## Modules réservés
 
-`engine/`, `platform/`, `mods/`, `assets/` et les autres dossiers de `tools/` sont vides à dessein.
+`platform/`, `mods/`, `assets/`, les dossiers de `engine/` autres que `core`, `graphics/classic` et `audio`, et les autres dossiers de
+`tools/` sont vides à dessein.
 
-Règle prévue pour la suite : `engine/` ne connaîtra ni Android ni les outils ; `platform/` dépendra de `engine/`,
-jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifier.
+Règle : `engine/` ne connaît ni Android ni les outils ([engine.md](engine.md)) ; `platform/` dépendra de `engine/`, jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifier.
 
 ## Tests
 
@@ -140,6 +140,6 @@ jamais l'inverse ; le mode HD lira les états du moteur Classic sans les modifie
 |---|---|
 | `tests/cpu` | 256 opcodes × M/X contre asar et ca65 ; bus Python contre bus C ; lecture et comparaison des traces |
 | `tests/sa1` | Traceur sur programmes fabriqués et sur 4 programmes SA-1 libres ; formats de compression |
-| `tests/gameplay` | Code reconstruit sur des mémoires fabriquées (`decomp_unit.c`, sans la ROM) ; contrôles des règles de combat, sur données fabriquées : ils acceptent le bon cas et voient l'écart |
-| `tests/graphics` | Formats (tuiles, PNG, sprites, animations, BRR, SPC700) sur données fabriquées ; contenu extrait de la vraie ROM |
-| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; code C comparé à l'original ; absence de ROM dans Git |
+| `tests/gameplay` | Code reconstruit sur des mémoires fabriquées (`decomp_unit.c`, sans la ROM), cœur du moteur (`engine_unit.c`) ; contrôles des règles de combat, sur données fabriquées : ils acceptent le bon cas et voient l'écart |
+| `tests/graphics` | Formats (tuiles, PNG, sprites, animations, BRR, SPC700) sur données fabriquées ; rendu du moteur sur images fabriquées (`ppu_unit.c`) ; contenu extrait de la vraie ROM |
+| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; code C comparé à l'original ; images et rythme du moteur comparés à Mesen ; absence de ROM dans Git |

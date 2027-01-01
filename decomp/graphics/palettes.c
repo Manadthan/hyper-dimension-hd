@@ -25,6 +25,7 @@ void palettes_scale(hd_machine *m, uint16_t from, uint16_t to, uint8_t level)
         for (int shift = 0; shift < 15; shift += 5)
             scaled |= (color >> shift & 31) * factor >> 8 << shift;
         hd_w16(m, G_PALETTES + at, (int)scaled);
+        hd_spend(m, 5);                               /* trois multiplications */
         at += 2;
     } while (at < to);
     send_later(m);

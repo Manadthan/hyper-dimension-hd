@@ -27,6 +27,7 @@ struct hd_machine {
     const uint8_t *rom;   /* fournie par l'utilisateur */
     uint32_t rom_size;
     const hd_hardware *hardware;
+    uint32_t *accesses;   /* deux compteurs, octets lus puis écrits, dont le moteur tire une durée ; NULL : rien n'est compté */
     uint8_t wram[HD_WRAM_SIZE];
     uint8_t iram[HD_IRAM_SIZE];
     uint8_t bwram[HD_BWRAM_SIZE];
@@ -39,6 +40,10 @@ uint32_t hd_r24(const hd_machine *m, uint32_t address);
 int hd_rs16(const hd_machine *m, uint32_t address); /* mot signé */
 void hd_w8(hd_machine *m, uint32_t address, int value); /* seuls les 8 ou 16 bits bas sont écrits */
 void hd_w16(hd_machine *m, uint32_t address, int value);
+
+/* Compte du travail fait sans toucher à la mémoire, par exemple une multiplication par les registres de calcul, en octets lus dont
+ * la lecture durerait autant. Sans autre effet. */
+void hd_spend(hd_machine *m, uint32_t reads);
 
 /* Registre de deux octets, ou deux registres voisins : octet bas d'abord. */
 void hd_out16(hd_machine *m, uint16_t reg, int value);

@@ -55,6 +55,14 @@ add_library(hd_sound_driver STATIC decomp/audio/channels.c decomp/audio/driver.c
 target_include_directories(hd_sound_driver PUBLIC decomp/audio)
 target_link_libraries(hd_sound_driver PRIVATE hd_warnings)
 
+# Moteur : fait tourner le code reconstruit. Il ne connaît ni la plateforme ni les outils.
+add_library(hd_engine STATIC engine/core/engine.c engine/core/timing.c engine/audio/mute.c engine/graphics/classic/ppu.c)
+target_include_directories(hd_engine PUBLIC engine/core engine/audio engine/graphics/classic)
+target_link_libraries(hd_engine PUBLIC hd_decomp PRIVATE hd_warnings)
+
+add_executable(engine_check tools/verification/engine_check.c)
+target_link_libraries(engine_check PRIVATE hd_engine hd_warnings)
+
 # Outil de comparaison avec l'original : il connaît le code reconstruit, jamais l'inverse.
 add_executable(hd_check tools/verification/hd_check.c tools/verification/console.c tools/verification/cpu65816.c
                         tools/verification/routines.c)
@@ -70,12 +78,19 @@ target_link_libraries(driver_unit PRIVATE hd_sound_driver hd_warnings)
 add_executable(decomp_unit tests/gameplay/decomp_unit.c)
 target_link_libraries(decomp_unit PRIVATE hd_decomp hd_warnings)
 
+add_executable(ppu_unit tests/graphics/ppu_unit.c)
+target_link_libraries(ppu_unit PRIVATE hd_engine hd_warnings)
+
+add_executable(engine_unit tests/gameplay/engine_unit.c)
+target_link_libraries(engine_unit PRIVATE hd_engine hd_warnings)
+
 add_executable(bus_dump tools/verification/bus_dump.c)
 target_link_libraries(bus_dump PRIVATE hd_memory hd_warnings)
 
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 set(HD_ENV ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_SOURCE_DIR}/tools HD_BUS_DUMP=$<TARGET_FILE:bus_dump>
-    HD_CHECK=$<TARGET_FILE:hd_check> SPC_CHECK=$<TARGET_FILE:spc_check>)
+    HD_CHECK=$<TARGET_FILE:hd_check> SPC_CHECK=$<TARGET_FILE:spc_check>
+    ENGINE_CHECK=$<TARGET_FILE:engine_check>)
 
 add_custom_target(analyze COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m rom_analyzer
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} USES_TERMINAL COMMENT "Analyse de la ROM locale")
@@ -86,9 +101,11 @@ foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus cpu/test_tracing cpu/tes
              sa1/test_compression gameplay/test_facts graphics/test_formats graphics/test_assets
              regression/test_repository regression/test_local_rom regression/test_execution regression/test_rendering
              regression/test_decomp regression/test_tour
-             regression/test_sound_driver)
+             regression/test_sound_driver regression/test_engine)
   add_test(NAME ${name} COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m pytest -q -rs tests/${name}.py
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
 add_test(NAME gameplay/decomp_unit COMMAND decomp_unit)
 add_test(NAME audio/driver_unit COMMAND driver_unit)
+add_test(NAME graphics/ppu_unit COMMAND ppu_unit)
+add_test(NAME gameplay/engine_unit COMMAND engine_unit)

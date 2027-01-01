@@ -1,0 +1,192 @@
+#include "engine.h"
+
+#include "beams.h"
+#include "collisions.h"
+#include "compression.h"
+#include "frame.h"
+#include "game.h"
+#include "matrix.h"
+#include "modes.h"
+#include "object_tools.h"
+#include "sprites.h"
+#include "startup.h"
+#include "zoom.h"
+
+#include <string.h>
+
+/* --- Mémoires vues par les transferts */
+
+static uint8_t memory_read(const void *context, uint32_t address) { return hd_r8(context, address); }
+
+void engine_draw(hd_engine *e)
+{
+    ppu_channel channels[PPU_CHANNELS];
+    for (unsigned i = 0; i < PPU_CHANNELS; i++) {
+        const uint8_t *r = &e->dma[16 * i];
+        channels[i] = (ppu_channel){ r[0], r[1], r[4], r[7], (uint16_t)(r[2] | r[3] << 8) };
+    }
+    e->m.accesses = NULL;                          /* l'affichage ne prend pas de temps au jeu */
+    ppu_draw(&e->ppu, channels, e->hdma, memory_read, &e->m, e->picture);
+    e->m.accesses = e->work.main;
+}
+
+/* --- SA-1 : chaque commande finit avant que le S-CPU reprenne. */
+
+static void sprite_command(hd_machine *m, void (*draw)(hd_machine *, const hd_sprite *))
+{
+    const hd_sprite sprite = { hd_r24(m, 0x3000), hd_r8(m, 0x3003), hd_r16(m, 0x300F), hd_r16(m, 0x3014), hd_r16(m, 0x3012) };
+    draw(m, &sprite);
+}
+
+static void hardware_sa1(hd_machine *m, uint8_t command)
+{
+    engine_work *work = &((hd_engine *)m)->work;
+    m->accesses = work->sa1[command & 15];
+    switch (command) {
+    case 2: sa1_command_02_hide_sprites(m); break;
+    case 3: sa1_command_03_draw_fight(m); break;
+    case 4: sa1_command_04_matrix(m); break;
+    case 5: sprite_command(m, sa1_sprite_composite); break;
+    case 7: sa1_command_07_lzss(m); break;
+    case 9: sa1_command_09_bitmap(m); break;
+    case 10: sa1_command_10_collisions(m); break;
+    case 11: sa1_command_11_rle(m); break;
+    case 12: sa1_command_12_matrix_single(m); break;
+    case 13: sa1_command_13_lz16(m); break;
+    case 14: sa1_command_14_beams(m); break;
+    case 15: sprite_command(m, sa1_sprite_composite_top); break;
+    default: break;
+    }
+    m->accesses = work->main;
+}
+
+/* --- Registres du S-CPU */
+
+static void dma_run(hd_engine *e, uint8_t channels)
+{
+    static const uint8_t PATTERNS[8][4] = { { 0, 0, 0, 0 }, { 0, 1, 0, 1 }, { 0, 0, 0, 0 }, { 0, 0, 1, 1 },
+                                            { 0, 1, 2, 3 }, { 0, 1, 0, 1 }, { 0, 0, 0, 0 }, { 0, 0, 1, 1 } };
+    e->m.accesses = e->work.dma;
+    for (unsigned i = 0; i < 8; i++) {
+        if (!(channels >> i & 1))
+            continue;
+        uint8_t *r = &e->dma[16 * i];
+        uint32_t size = (uint32_t)(r[5] | r[6] << 8), bank = (uint32_t)r[4] << 16;
+        uint16_t source = (uint16_t)(r[2] | r[3] << 8);
+        size = size ? size : 0x10000;
+        for (uint32_t k = 0; k < size; k++) {
+            ppu_write(&e->ppu, (uint16_t)(0x2100 | (uint8_t)(r[1] + PATTERNS[r[0] & 7][k & 3])), memory_read(&e->m, bank | source));
+            if (!(r[0] & 0x08))
+                source = (uint16_t)(source + (r[0] & 0x10 ? -1 : 1));
+        }
+        r[2] = (uint8_t)source;
+        r[3] = (uint8_t)(source >> 8);
+        r[5] = r[6] = 0;
+    }
+    e->m.accesses = e->work.main;
+}
+
+static void hardware_write(hd_machine *m, uint16_t reg, uint8_t value)
+{
+    hd_engine *e = (hd_engine *)m;
+    if (reg < 0x2140) {
+        ppu_write(&e->ppu, reg, value);
+    } else if (reg < 0x2144) {
+        e->work.sound += (reg & 3) == 0;
+        e->sound.write(e->sound.context, reg & 3, value);
+    } else if (reg == 0x4200) {
+        e->loading |= !(value & 0x80);
+    } else if (reg == 0x420B) {
+        dma_run(e, value);
+    } else if (reg == 0x420C) {
+        e->hdma = value;
+    } else if (reg >= 0x4300 && reg < 0x4380) {
+        e->dma[reg - 0x4300] = value;
+    }
+    /* Le reste règle la cartouche ou les ports des manettes au démarrage, ou va sans effet dans un registre de calcul. */
+}
+
+static uint8_t hardware_read(hd_machine *m, uint16_t reg)
+{
+    hd_engine *e = (hd_engine *)m;
+    if (reg >= 0x2140 && reg < 0x2144)
+        return e->sound.read(e->sound.context, reg & 3);
+    switch (reg) {
+    case 0x213E: return 0x01;
+    case 0x213F: return 0x03;                      /* console à 60 images par seconde */
+    case 0x4210: return 0x82;
+    case 0x4212: e->vblank = !e->vblank; return e->vblank ? 0x80 : 0;
+    case 0x4218: case 0x421A: return (uint8_t)e->pads[(reg - 0x4218) / 2];
+    case 0x4219: case 0x421B: return (uint8_t)(e->pads[(reg - 0x4218) / 2] >> 8);
+    default: return 0;
+    }
+}
+
+static const hd_hardware HARDWARE = { hardware_write, hardware_read, hardware_sa1 };
+
+/* --- Marche */
+
+static uint32_t crc32(const uint8_t *data, uint32_t size)
+{
+    uint32_t crc = 0xFFFFFFFF;
+    for (uint32_t i = 0; i < size; i++) {
+        crc ^= data[i];
+        for (int k = 0; k < 8; k++)
+            crc = crc >> 1 ^ (0xEDB88320 & (0u - (crc & 1)));
+    }
+    return ~crc;
+}
+
+engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size, const engine_sound *sound)
+{
+    enum { KNOWN_SIZE = 0x300000 };
+    if (rom_size != KNOWN_SIZE || crc32(rom, rom_size) != 0xF4AB1557)
+        return ENGINE_BAD_ROM;
+    memset(e, 0, sizeof *e);
+    ppu_init(&e->ppu);
+    e->m.rom = rom;
+    e->m.rom_size = rom_size;
+    e->m.hardware = &HARDWARE;
+    e->m.accesses = e->work.main;
+    e->sound = *sound;
+    return ENGINE_OK;
+}
+
+void engine_boot(hd_engine *e)
+{
+    sa1_reset(&e->m);
+    game_boot(&e->m);
+    e->loading = true;
+    e->left = work_clocks(&e->work, true);
+}
+
+void engine_frame(hd_engine *e, uint16_t pad_1, uint16_t pad_2, bool late)
+{
+    e->pads[0] = pad_1;
+    e->pads[1] = pad_2;
+    e->work = (engine_work){ 0 };
+    e->loading = false;
+    hd_w8(&e->m, G_FRAME_BUSY, late ? 0xFF : 0);
+    frame_interrupt(&e->m);
+    hd_w8(&e->m, G_FRAME_BUSY, 0);
+}
+
+/* Le travail d'une trame se fait ici d'un coup ; sa durée estimée dit combien d'images il aurait occupées. */
+engine_step_kind engine_step(hd_engine *e, uint16_t pad_1, uint16_t pad_2)
+{
+    engine_step_kind kind = e->left <= 0 ? ENGINE_PLAYED : e->loading ? ENGINE_LOADING : ENGINE_LATE;
+    if (kind == ENGINE_PLAYED) {
+        if (mode_draws_random(hd_r8(&e->m, G_FRAME_MODE))) {
+            for (int32_t waited = -e->left; waited >= RANDOM_CLOCKS; waited -= RANDOM_CLOCKS)
+                random_step(&e->m);
+        }
+        e->left = 0;
+    }
+    if (kind != ENGINE_LOADING) {
+        engine_frame(e, pad_1, pad_2, kind == ENGINE_LATE);
+        e->left += work_clocks(&e->work, e->loading);
+    }
+    e->left -= PICTURE_CLOCKS;
+    engine_draw(e);
+    return kind;
+}

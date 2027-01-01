@@ -292,7 +292,7 @@ void windows_open_right(hd_machine *m)
 }
 
 /* --- Fondus. Les couleurs d'origine sont gardées $0200 octets après la palette. */
-enum { SAVED = 0x200 };
+enum { SAVED = 0x200, FADE_WORK = 5 };   /* trois multiplications par couleur */
 
 /* $0D:DF40 — S-CPU. Garde les couleurs avant un fondu, qui partira de la luminosité `level`. */
 void palette_save(hd_machine *m, uint16_t from, uint16_t to, uint8_t level)
@@ -324,6 +324,7 @@ bool palette_fade_step(hd_machine *m, const palette_fade *fade)
         int color = hd_r16(m, G_PALETTES + SAVED + at);
         int red = (color & 31) * factor >> 8, green = (color >> 5 & 31) * factor >> 8, blue = (color >> 10 & 31) * factor >> 8;
         hd_w16(m, G_PALETTES + at, red | green << 5 | blue << 10);
+        hd_spend(m, FADE_WORK);
     }
     hd_set8(m, G_TRANSFERS, 0x80);
     if (fade->down) {
