@@ -6,13 +6,13 @@ import re
 import subprocess
 
 import pytest
-from local_rom import PATH
+from local_rom import PATH, REASON
 
 from verification.sound import RATE
 
 GAME = os.environ.get("HYPER_DIMENSION", "")
 pytestmark = [pytest.mark.skipif(not os.path.exists(GAME), reason="version de bureau absente (SDL 3.4) ou tests lancés sans ctest"),
-              pytest.mark.skipif(not PATH.exists(), reason="ROM absente")]
+              pytest.mark.skipif(REASON is not None, reason=REASON or "")]
 
 
 def play(folder, *arguments, **variables):
