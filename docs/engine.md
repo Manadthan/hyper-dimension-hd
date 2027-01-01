@@ -1,7 +1,8 @@
 # Moteur du mode Classic
 
-État : deuxième jalon de la phase 5. Le moteur fait tourner tout le jeu, sans l'émuler : il exécute le code reconstruit en C (`decomp/`),
-compilé pour la machine hôte, dessine lui-même les images et calcule le son. Il n'a encore ni fenêtre, ni sortie audio, ni manette réelle : images et sons restent en mémoire.
+État : phase 5 en cours. Le moteur fait tourner tout le jeu, sans l'émuler : il exécute le code reconstruit en C (`decomp/`),
+compilé pour la machine hôte, dessine lui-même les images et calcule le son. Il ne connaît ni fenêtre, ni carte son, ni manette réelle :
+c'est le rôle de la plateforme ([desktop.md](desktop.md)).
 
 ## Modules
 

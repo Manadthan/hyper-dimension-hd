@@ -3,9 +3,9 @@
 Reconstruction progressive du moteur de *Dragon Ball Z: Hyper Dimension* (Super Famicom, 1996), en vue d'un
 portage natif Android avec un mode Classic fidèle et un mode HD Pixel Art.
 
-**État : phase 5 (moteur original) en cours, deuxième jalon.** Tout le code connu du jeu est écrit en C et comparé à l'original (phase 4). Un moteur
-natif le fait tourner et dessine ses images, identiques à celles d'un émulateur de référence, et calcule le son. Il n'a encore ni fenêtre, ni sortie
-audio, ni manette : on ne peut pas encore y jouer.
+**État : phase 5 (moteur original) en cours, troisième jalon.** Tout le code connu du jeu est écrit en C et comparé à l'original (phase 4). Un moteur
+natif le fait tourner et dessine ses images, identiques à celles d'un émulateur de référence, et calcule le son. **On peut y jouer sur ordinateur**, seul ou à
+deux, au clavier ou à la manette.
 Ce dépôt ne contient ni ROM, ni graphismes, ni sons, ni désassemblage du jeu : vous devez fournir votre propre ROM.
 
 ## Démarrage (Ubuntu 24.04)
@@ -22,6 +22,18 @@ scripts/analyze.sh verify     # réassemble le code trouvé et le compare à la 
 cmake -S . -B build -G Ninja && cmake --build build
 ctest --test-dir build -j4 --output-on-failure
 ```
+
+Pour jouer ([desktop.md](docs/desktop.md)) :
+
+```bash
+# une fois : installer les bibliothèques listées en tête de ce script, puis construire SDL3, environ 1 minute
+scripts/bootstrap_sdl.sh
+cmake -S . -B build && cmake --build build
+build/hyper_dimension rom/rom.sfc          # le chemin est retenu pour les fois suivantes
+```
+
+Flèches, `S` (B), `D` (A), `A` (Y), `W` (X), `Q` et `E` (L et R), Entrée (Start), Retour arrière (Select) ; sur un clavier AZERTY, les mêmes places : `S`, `D`, `Q`, `Z`, `A`, `E`.
+`F11` plein écran, `P` pause, `F8` forme de l'image, `Ctrl+R` redémarrer, `Ctrl+Q` quitter.
 
 Pour extraire et regarder les ressources, sur votre machine uniquement :
 
@@ -87,7 +99,7 @@ indiquée par `--rom` ou par la variable `HDHD_ROM`. Sans ROM, tout compile et l
 | Générateur de son comparé à Mesen : échantillons | 39 298 390, aucun différent |
 | Notes du moteur retrouvées à 0,15 s près | 21 426 sur 21 802 |
 
-Détails : [engine.md](docs/engine.md) (moteur, images, son, rythme), [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
+Détails : [desktop.md](docs/desktop.md) (jouer, réglages), [engine.md](docs/engine.md) (moteur, images, son, rythme), [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
 [architecture.md](docs/architecture.md) (rôle des deux processeurs, commandes du SA-1),
 [memory_map.md](docs/memory_map.md), [gameplay.md](docs/gameplay.md) (combattants, états, dégâts, décors),
 [graphics_pipeline.md](docs/graphics_pipeline.md), [audio.md](docs/audio.md),

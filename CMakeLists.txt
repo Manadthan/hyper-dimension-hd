@@ -61,6 +61,20 @@ add_library(hd_engine STATIC engine/core/engine.c engine/core/timing.c engine/au
 target_include_directories(hd_engine PUBLIC engine/core engine/audio engine/graphics/classic)
 target_link_libraries(hd_engine PUBLIC hd_decomp hd_sound_driver PRIVATE hd_warnings m)
 
+# Version de bureau, construite seulement si SDL 3.4 est là (système, ou scripts/bootstrap_sdl.sh). Elle connaît le moteur, jamais l'inverse.
+find_package(SDL3 3.4 CONFIG QUIET HINTS ${CMAKE_SOURCE_DIR}/.tools/sdl)
+if(SDL3_FOUND)
+  add_library(hd_desktop STATIC platform/desktop/controls.c platform/desktop/pace.c platform/desktop/preferences.c platform/desktop/speaker.c)
+  target_include_directories(hd_desktop PUBLIC platform/desktop)
+  target_link_libraries(hd_desktop PUBLIC hd_engine SDL3::SDL3 PRIVATE hd_warnings)
+  add_executable(hyper_dimension platform/desktop/main.c)
+  target_link_libraries(hyper_dimension PRIVATE hd_desktop hd_warnings)
+  add_executable(desktop_unit tests/platform/desktop_unit.c)
+  target_link_libraries(desktop_unit PRIVATE hd_desktop hd_warnings)
+else()
+  message(STATUS "SDL 3.4 absent : pas de version de bureau (scripts/bootstrap_sdl.sh)")
+endif()
+
 add_executable(engine_check tools/verification/engine_check.c)
 target_link_libraries(engine_check PRIVATE hd_engine hd_warnings)
 
@@ -94,7 +108,7 @@ target_link_libraries(bus_dump PRIVATE hd_memory hd_warnings)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 set(HD_ENV ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_SOURCE_DIR}/tools HD_BUS_DUMP=$<TARGET_FILE:bus_dump>
     HD_CHECK=$<TARGET_FILE:hd_check> SPC_CHECK=$<TARGET_FILE:spc_check>
-    ENGINE_CHECK=$<TARGET_FILE:engine_check>)
+    ENGINE_CHECK=$<TARGET_FILE:engine_check> HYPER_DIMENSION=$<IF:$<TARGET_EXISTS:hyper_dimension>,${CMAKE_BINARY_DIR}/hyper_dimension,>)
 
 add_custom_target(analyze COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m rom_analyzer
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} USES_TERMINAL COMMENT "Analyse de la ROM locale")
@@ -105,7 +119,7 @@ foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus cpu/test_tracing cpu/tes
              sa1/test_compression gameplay/test_facts graphics/test_formats graphics/test_assets
              regression/test_repository regression/test_local_rom regression/test_execution regression/test_rendering
              regression/test_decomp regression/test_tour
-             regression/test_sound_driver regression/test_engine regression/test_sound)
+             regression/test_sound_driver regression/test_engine regression/test_sound regression/test_desktop)
   add_test(NAME ${name} COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m pytest -q -rs tests/${name}.py
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
@@ -114,3 +128,6 @@ add_test(NAME audio/driver_unit COMMAND driver_unit)
 add_test(NAME audio/dsp_unit COMMAND dsp_unit)
 add_test(NAME graphics/ppu_unit COMMAND ppu_unit)
 add_test(NAME gameplay/engine_unit COMMAND engine_unit)
+if(SDL3_FOUND)
+  add_test(NAME platform/desktop_unit COMMAND desktop_unit)
+endif()

@@ -19,6 +19,8 @@ row Git git requis "versionnement"
 row asar asar facultatif "vérification binaire (scripts/bootstrap_tools.sh)"
 row ca65 ca65 facultatif "2e assembleur de contrôle (paquet cc65)"
 row hd_trace hd_trace facultatif "traces d'exécution (scripts/bootstrap_tracer.sh)"
+if [ -d "$tools/sdl" ] || pkg-config --atleast-version=3.4 sdl3 2>/dev/null; then sdl=présent; else sdl=absent; fi
+printf '%-10s %-11s %-10s %s\n' "SDL 3.4" facultatif "$sdl" "version jouable (scripts/bootstrap_sdl.sh)"
 row Ghidra ghidraRun facultatif "exploration manuelle"
 row adb adb "plus tard" "Android, phase 8"
 row Gradle gradle "plus tard" "Android, phase 8"
