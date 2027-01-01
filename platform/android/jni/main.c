@@ -137,6 +137,9 @@ static const char *start(app *a, char **argv)
     a->game.shape = strcmp(argv[2], "carre") ? SHAPE_TV : SHAPE_SQUARE;
     if (!session_window(&a->game, 1280, 720, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY, true))
         return SDL_GetError();
+    problem = session_pack(&a->game, "dessins.hdpack");            /* dans l'APK */
+    if (problem)
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Dessins HD refusés : %s", problem);
     graphics_mode graphics = graphics_named(argv[5]);
     if (graphics != GRAPHICS_COUNT && !session_graphics(&a->game, graphics))
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Pas de mode HD : %s", SDL_GetError());

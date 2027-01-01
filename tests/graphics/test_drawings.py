@@ -5,7 +5,7 @@ import zlib
 
 import pytest
 
-from sprite_converter.art import FIGHTERS, load_folder, to_art
+from sprite_converter.art import FIGHTERS, SHADOW, load_folder, to_art
 from sprite_converter.pack import MAGIC, Art, build, encode_row, fighter_name
 from sprite_converter.png import Picture, PngError, read_png, write_png
 from sprite_converter.templates import ANCHOR, MARGIN, write_templates
@@ -63,6 +63,32 @@ def test_empty_borders_are_removed_and_the_anchor_follows():
     art = to_art(7, picture((NONE,) * 4, (NONE, NONE, RED, NONE), (NONE, BLUE, NONE, NONE)), 4, (3, 2), {RED[:3]: 5})
     assert (art.anchor, art.colors) == ((2, 1), [(*BLUE[:3], 0), (*RED[:3], 5)])
     assert art.rows == [b"\0\2", b"\1\0"]
+
+
+def test_shadow_goes_behind_the_drawing(tmp_path):
+    goku = tmp_path / "goku"
+    goku.mkdir()
+    (goku / "001.png").write_bytes(write_png(picture((NONE,) * 8, (NONE,) * 3 + (RED,) * 2 + (NONE,) * 3, (NONE,) * 8)))
+    notes = {"echelle": 4, "ancres": {"001": [4, 3]}, "ombres": {"001": [-3, -3, 3, 0]}}
+    (goku / "dessins.json").write_text(json.dumps(notes))
+    (art,), problems = load_folder(tmp_path)
+    assert not problems and art.anchor == (3, 3)
+    assert [c[:3] for c in art.colors] == [SHADOW[:3], RED[:3]]
+    assert art.rows == [b"\0\1\1\1\1\0", b"\1\1\2\2\1\1", b"\0\1\1\1\1\0"]
+    notes["ombres"]["001"][0] = -5
+    (goku / "dessins.json").write_text(json.dumps(notes))
+    assert [p.text for p in load_folder(tmp_path)[1]] == ["ombre hors du dessin"]
+
+
+def test_copies_show_the_same_drawing(tmp_path):
+    goku = tmp_path / "goku"
+    goku.mkdir()
+    for name, color in (("001", RED), ("003", BLUE)):
+        (goku / f"{name}.png").write_bytes(write_png(picture((color, color))))
+    (goku / "dessins.json").write_text(json.dumps({"echelle": 4, "ancres": {"001": [1, 1], "003": [0, 0]}, "copies": {"002": "001", "003": "001", "005": "004"}}))
+    images, problems = load_folder(tmp_path)
+    assert not problems
+    assert {(a.name & 0xFFFF, a.anchor, a.colors[0][:3]) for a in images} == {(1, (1, 1), RED[:3]), (2, (1, 1), RED[:3]), (3, (0, 0), BLUE[:3])}
 
 
 def test_bad_drawings_are_named(tmp_path):

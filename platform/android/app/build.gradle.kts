@@ -9,6 +9,19 @@ val sdl = rootProject.file("../../.tools/src/sdl/android-project/app/src/main/ja
 // « -Pabi=arm64-v8a,x86_64 » pour les essais sur un émulateur.
 val abis = (project.findProperty("abi") as String? ?: "arm64-v8a").split(",")
 
+// Les dessins de assets/hd, contrôlés puis réunis en un paquet que l'application emporte.
+val drawings = layout.buildDirectory.dir("generated/dessins")
+val packDrawings = tasks.register<Exec>("packDrawings") {
+    val project = rootProject.file("../..")
+    inputs.dir(File(project, "assets/hd/combattants"))
+    inputs.dir(File(project, "tools/sprite_converter")).ignoreEmptyDirectories()
+    outputs.dir(drawings)
+    environment("PYTHONPATH" to File(project, "tools").path, "PYTHONDONTWRITEBYTECODE" to "1")
+    commandLine("python3", "-m", "sprite_converter", "construire", File(project, "assets/hd/combattants").path,
+        drawings.get().file("dessins.hdpack").asFile.path)
+}
+tasks.named("preBuild") { dependsOn(packDrawings) }
+
 android {
     namespace = "org.hyperdimension.hd"
     compileSdk = 35
@@ -17,8 +30,8 @@ android {
         applicationId = "org.hyperdimension.hd"
         minSdk = 26                                // Android 8, le premier avec AAudio
         targetSdk = 35
-        versionCode = 4
-        versionName = (project.findProperty("version_essai") as String?) ?: "0.4"
+        versionCode = 5
+        versionName = (project.findProperty("version_essai") as String?) ?: "0.5"
         buildConfigField("String", "UPDATES", "\"" + ((project.findProperty("updates") as String?)
             ?: "https://api.github.com/repos/Manadthan/hyper-dimension-hd/releases/latest") + "\"")
         ndk { abiFilters += abis }
@@ -31,6 +44,7 @@ android {
             version = "3.31.6"
         }
     }
+    sourceSets["main"].assets.srcDir(drawings)
     sourceSets["main"].java.srcDir(sdl)            // classes Java de SDL, dans la même version que sa partie en C
     signingConfigs {
         // Clé d'essai, connue de tous : elle permet de mettre à jour une installation d'essai, sans prouver d'où vient l'APK.

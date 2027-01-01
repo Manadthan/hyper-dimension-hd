@@ -87,10 +87,13 @@ Version 0.3, même émulateur : installée par-dessus la 0.2, ROM et réglages g
 retenu après fermeture. Le mode HD y fait moins d'une image par seconde : ses calculs vectoriels, trois fois plus rapides sur un vrai processeur, y sont imités un par un. Moteur
 ARM64 : quatre parties en Classic et quatre images HD identiques à celles du PC.
 
+Version 0.5, même émulateur : installée par-dessus la précédente, ROM gardée, partie Classic lancée, paquet de dessins lu dans l'APK sans refus. Le mode HD n'y a pas été regardé, l'émulateur étant trop
+lent ce jour-là. Le code ARM64, lancé par `qemu-aarch64-static`, rend trois images HD avec les dessins de Goku identiques à celles du PC.
+
 Retroid Pocket 6, version 0.1 : « le jeu fonctionne bien », d'après l'auteur du projet. Version 0.3, mode HD, menu de la partie : 60,11 images par
 seconde, 3 répétées, 5 sautées, moteur 12,54 ms par image et 14,30 au plus, aucune coupure du son, écran 1920 × 1080 à 60 Hz.
 
-**Pas encore essayé sur un appareil réel** : ce qu'ajoutent les versions 0.2 et 0.3, surtout le dessin HD partagé entre quatre cœurs (version 0.4), plusieurs doigts à la fois, les manettes Bluetooth et USB, l'autonomie.
+**Pas encore essayé sur un appareil réel** : les dessins HD (version 0.5), ce qu'ajoutent les versions 0.2 et 0.3, surtout le dessin HD partagé entre quatre cœurs (version 0.4), plusieurs doigts à la fois, les manettes Bluetooth et USB, l'autonomie.
 
 ## Limites
 

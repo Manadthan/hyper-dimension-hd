@@ -317,15 +317,15 @@ static rgb_color word_rgb(unsigned word)
 
 static float light(const rgb_color *k) { return (2 * k->c[0] + 5 * k->c[1] + k->c[2]) / 8; }
 
-/* `from`, plus claire ou plus sombre dans le rapport de `wanted` à `reference`. */
-static rgb_color relight(const rgb_color *from, float wanted, float reference)
+/* `from`, plus claire ou plus sombre dans le rapport de `wanted` à `reference` ; `up` et `down`, de 0 à 1, en limitent l'effet. */
+static rgb_color relight(const rgb_color *from, float wanted, float reference, float up, float down)
 {
     rgb_color out = *from;
     for (unsigned i = 0; i < 3; i++) {
         if (wanted <= reference)
-            out.c[i] *= reference > 0 ? wanted / reference : 1;
+            out.c[i] *= reference > 0 ? 1 - down * (1 - wanted / reference) : 1;
         else
-            out.c[i] += (FULL - out.c[i]) * (wanted - reference) / (FULL - reference);
+            out.c[i] += up * (FULL - out.c[i]) * (wanted - reference) / (FULL - reference);
     }
     return out;
 }
@@ -336,12 +336,13 @@ static float apart(const rgb_color *a, const rgb_color *b)
 }
 
 /* Couleur HD `art`, dessinée pour un point de couleur `reference`, quand le jeu montre ce point en `now` : autre décor, autre joueur, éclair, fondu. Exacte si
- * `now` est la référence. Sinon, `now` éclaircie ou assombrie comme le dessin, et la teinte propre du dessin, qui s'efface vers le noir et le blanc. */
+ * `now` est la référence. Sinon, `now` éclaircie ou assombrie comme le dessin, et la teinte propre du dessin ; les deux s'effacent vers le noir et le blanc. */
 static uint32_t follow(const rgb_color *art, const rgb_color *reference, const rgb_color *now)
 {
     float wanted = light(art), before = light(reference), after = light(now);
-    float same = fminf(1, fminf(before > 0 ? after / before : 1, before < FULL ? (FULL - after) / (FULL - before) : 1));
-    rgb_color out = relight(now, wanted, before), base = relight(reference, wanted, before);
+    float dark = before > 0 ? fminf(1, after / before) : 1, pale = before < FULL ? fminf(1, (FULL - after) / (FULL - before)) : 1;
+    float same = fminf(dark, pale);
+    rgb_color out = relight(now, wanted, before, dark, pale), base = relight(reference, wanted, before, 1, 1);
     uint32_t color = 0;
     for (unsigned i = 0; i < 3; i++)
         color = color << 8 | (uint32_t)(fminf(FULL, fmaxf(0, out.c[i] + (art->c[i] - base.c[i]) * same)) + 0.5f);

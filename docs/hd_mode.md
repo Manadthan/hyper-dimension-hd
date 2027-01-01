@@ -1,7 +1,7 @@
 # Mode HD
 
-Le jeu reste celui du mode Classic, sans une instruction de différence ; seul l'affichage change. **Aucun dessin HD n'est encore fait** : ce document décrit le
-moteur d'affichage et les outils qui les attendent.
+Le jeu reste celui du mode Classic, sans une instruction de différence ; seul l'affichage change. **12 images de Goku sur 169 sont
+redessinées** (garde, pas, accroupi, élan, recul, direct : 000 à 006, 013 à 015, 056 et 074), dans `assets/hd/combattants/goku` ; aucune autre ne l'est encore.
 
 ## Ce que l'on voit aujourd'hui
 
@@ -41,11 +41,20 @@ Règles d'un dessin :
 - les rectangles de collision ne bougent pas : ils sont au jeu, pas au dessin ;
 - plusieurs images du jeu se suivent dans une animation : l'aperçu montre si elles vont ensemble.
 
+### Ombre au sol
+
+Elle ne se dessine pas. `"ombres": {"NNN": [gauche, haut, droite, bas]}` dans `dessins.json`, en points HD depuis l'ancre, demande un ovale uni derrière le
+dessin. L'étendue vient de la mesure des ombres d'origine ; l'ovale remplace leur contour irrégulier. Une image absente de cette liste n'a pas d'ombre.
+
+### Copies
+
+Le jeu a des images jumelles ou presque, avec et sans ombre par exemple. `"copies": {"075": "074"}` montre le dessin 074 pour l'image 075, avec l'ombre de celle-ci, tant que `075.png` n'existe pas.
+
 ### Couleurs
 
 Le jeu change les couleurs d'un combattant : second joueur, décor de nuit, éclairs, fondus. Chaque couleur d'un dessin suit donc une des quinze couleurs d'origine, la
 plus proche, ou celle que fixe `"couleurs": {"#rrvvbb": n}` dans `dessins.json`. Quand le jeu garde les couleurs d'origine, le dessin est montré tel quel. Sinon il est
-éclairci, assombri ou teinté comme elle.
+éclairci, assombri ou teinté comme elle, et devient noir ou blanc quand elle le devient. `controler` ne peut pas voir une mauvaise liaison : comparer le second joueur, en jeu.
 
 ## Le paquet `.hdpack`
 
@@ -78,7 +87,7 @@ Dans les mélanges à moitié et les fondus, le mode HD garde trois bits de plus
 
 ## Limites
 
-- Aucun dessin. Android n'a pas encore de paquet à lire : il montre l'agrandissement seul.
+- 12 dessins pour 1 954 images de combattants : pendant une animation, dessins et originaux agrandis se suivent. L'application Android emporte les dessins de `assets/hd` ; la construction de l'APK fabrique le paquet, sans ROM. L'aperçu de la visionneuse ne montre encore ni les copies ni les ombres ajoutées.
 - Objets et projectiles sont reconnus, mais leurs couleurs de référence ne sont pas encore reliées ; décors et interface ne peuvent pas encore être remplacés.
 - Un dessin remplace une image du jeu : pas encore d'images en plus entre deux.
 - Sur ordinateur, une image prend environ 4,5 ms en HD contre 1,1 ms en Classic, pour 16,6 disponibles. Sur la Retroid Pocket 6, la version 0.3 prenait 12,5 ms en HD sur un seul cœur, avec cinq images sautées

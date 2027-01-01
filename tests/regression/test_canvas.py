@@ -71,6 +71,16 @@ def test_a_drawing_reaches_the_screen(tmp_path):
         assert green > red and other_red > other_green
 
 
+def test_a_drawing_fades_with_the_game(tmp_path):
+    """Au noir complet, un dessin clair est noir aussi ; deux images plus tard, il ne l'est plus, mais reste plus sombre que le décor ne le sera."""
+    pack, folder = squares(tmp_path / "clair", 40, (255, 230, 120, 255)), engine.trace("sol_0_3")
+    brightest = []
+    for number in (2466, 2470):
+        engine._call("canvas", PATH, folder / "play.txt", number, number, pack, tmp_path)
+        brightest.append(max(v for i, v in enumerate((tmp_path / f"hd_{number}.bin").read_bytes()) if i % 4 < 3))
+    assert brightest[0] == 0 and 0 < brightest[1] < 128
+
+
 def test_a_damaged_pack_is_refused(tmp_path):
     good = canvas.witness()
     for number, bad in enumerate((b"", good[:200], good[:-9000], b"X" + good[1:], good[:12 + 4] + b"\0" + good[12 + 5:])):

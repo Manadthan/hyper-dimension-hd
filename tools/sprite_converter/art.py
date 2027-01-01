@@ -1,7 +1,9 @@
 """Un dossier de dessins : `<personnage>/NNN.png`, NNN étant le numéro d'image du jeu, et `<personnage>/dessins.json`.
 
 dessins.json : `echelle`, points HD pour un point d'origine ; `ancres`, {"NNN": [x, y]}, le point d'ancrage dans chaque PNG, en points HD ; et si besoin
-`couleurs`, {"#rrvvbb": n}, la couleur d'origine, de 1 à 15, que suit une couleur du dessin quand le jeu change de palette.
+`couleurs`, {"#rrvvbb": n}, la couleur d'origine, de 1 à 15, que suit une couleur du dessin quand le jeu change de palette ;
+`ombres`, {"NNN": [gauche, haut, droite, bas]}, l'ombre au sol, en points HD depuis l'ancre : un ovale uni, ajouté derrière le dessin ;
+`copies`, {"NNN": "MMM"}, les images NNN qui montrent le dessin MMM, chacune avec son ombre, tant qu'elles n'ont pas le leur.
 """
 from __future__ import annotations
 
@@ -14,6 +16,8 @@ from .pack import MAX_COLORS, MAX_SCALE, MAX_SIDE, Art, Color, fighter_name
 from .png import Picture, PngError, read_png
 
 FIGHTERS = ("goku", "vegeta", "gohan", "gotenks", "vegetto", "piccolo", "freezer", "cell", "mr_buu", "buu")   # dans l'ordre du jeu
+
+SHADOW = (99, 66, 173, 255)                         # le violet des ombres du jeu
 
 
 class Problem(NamedTuple):
@@ -44,7 +48,20 @@ def to_art(name: int, picture: Picture, scale: int, anchor: tuple[int, int], fol
     return Art(name, scale, (anchor[0] - left, anchor[1] - used[0]), table, [row[left:right] for row in rows[used[0]:used[-1] + 1]])
 
 
-def _notes(folder: Path) -> tuple[int, dict, dict]:
+def with_shadow(picture: Picture, anchor: tuple[int, int], box: list[int]) -> Picture:
+    left, top, right, bottom = (v + anchor[i % 2] for i, v in enumerate(box))
+    if not (0 <= left < right <= picture.width and 0 <= top < bottom <= picture.height):
+        raise ValueError("ombre hors du dessin")
+    pixels, wide, high = bytearray(picture.pixels), right - left, bottom - top
+    for y in range(top, bottom):
+        for x in range(left, right):
+            at = 4 * (y * picture.width + x)
+            if not pixels[at + 3] and ((2 * (x - left) + 1 - wide) * high) ** 2 + ((2 * (y - top) + 1 - high) * wide) ** 2 <= (wide * high) ** 2:
+                pixels[at:at + 4] = bytes(SHADOW)
+    return Picture(picture.width, picture.height, bytes(pixels))
+
+
+def _notes(folder: Path) -> tuple[int, dict, dict, dict, dict]:
     notes = json.loads((folder / "dessins.json").read_text(encoding="utf-8"))
     scale, anchors, follows = notes["echelle"], notes["ancres"], {}
     for text, index in notes.get("couleurs", {}).items():
@@ -53,7 +70,7 @@ def _notes(folder: Path) -> tuple[int, dict, dict]:
         follows[tuple(bytes.fromhex(text[1:]))] = index
     if scale not in range(1, MAX_SCALE + 1):
         raise ValueError(f"échelle de 1 à {MAX_SCALE}")
-    return scale, anchors, follows
+    return scale, anchors, follows, dict(notes.get("ombres", {})), dict(notes.get("copies", {}))
 
 
 def load_folder(root: Path) -> tuple[list[Art], list[Problem]]:
@@ -64,7 +81,7 @@ def load_folder(root: Path) -> tuple[list[Art], list[Problem]]:
             problems.append(Problem(folder, f"personnage inconnu ; attendu : {', '.join(FIGHTERS)}"))
             continue
         try:
-            scale, anchors, follows = _notes(folder)
+            scale, anchors, follows, shadows, copies = _notes(folder)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             problems.append(Problem(folder / "dessins.json", f"illisible : {error}"))
             continue
@@ -73,7 +90,10 @@ def load_folder(root: Path) -> tuple[list[Art], list[Problem]]:
                 if not re.fullmatch(r"\d{3}", path.stem):
                     raise ValueError("nom attendu : trois chiffres, le numéro de l'image")
                 x, y = anchors[path.stem]
-                images.append(to_art(fighter_name(FIGHTERS.index(folder.name), int(path.stem)), read_png(path.read_bytes()), scale, (int(x), int(y)), follows))
+                drawing = read_png(path.read_bytes())
+                for name in (path.stem, *(n for n, source in copies.items() if source == path.stem and not (folder / f"{n}.png").exists())):
+                    shown = with_shadow(drawing, (int(x), int(y)), shadows[name]) if name in shadows else drawing
+                    images.append(to_art(fighter_name(FIGHTERS.index(folder.name), int(name)), shown, scale, (int(x), int(y)), follows))
             except KeyError:
                 problems.append(Problem(path, "point d'ancrage absent de dessins.json"))
             except (PngError, ValueError, TypeError) as error:
