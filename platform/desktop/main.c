@@ -1,8 +1,8 @@
 /* Hyper Dimension HD sur ordinateur : une fenêtre, le son, le clavier et les manettes autour du moteur.
  *
- *   hyper_dimension [ROM] [--reglages FICHIER] [--images N] [--mesures]
+ *   hyper_dimension [ROM] [--reglages FICHIER] [--images N] [--mesures] [--graphismes MODE] [--paquet FICHIER]
  *
- * --images : s'arrête après N images. --mesures : écrit à la fin le rythme tenu, pour les essais.
+ * --graphismes : classic, hd ou hd_carre. --paquet : images HD. Ces deux choix passent avant le fichier de réglages. --images : s'arrête après N images. --mesures : écrit à la fin le rythme tenu, pour les essais.
  */
 #include "preferences.h"
 
@@ -42,6 +42,11 @@ static bool window_open(app *a)
     if (!session_window(&a->game, width, height, flags, a->settings.vsync))
         return fail(a, SDL_GetError());
     a->game.shape = a->settings.shape;
+    const char *problem = *a->settings.pack ? session_pack(&a->game, a->settings.pack) : NULL;
+    if (problem)
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Images HD refusées : %s", problem);
+    if (!session_graphics(&a->game, a->settings.graphics))
+        return fail(a, SDL_GetError());
     a->game.controls = &a->settings.controls;
     if (a->settings.fullscreen)
         SDL_HideCursor();
@@ -73,6 +78,8 @@ static bool key_handle(app *a, const SDL_KeyboardEvent *key)
         fullscreen_set(a, false);
     else if (key->key == SDLK_F8)
         a->game.shape = a->game.shape == SHAPE_TV ? SHAPE_SQUARE : SHAPE_TV;
+    else if (key->key == SDLK_F7)
+        session_graphics(&a->game, (a->game.graphics + 1) % GRAPHICS_COUNT);
     else if (key->key == SDLK_P || key->key == SDLK_PAUSE)
         pause_set(a, !a->game.paused);
     else if (key->key == SDLK_R && control)
@@ -114,7 +121,7 @@ static const char *settings_path(char *buffer, size_t size)
 int main(int argc, char **argv)
 {
     static app a;
-    const char *rom = NULL, *path = NULL;
+    const char *rom = NULL, *path = NULL, *graphics = NULL, *pack = NULL;
     char buffer[1024];
     bool measure = false, wrong = false;
     for (int i = 1; i < argc; i++) {
@@ -125,13 +132,17 @@ int main(int argc, char **argv)
             a.game.last = strtoull(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--mesures"))
             measure = true;
+        else if (!strcmp(argv[i], "--graphismes") && more && graphics_named(argv[i + 1]) != GRAPHICS_COUNT)
+            graphics = argv[++i];
+        else if (!strcmp(argv[i], "--paquet") && more)
+            pack = argv[++i];
         else if (argv[i][0] != '-' && !rom)
             rom = argv[i];
         else
             wrong = true;
     }
     if (wrong) {
-        SDL_Log("usage : hyper_dimension [ROM] [--reglages FICHIER] [--images N] [--mesures]");
+        SDL_Log("usage : hyper_dimension [ROM] [--reglages FICHIER] [--images N] [--mesures] [--graphismes MODE] [--paquet FICHIER]");
         return 2;
     }
     SDL_SetAppMetadata("Hyper Dimension HD", NULL, NULL);
@@ -146,6 +157,10 @@ int main(int argc, char **argv)
     if (settings_load(&a.settings, path) < 0)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Réglages illisibles : %s", path);
     SDL_Log("Réglages : %s", path);
+    if (graphics)
+        a.settings.graphics = graphics_named(graphics);
+    if (pack)
+        SDL_strlcpy(a.settings.pack, pack, sizeof a.settings.pack);
     rom = rom ? rom : *a.settings.rom ? a.settings.rom : SDL_getenv("HDHD_ROM");
     bool ready = rom_open(&a, rom ? rom : "") && window_open(&a);
     if (ready) {
@@ -156,9 +171,10 @@ int main(int argc, char **argv)
         session_run(&a.game, event_handle, NULL, &a);
         double seconds = (double)(SDL_GetTicksNS() - start) / 1e9;
         if (measure)
-            SDL_Log("images %u, par seconde %.3f, affichages %u, répétés %u, sautées %u, synchro %d, coupures du son %u, réserve %.0f sur %d",
+            SDL_Log("images %u, par seconde %.3f, affichages %u, répétés %u, sautées %u, synchro %d, coupures du son %u, réserve %.0f sur %d, moteur %.2f ms",
                     a.game.played, a.game.played / seconds, a.game.shown, a.game.doubled, a.game.skipped, a.game.vsync, a.game.speaker.gaps,
-                    (double)a.game.speaker.held, a.game.speaker.target);
+                    (double)a.game.speaker.held, a.game.speaker.target,
+                    (double)a.game.working / 1e6 / SDL_max(1, a.game.played));
     }
     controls_close(&a.settings.controls);
     session_close(&a.game);

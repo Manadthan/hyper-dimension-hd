@@ -6,6 +6,8 @@
  *   engine_check techniques ROM PARTIE DERNIÈRE GRAINE   joue les menus de PARTIE, puis un combat où les deux joueurs essaient toutes leurs
  *                                                  techniques ; écrit leurs appuis comme des lignes de scénario de hd_trace
  *
+ *   engine_check canvas ROM PARTIE DERNIÈRE PAS PAQUET [DOSSIER]   dessine une image sur PAS par le mode HD ; PAQUET : images HD, ou « - »
+ *
  * PARTIE : texte, une ligne par événement, dans l'ordre des images. « t IMAGE GRAINE M1 M2 » : interruption d'affichage, avec la
  * graine aléatoire que Mesen avait alors et l'état des manettes. « r … » : la même pendant que la trame précédente n'est pas
  * finie. « p IMAGE ADRESSE VALEUR CONDITION ATTENDU » : octet forcé avant elle, si CONDITION vaut 0 ou contient ATTENDU.
@@ -16,8 +18,11 @@
  * lignes différentes, première et dernière, nombre de celles qui ne sont pas non plus les lignes d'avant le travail de la
  * trame, fonctions d'affichage absentes, et durée estimée de ce travail. run écrit
  * numéro, événement, mode, étape, empreinte de l'image et fonctions absentes, et met dans DOSSIER les images dont le numéro
- * est un multiple d'IMAGES, en mots BGR555. Si la variable ENGINE_SOUND nomme un dossier, le son du moteur y est écrit aussi.
+ * est un multiple d'IMAGES, en mots BGR555. canvas rejoue la même PARTIE que replay. Sans DOSSIER, il règle le mode HD pour qu'il rende l'image Classic
+ * agrandie, et écrit pour chaque image : numéro, mode, points de la console différents, images HD montrées, et durée du dessin en microsecondes.
+ * Avec DOSSIER, il y écrit les images du mode HD ordinaire, en mots XRGB. Si la variable ENGINE_SOUND nomme un dossier, le son du moteur y est écrit aussi.
  */
+#include "canvas.h"
 #include "engine.h"
 #include "game.h"
 #include "player.h"
@@ -25,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum { LINES = 239, PICTURE_RECORD = 8 + 4 * LINES, TOP = 7 };  /* Mesen ajoute 7 lignes noires en haut et 8 en bas */
 
@@ -224,6 +230,68 @@ static void run(hd_engine *e, FILE *play, unsigned last, unsigned step, const ch
     }
 }
 
+/* --- Mode HD */
+
+static long micros(void)
+{
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+    return (long)(now.tv_sec % 1000000) * 1000000 + now.tv_nsec / 1000;
+}
+
+/* Points de la console dont un des seize points HD n'a pas la couleur, à la précision de la console près. */
+static int canvas_compare(const uint16_t *classic, const uint32_t *big)
+{
+    int wrong = 0;
+    for (int y = 0; y < PPU_HEIGHT; y++) {
+        for (int x = 0; x < PPU_WIDTH; x++) {
+            unsigned w = classic[y * PPU_WIDTH + x], bad = 0;
+            uint32_t wanted = (w & 31) << 19 | (w >> 5 & 31) << 11 | (w >> 10 & 31) << 3;
+            for (int i = 0; i < CANVAS_SCALE * CANVAS_SCALE; i++)
+                bad |= (big[(y * CANVAS_SCALE + i / CANVAS_SCALE) * CANVAS_WIDTH + x * CANVAS_SCALE + i % CANVAS_SCALE] & 0xF8F8F8) ^ wanted;
+            wrong += bad != 0;
+        }
+    }
+    return wrong;
+}
+
+static void canvas_run(hd_engine *e, FILE *play, unsigned last, unsigned step, const hd_pack *pack, const char *folder)
+{
+    static hd_canvas canvas;
+    static uint32_t big[CANVAS_WIDTH * CANVAS_HEIGHT];
+    static hd_ppu ppu;
+    canvas_init(&canvas, &e->m, &e->shown, pack, folder ? (canvas_options){ .smooth = true, .fine = true } : (canvas_options){ .limited = true });
+    event v;
+    bool more = event_read(play, &v);
+    for (unsigned image = 1; image <= last; image++) {
+        for (; more && v.image <= image; more = event_read(play, &v))
+            event_play(e, &v);
+        ppu = e->ppu;
+        engine_draw(e);
+        if (image % step == 0) {
+            hd_ppu after = e->ppu;
+            e->ppu = ppu;
+            e->painter = canvas_take;
+            e->painter_owner = &canvas;
+            long start = micros();
+            engine_draw(e);
+            canvas_paint(&canvas, 0, PPU_HEIGHT, big);
+            long spent = micros() - start;
+            e->painter = NULL;
+            e->ppu = after;
+            printf("%u %d %d %u %ld\n", image, hd_r8(&e->m, G_FRAME_MODE), folder ? 0 : canvas_compare(e->picture, big), canvas.image_count, spent);
+            if (folder) {
+                char name[32];
+                snprintf(name, sizeof name, "hd_%u.bin", image);
+                FILE *f = file_create(folder, name);
+                fwrite(big, sizeof big, 1, f);
+                fclose(f);
+            }
+        }
+        engine_at(e, image);
+    }
+}
+
 static void pad_print(int port, unsigned from, unsigned to, uint16_t pad)
 {
     static const char *const NAMES[16] = { [4] = "R", "L", "X", "A", "Right", "Left", "Down", "Up", "Start", "Select", "Y", "B" };
@@ -317,19 +385,32 @@ int main(int argc, char **argv)
         return 0;
     }
     bool running = argc > 1 && !strcmp(argv[1], "run"), trying = argc == 6 && !strcmp(argv[1], "techniques");
-    FILE *play = argc == 5 || trying || (running && argc == 7) ? fopen(argv[3], "r") : NULL;
+    bool painting = (argc == 7 || argc == 8) && !strcmp(argv[1], "canvas");
+    FILE *play = argc == 5 || painting || trying || (running && argc == 7) ? fopen(argv[3], "r") : NULL;
     if (!play) {
         fprintf(stderr, "usage : engine_check replay ROM PARTIE EMPREINTES | run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]"
-                        " | dsp JOURNAL ÉCHANTILLONS | techniques ROM PARTIE DERNIÈRE GRAINE\n");
+                        " | dsp JOURNAL ÉCHANTILLONS | techniques ROM PARTIE DERNIÈRE GRAINE"
+                        " | canvas ROM PARTIE DERNIÈRE PAS PAQUET [DOSSIER]\n");
         return 2;
     }
-    size_t size;
+    size_t size, pack_size;
     uint8_t *rom = file_read(argv[2], &size);
     hd_engine *e = engine_start(rom, size);
     if (getenv("ENGINE_SOUND"))
         sound_tap(e, getenv("ENGINE_SOUND"));
     if (trying) {
         techniques(e, play, (unsigned)strtoul(argv[4], NULL, 10), (uint32_t)strtoul(argv[5], NULL, 10));
+    } else if (painting) {
+        hd_pack pack;
+        uint8_t *data = strcmp(argv[6], "-") ? file_read(argv[6], &pack_size) : NULL;
+        const char *problem = data ? pack_open(&pack, data, pack_size) : NULL;
+        if (problem) {
+            fprintf(stderr, "%s : %s\n", argv[6], problem);
+            return 2;
+        }
+        unsigned step = (unsigned)strtoul(argv[5], NULL, 10);
+        canvas_run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, data ? &pack : NULL, argc == 8 ? argv[7] : NULL);
+        free(data);
     } else if (running) {
         unsigned step = argc == 7 ? (unsigned)strtoul(argv[5], NULL, 10) : 0;
         run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, argc == 7 ? argv[6] : NULL);

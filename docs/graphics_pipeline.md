@@ -1,7 +1,7 @@
 # Pipeline graphique
 
 Chemin suivi par les images, de la ROM à l'écran. Les fichiers extraits sont décrits dans
-[asset_formats.md](asset_formats.md). **E** : vérifié à l'exécution. **C** : lu dans le code.
+[asset_formats.md](asset_formats.md), et le mode HD dans [hd_mode.md](hd_mode.md). **E** : vérifié à l'exécution. **C** : lu dans le code.
 
 ## De la ROM à l'écran
 

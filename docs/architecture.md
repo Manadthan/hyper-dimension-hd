@@ -88,7 +88,8 @@ tools/gamedata          tables du jeu : coups, images, animations, objets, déco
 tools/rom_analyzer      ligne de commande et rapports                             -> tous les précédents
 tools/tracing           scénarios, traces, comparaison de l'analyse et des ressources avec le jeu en marche
                                                                                   -> tous les précédents
-tools/animation_editor  visionneuse des ressources ; l'édition viendra avec le mode HD   (aucune dépendance interne)
+tools/animation_editor  visionneuse des ressources et des dessins HD               (aucune dépendance interne)
+tools/sprite_converter  dessins HD : guides, contrôle, paquet, aperçu              -> animation_editor, rom_analyzer
 tools/asset_extractor   écrit les ressources dans assets/classic   -> snes, disassembler, gamedata, rom_analyzer, animation_editor
 tools/decompiler        ébauche une fonction C à partir d'une routine ; relue et réécrite à la main ensuite
                                                                                   -> disassembler, rom_analyzer, snes
@@ -129,10 +130,10 @@ trame rend le numéro du mode à lancer, ou `NO_MODE`, et c'est `frame_interrupt
 
 ## Modules réservés
 
-`platform/android`, `mods/`, `assets/`, les dossiers de `engine/` autres que `core`, `graphics/classic` et `audio`, et les autres dossiers de
+`platform/android`, `mods/`, `assets/`, les dossiers de `engine/` autres que `core`, `graphics/classic`, `graphics/hd` et `audio`, et les autres dossiers de
 `tools/` sont vides à dessein.
 
-Règle : `engine/` ne connaît ni Android ni les outils ([engine.md](engine.md)) ; `platform/` dépend de `engine/`, jamais l'inverse ([desktop.md](desktop.md)) ; le mode HD lira les états du moteur Classic sans les modifier.
+Règle : `engine/` ne connaît ni Android ni les outils ([engine.md](engine.md)) ; `platform/` dépend de `engine/`, jamais l'inverse ([desktop.md](desktop.md)) ; le mode HD lit les états du moteur Classic sans les modifier ([hd_mode.md](hd_mode.md)), et le mode Classic ne dépend pas de lui.
 
 ## Tests
 
@@ -142,6 +143,6 @@ Règle : `engine/` ne connaît ni Android ni les outils ([engine.md](engine.md))
 | `tests/sa1` | Traceur sur programmes fabriqués et sur 4 programmes SA-1 libres ; formats de compression |
 | `tests/gameplay` | Code reconstruit sur des mémoires fabriquées (`decomp_unit.c`, sans la ROM), cœur du moteur (`engine_unit.c`) ; contrôles des règles de combat, sur données fabriquées : ils acceptent le bon cas et voient l'écart |
 | `tests/audio` | Pilote sonore sur une mémoire fabriquée (`driver_unit.c`) ; générateur de son sur échantillons fabriqués (`dsp_unit.c`) |
-| `tests/graphics` | Formats (tuiles, PNG, sprites, animations, BRR, SPC700) sur données fabriquées ; rendu du moteur sur images fabriquées (`ppu_unit.c`) ; contenu extrait de la vraie ROM |
+| `tests/graphics` | Formats (tuiles, PNG, sprites, animations, BRR, SPC700) sur données fabriquées ; rendu du moteur sur images fabriquées (`ppu_unit.c`, et `canvas_unit.c` pour le mode HD) ; outils de dessin HD ; contenu extrait de la vraie ROM |
 | `tests/platform` | Version de bureau sans écran : rythme, manettes virtuelles, réglages (`desktop_unit.c`) |
-| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; code C comparé à l'original ; images, rythme et son du moteur comparés à Mesen ; programme de bureau entier ; absence de ROM dans Git |
+| `tests/regression` | Vraie ROM (ignorés sans elle) : faits établis, exécution confrontée à l'analyse ; ressources confrontées à la mémoire, à l'image et au son du jeu ; code C comparé à l'original ; images, rythme et son du moteur comparés à Mesen ; mode HD comparé au mode Classic ; programme de bureau entier ; absence de ROM dans Git |

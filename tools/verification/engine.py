@@ -201,10 +201,10 @@ def play(name: str) -> Result:
     return Result(name, pictures, (expected, predicted, common), loads, changes, _places(free), _places([(p.mode, p.kind == "-") for p in pictures]))
 
 
-def play_all(names=tuple(GAMES)) -> list[Result]:
+def play_all(names=tuple(GAMES), work: Callable = play) -> list:
     """Mesen d'abord, une partie par cœur ; chaque partie n'y est jouée qu'une fois."""
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
-        return list(pool.map(play, names))
+        return list(pool.map(work, names))
 
 
 def write_png(path: Path, picture: bytes) -> None:

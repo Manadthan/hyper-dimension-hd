@@ -270,7 +270,7 @@ PLAIN(sa1_command_10_collisions)
 
 static hd_sprite sprite_arguments(const hd_machine *m)
 {
-    return (hd_sprite){ hd_r24(m, 0x3000), hd_r8(m, 0x3003), hd_r16(m, 0x300F), hd_r16(m, 0x3014), hd_r16(m, 0x3012) };
+    return (hd_sprite){ hd_r24(m, 0x3000), hd_r8(m, 0x3003), hd_r16(m, 0x300F), hd_r16(m, 0x3014), hd_r16(m, 0x3012), 0 };
 }
 ADAPT(sa1_sprite_composite)
 {

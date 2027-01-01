@@ -64,20 +64,25 @@ async function fighters() {
   const pick = el("select", { ariaLabel: "Personnage" }, ...FIGHTERS.map(n => el("option", { textContent: n })));
   const state = el("select", { ariaLabel: "Animation" }), play = el("button", { textContent: "Pause" });
   const speed = el("select", { ariaLabel: "Vitesse" }, ...[1, .5, .25, .1].map(v => el("option", { value: v, textContent: `× ${v}` })));
+  const look = el("select", { ariaLabel: "Dessin" }, ...[["hd", "Dessin HD"], ["classic", "Original"], ["both", "HD sur l'original"]].map(([value, textContent]) => el("option", { value, textContent })));
   const boxes = el("input", { type: "checkbox", checked: true }), next = el("button", { textContent: "Image suivante" });
   const canvas = el("canvas", { width: 640, height: 480 }), list = el("ol"), info = el("p", { className: "soft" }), sheet = el("div", { className: "grid" });
-  main.append(el("div", { className: "bar" }, pick, state, play, next, speed, el("label", {}, boxes, " Rectangles")),
+  main.append(el("div", { className: "bar" }, pick, state, play, next, speed, look, el("label", {}, boxes, " Rectangles")),
     el("p", {}, ...Object.entries(COLORS).flatMap(([n, c]) => { const k = el("span", { className: "key" }); k.style.background = c; return [k, n]; })),
     el("div", { className: "stage" }, canvas, el("div", {}, info, list)), el("h2", { textContent: "Images" }), sheet);
   const g = canvas.getContext("2d"), cache = {};
+  const drawings = await load("hd");
   let data, line, position = 0, clock = 0, running = true;
 
-  const picture = n => {
-    const i = data.images[n];
-    if (!i?.fichier) return null;
-    const src = `combattants/${pick.value}/images/${i.fichier}`;
-    return cache[src] ??= Object.assign(new Image(), { src });
-  };
+  const art = n => drawings[pick.value]?.[n];
+  /* Ce qu'il faut dessiner pour une image : du fond vers le devant. */
+  function pictures(n) {
+    const i = data.images[n], hd = art(n), out = [];
+    if (i?.fichier && (look.value !== "hd" || !hd))
+      out.push({ src: `combattants/${pick.value}/images/${i.fichier}`, echelle: 1, ancre: i.ancre });
+    if (hd && look.value !== "classic") out.push({ ...hd, alpha: look.value === "both" ? .6 : 1 });
+    return out.map(o => ({ ...o, bitmap: cache[o.src] ??= Object.assign(new Image(), { src: o.src }) }));
+  }
   function draw() {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, 640, 480);
@@ -87,21 +92,23 @@ async function fighters() {
     g.fillRect(-107, 0, 214, .5);
     const s = line.steps[position];
     if (!s) return;
-    const image = data.images[s.image], bitmap = picture(s.image);
-    if (bitmap?.complete) {
+    const image = data.images[s.image];
+    for (const { bitmap, echelle, ancre, alpha } of pictures(s.image)) {
+      if (!bitmap.complete) { bitmap.onload = draw; continue; }
       g.save();
       g.translate(s.x, s.y);
       g.scale(s.flip & 0x40 ? -1 : 1, s.flip & 0x80 ? -1 : 1);
-      g.drawImage(bitmap, -image.ancre[0], -image.ancre[1]);
+      g.globalAlpha = alpha ?? 1;
+      g.drawImage(bitmap, -ancre[0] / echelle, -ancre[1] / echelle, bitmap.width / echelle, bitmap.height / echelle);
       g.restore();
-    } else if (bitmap) bitmap.onload = draw;
+    }
     if (boxes.checked) for (const [role, left, top, right, bottom] of image?.rectangles ?? []) {
       g.strokeStyle = COLORS[role];
       g.lineWidth = .7;
       g.strokeRect(left, top, right - left, bottom - top);
     }
     [...list.children].forEach((li, i) => i === s.index ? li.setAttribute("aria-current", "true") : li.removeAttribute("aria-current"));
-    info.textContent = `Image ${s.image}, ${s.length} trames. ${line.loops ? "L'animation boucle." : "La dernière image reste affichée."}`;
+    info.textContent = `Image ${s.image}${art(s.image) ? " (dessinée en HD)" : ""}, ${s.length} trames. ${line.loops ? "L'animation boucle." : "La dernière image reste affichée."}`;
   }
   function advance() {
     if (position + 1 < line.steps.length) position++;
@@ -125,7 +132,7 @@ async function fighters() {
   }
   pick.onchange = change;
   state.onchange = show;
-  boxes.onchange = draw;
+  boxes.onchange = look.onchange = draw;
   next.onclick = () => { running = false; play.textContent = "Lecture"; advance(); };
   play.onclick = () => { running = !running; play.textContent = running ? "Pause" : "Lecture"; };
   timer = setInterval(() => {

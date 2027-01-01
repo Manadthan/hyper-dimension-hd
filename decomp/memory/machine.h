@@ -23,11 +23,31 @@ typedef struct {
     void (*sa1)(hd_machine *m, uint8_t command);               /* commande exécutée par le SA-1, jusqu'à sa fin */
 } hd_hardware;
 
+/* Une image composée que le SA-1 vient d'assembler : ce que le mode HD lit pour la remplacer. Le jeu n'en sait rien. */
+typedef struct {
+    uint32_t name;        /* HD_FIGHTER ou HD_OBJECT ; 0 : sans nom */
+    uint32_t mark;        /* son premier sprite, tel qu'écrit dans l'OAM : permet de vérifier que c'est toujours lui qui est montré */
+    int16_t x, y;         /* point d'ancrage à l'écran */
+    uint8_t flags;        /* retournement, priorité et palette, comme l'octet haut des attributs d'un sprite */
+    uint8_t first, count; /* ses sprites dans l'OAM */
+} hd_drawn;
+
+enum { HD_DRAWN_MAX = 64 };
+
+typedef struct {
+    hd_drawn items[HD_DRAWN_MAX];
+    unsigned count;
+} hd_drawing;
+
+#define HD_FIGHTER(character, image) (0x10000000u | (uint32_t)(character) << 16 | (uint32_t)(image))
+#define HD_OBJECT(family, number, image) (0x20000000u | (uint32_t)(family) << 16 | (uint32_t)(number) << 8 | (uint32_t)(image))
+
 struct hd_machine {
     const uint8_t *rom;   /* fournie par l'utilisateur */
     uint32_t rom_size;
     const hd_hardware *hardware;
     uint32_t *accesses;   /* trois compteurs dont le moteur tire une durée : octets lus, octets écrits, et hd_toil ; NULL : rien n'est compté */
+    hd_drawing *drawing;  /* images assemblées, dans l'ordre de l'OAM ; NULL : rien n'est relevé */
     uint8_t wram[HD_WRAM_SIZE];
     uint8_t iram[HD_IRAM_SIZE];
     uint8_t bwram[HD_BWRAM_SIZE];

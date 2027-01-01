@@ -26,7 +26,10 @@ void engine_draw(hd_engine *e)
         channels[i] = (ppu_channel){ r[0], r[1], r[4], r[7], (uint16_t)(r[2] | r[3] << 8) };
     }
     e->m.accesses = NULL;                          /* l'affichage ne prend pas de temps au jeu */
-    ppu_draw(&e->ppu, channels, e->hdma, memory_read, &e->m, e->picture);
+    if (e->painter)
+        ppu_walk(&e->ppu, channels, e->hdma, memory_read, &e->m, e->painter, e->painter_owner);
+    else
+        ppu_draw(&e->ppu, channels, e->hdma, memory_read, &e->m, e->picture);
     e->m.accesses = e->work.main;
 }
 
@@ -34,7 +37,7 @@ void engine_draw(hd_engine *e)
 
 static void sprite_command(hd_machine *m, void (*draw)(hd_machine *, const hd_sprite *))
 {
-    const hd_sprite sprite = { hd_r24(m, 0x3000), hd_r8(m, 0x3003), hd_r16(m, 0x300F), hd_r16(m, 0x3014), hd_r16(m, 0x3012) };
+    const hd_sprite sprite = { hd_r24(m, 0x3000), hd_r8(m, 0x3003), hd_r16(m, 0x300F), hd_r16(m, 0x3014), hd_r16(m, 0x3012), 0 };
     draw(m, &sprite);
 }
 
@@ -74,6 +77,18 @@ static void hardware_sa1(hd_machine *m, uint8_t command)
     m->accesses = work->main;
 }
 
+/* L'OAM vient d'être envoyée : les images relevées pendant la trame sont à l'écran, sauf celles que d'autres sprites ont remplacées depuis. */
+static void drawing_publish(hd_engine *e)
+{
+    e->shown.count = 0;
+    for (unsigned i = 0; i < e->prepared.count; i++) {
+        const hd_drawn *d = &e->prepared.items[i];
+        const uint8_t *o = &e->ppu.oam[4 * d->first];
+        if ((o[0] | (uint32_t)o[1] << 8 | (uint32_t)o[2] << 16 | (uint32_t)o[3] << 24) == d->mark)
+            e->shown.items[e->shown.count++] = *d;
+    }
+}
+
 /* --- Registres du S-CPU */
 
 static void dma_run(hd_engine *e, uint8_t channels)
@@ -93,6 +108,8 @@ static void dma_run(hd_engine *e, uint8_t channels)
             if (!(r[0] & 0x08))
                 source = (uint16_t)(source + (r[0] & 0x10 ? -1 : 1));
         }
+        if (r[1] == 0x04)
+            drawing_publish(e);
         r[2] = (uint8_t)source;
         r[3] = (uint8_t)(source >> 8);
         r[5] = r[6] = 0;
@@ -188,6 +205,7 @@ engine_status engine_init(hd_engine *e, const uint8_t *rom, uint32_t rom_size)
     e->m.rom_size = rom_size;
     e->m.hardware = &HARDWARE;
     e->m.accesses = e->work.main;
+    e->m.drawing = &e->prepared;
     processor_init(&e->sound);
     return ENGINE_OK;
 }

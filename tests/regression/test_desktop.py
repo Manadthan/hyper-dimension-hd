@@ -69,5 +69,13 @@ def test_rom_is_remembered_and_others_refused(tmp_path):
     assert play(tmp_path, tmp_path / "absente.sfc").returncode == 1
 
 
+def test_hd_mode_keeps_the_pace(tmp_path):
+    """Image HD dessinée et envoyée à chaque fois ; un paquet illisible est signalé, et le jeu marche sans lui."""
+    (tmp_path / "abime.hdpack").write_bytes(b"rien")
+    done = play(tmp_path, PATH, "--images", "300", "--mesures", "--graphismes", "hd", "--paquet", tmp_path / "abime.hdpack")
+    assert done.returncode == 0 and "Images HD refusées" in done.stderr
+    assert 59 < float(re.search(r"par seconde ([\d.]+)", done.stderr).group(1)) < 61
+
+
 def test_bad_arguments(tmp_path):
     assert play(tmp_path, "--inconnu").returncode == 2

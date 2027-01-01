@@ -8,7 +8,7 @@
 #define HD_ENGINE_H
 
 #include "machine.h"
-#include "ppu.h"
+#include "ppu_lines.h"
 #include "processor.h"
 #include "timing.h"
 
@@ -42,6 +42,10 @@ typedef struct {
     int16_t samples[ENGINE_SAMPLES][2];            /* son de l'image, à SOUND_RATE échantillons par seconde */
     uint32_t sample_count;
     uint16_t picture[PPU_WIDTH * PPU_HEIGHT]; /* mots BGR555 */
+    /* Mode HD : un autre dessinateur reçoit les lignes, et `picture` n'est plus écrite. Il trouve dans `shown` les images composées à l'écran. */
+    ppu_line *painter;
+    void *painter_owner;
+    hd_drawing prepared, shown;
 } hd_engine;
 
 /* Vrai pour la seule version étudiée, sans en-tête. */

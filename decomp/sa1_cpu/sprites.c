@@ -20,9 +20,24 @@ static bool line_visible(int y, bool top)
     return (page == 0 && low < HIDDEN_Y) || (page == 0xFF && low >= HIDDEN_Y);
 }
 
+/* Relève l'image qui vient d'être assemblée. Ajout au code d'origine : ne touche ni à sa mémoire, ni au compte de ses accès. */
+static void drawing_note(hd_machine *m, const hd_sprite *s, uint16_t first, uint16_t end)
+{
+    hd_drawing *d = m->drawing;
+    if (!d || first >= end)
+        return;
+    while (d->count && d->items[d->count - 1].first >= (first - I_OAM) / 4)
+        d->count--;                                /* une nouvelle trame repart du premier sprite */
+    if (d->count == HD_DRAWN_MAX)
+        return;
+    const uint8_t *o = &m->iram[first - 0x3000];
+    d->items[d->count++] = (hd_drawn){ s->name, o[0] | (uint32_t)o[1] << 8 | (uint32_t)o[2] << 16 | (uint32_t)o[3] << 24, (int16_t)s->x, (int16_t)s->y,
+                                       s->flags, (uint8_t)((first - I_OAM) / 4), (uint8_t)((end - first) / 4) };
+}
+
 static void composite(hd_machine *m, const hd_sprite *s, bool top)
 {
-    uint16_t slot = hd_r16(m, I_OAM_NEXT);
+    uint16_t slot = hd_r16(m, I_OAM_NEXT), first = slot;
     for (uint32_t at = s->image; slot < I_OAM_END && hd_r8(m, at) != END_MARK; at += 4) {
         int attributes = hd_r16(m, at + 2);
         bool large = attributes & 0x1000;          /* bit 12 : 16 × 16 ; retiré de l'attribut */
@@ -42,6 +57,7 @@ static void composite(hd_machine *m, const hd_sprite *s, bool top)
         slot = (uint16_t)(slot + 4);
     }
     hd_w16(m, I_OAM_NEXT, slot);
+    drawing_note(m, s, first, slot);
 }
 
 /* $00:84C2 — SA-1 ; $00:80E1 : la même, en commande 5. */
@@ -107,7 +123,8 @@ void sa1_fighter_draw(hd_machine *m, uint16_t fighter)
         .flags = (uint8_t)((hd_r8(m, fighter + FT_FACING) ^ hd_r8(m, fighter + FT_DRAW_FLIP)) | hd_r8(m, fighter + FT_SPRITE_PALETTE) | priority(m)),
         .tiles = fighter == PLAYER_1 ? 0 : 0x100,
         .x = (uint16_t)(x + offset),
-        .y = (uint16_t)(hd_r16(m, fighter + FT_SCREEN_Y + 1u) + hd_r16(m, fighter + FT_DRAW_Y))
+        .y = (uint16_t)(hd_r16(m, fighter + FT_SCREEN_Y + 1u) + hd_r16(m, fighter + FT_DRAW_Y)),
+        .name = HD_FIGHTER(m->iram[fighter - 0x3000], image)   /* lu à part : hd_r8 compterait un accès de plus */
     };
     sa1_sprite_composite(m, &sprite);
     if (hd_r8(m, fighter + FT_FLAGS_27) & 0x40) {
@@ -128,14 +145,15 @@ void sa1_object_draw(hd_machine *m, uint16_t object)
     uint32_t type = hd_r8(m, object);
     if (!(type & 0x80))
         return;
-    uint32_t numbers = 0x090000 | hd_r16(m, 0x09B258 + (type & 15) * 2);
-    uint32_t images = 0x090000 | hd_r16(m, numbers + hd_r8(m, object + OB_NUMBER + 0u) * 2u);
+    uint32_t number, numbers = 0x090000 | hd_r16(m, 0x09B258 + (type & 15) * 2);
+    uint32_t images = 0x090000 | hd_r16(m, numbers + (number = hd_r8(m, object + OB_NUMBER + 0u)) * 2u), image = hd_r8(m, object + OB_IMAGE + 0u);
     hd_sprite sprite = {
-        .image = hd_r24(m, images + hd_r8(m, object + OB_IMAGE + 0u) * 3u),
+        .image = hd_r24(m, images + image * 3),
         .flags = (uint8_t)(hd_r8(m, object + OB_FLAGS + 0u) | priority(m)),
         .tiles = (uint16_t)(hd_r8(m, object + OB_TILES + 0u) << 4),
         .x = (uint16_t)(hd_r16(m, object + OB_X + 0u) - hd_r16(m, I_CAMERA_X_INT)),
-        .y = (uint16_t)(hd_r16(m, object + OB_Y + 0u) - hd_r16(m, I_CAMERA_Y_INT))
+        .y = (uint16_t)(hd_r16(m, object + OB_Y + 0u) - hd_r16(m, I_CAMERA_Y_INT)),
+        .name = HD_OBJECT(type & 15, number, image)
     };
     sa1_sprite_composite(m, &sprite);
 }

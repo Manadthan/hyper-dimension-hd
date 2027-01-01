@@ -6,7 +6,7 @@ Ubuntu 24.04 : `scripts/bootstrap_sdl.sh` la construit dans `.tools/sdl`. Sans S
 
 ## Lancer
 
-`hyper_dimension [ROM] [--reglages FICHIER] [--images N] [--mesures]`
+`hyper_dimension [ROM] [--reglages FICHIER] [--graphismes classic|hd|hd_carre] [--paquet FICHIER] [--images N] [--mesures]`
 
 La ROM est, dans l'ordre : l'argument, la ligne `rom` des réglages, la variable `HDHD_ROM`. Un en-tête de copieur de 512 octets est accepté ; toute autre
 version du jeu est refusée. `--images` et `--mesures` servent aux essais : s'arrêter après N images, écrire le rythme tenu.
@@ -15,6 +15,7 @@ version du jeu est refusée. `--images` et `--mesures` servent aux essais : s'ar
 |---|---|
 | `F11`, `Alt+Entrée` | plein écran ; `Échap` en sort |
 | `F8` | proportions d'un téléviseur, ou points carrés |
+| `F7` | Classic, HD, HD sans lissage ([hd_mode.md](hd_mode.md)) |
 | `P`, `Pause` | pause |
 | `Ctrl+R` | redémarrer la console |
 | `Ctrl+Q` | quitter |
@@ -35,7 +36,7 @@ haut et bas : la croix de la console ne le permet pas, et le jeu n'est pas prév
 ## Réglages
 
 Le fichier `reglages.txt` est créé au premier lancement ; son chemin est écrit dans la console (d'ordinaire `~/.local/share/hyper-dimension-hd/`). Le programme
-ne le récrit jamais. Il règle la ROM, l'image, le plein écran, la synchronisation, le volume et toutes les commandes. Une ligne fausse est
+ne le récrit jamais. Il règle la ROM, l'image, les graphismes et le fichier d'images HD, le plein écran, la synchronisation, le volume et toutes les commandes. Une ligne fausse est
 signalée et ignorée. La cartouche ne sauvegarde rien : le jeu oublie ses options à l'arrêt, comme l'original.
 
 ## Image

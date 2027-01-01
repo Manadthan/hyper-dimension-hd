@@ -9,6 +9,11 @@ enum class TouchMode(val text: Int) {
     AUTO(R.string.tactile_auto), ALWAYS(R.string.tactile_toujours), NEVER(R.string.tactile_jamais)
 }
 
+/** Graphismes, dans l'ordre et avec les noms de session.h. */
+enum class Graphics(val code: String, val text: Int) {
+    CLASSIC("classic", R.string.graphismes_classic), HD("hd", R.string.graphismes_hd), HD_SQUARE("hd_carre", R.string.graphismes_hd_carre)
+}
+
 /** Réglages gardés d'une partie à l'autre, et place de la ROM copiée. Écrits aussitôt. */
 class Settings(context: Context) {
     private val saved = context.getSharedPreferences("reglages", Context.MODE_PRIVATE)
@@ -16,6 +21,9 @@ class Settings(context: Context) {
     /** Hors de ce qu'Android sauvegarde en ligne. */
     val rom = File(context.noBackupFilesDir, "rom.sfc")
 
+    var graphics: Graphics
+        get() = Graphics.entries.firstOrNull { it.code == saved.getString("graphismes", null) } ?: Graphics.CLASSIC
+        set(value) { saved.edit().putString("graphismes", value.code).commit() }
     var square: Boolean
         get() = saved.getBoolean("carre", false)
         set(value) { saved.edit().putBoolean("carre", value).commit() }
@@ -31,7 +39,7 @@ class Settings(context: Context) {
         get() = saved.getString("boutons", null) ?: if (saved.getBoolean("echange", false)) "echange" else ""
         set(value) { saved.edit().putString("boutons", value).commit() }
 
-    /** Trois réglages, les mêmes dans l'accueil et dans le menu d'une partie. Chaque appui passe à la valeur suivante. */
+    /** Les réglages, les mêmes dans l'accueil et dans le menu d'une partie. Chaque appui passe à la valeur suivante. */
     fun rows(context: Context, ask: (what: Int, value: Int) -> Unit, touchChanged: () -> Unit): List<Button> {
         fun row(text: () -> String, change: () -> Unit) = Button(context).apply {
             this.text = text()
@@ -39,6 +47,10 @@ class Settings(context: Context) {
             setOnClickListener { change(); this.text = text() }
         }
         return listOf(
+            row({ context.getString(graphics.text) }) {
+                graphics = Graphics.entries[(graphics.ordinal + 1) % Graphics.entries.size]
+                ask(Native.GRAPHICS, graphics.ordinal)
+            },
             row({ context.getString(if (square) R.string.image_carre else R.string.image_tele) }) {
                 square = !square
                 ask(Native.SHAPE, if (square) 1 else 0)

@@ -3,7 +3,7 @@
 Reconstruction progressive du moteur de *Dragon Ball Z: Hyper Dimension* (Super Famicom, 1996), en vue d'un
 portage natif Android avec un mode Classic fidèle et un mode HD Pixel Art.
 
-**État : version Android Classic, deuxième jalon, à valider.** Elle passe avant le mode HD (phase 6), à la demande de l'auteur du projet. Tout le code connu du jeu est écrit en C et comparé à l'original (phase 4). Un moteur
+**État : phase 6, mode HD, premier jalon, à valider** : l'affichage HD et les outils de dessin sont prêts, [aucun dessin n'est encore fait](docs/hd_mode.md). Tout le code connu du jeu est écrit en C et comparé à l'original (phase 4). Un moteur
 natif le fait tourner et dessine ses images, identiques à celles d'un émulateur de référence, et calcule le son. **On peut y jouer sur ordinateur**, seul ou à
 deux, au clavier ou à la manette, **et sur Android** : [télécharger l'APK](https://github.com/Manadthan/hyper-dimension-hd/releases/latest), [mode d'emploi](docs/android_port.md).
 Ce dépôt ne contient ni ROM, ni graphismes, ni sons, ni désassemblage du jeu : vous devez fournir votre propre ROM.
@@ -33,7 +33,7 @@ build/hyper_dimension rom/rom.sfc          # le chemin est retenu pour les fois 
 ```
 
 Flèches, `S` (B), `D` (A), `A` (Y), `W` (X), `Q` et `E` (L et R), Entrée (Start), Retour arrière (Select) ; sur un clavier AZERTY, les mêmes places : `S`, `D`, `Q`, `Z`, `A`, `E`.
-`F11` plein écran, `P` pause, `F8` forme de l'image, `Ctrl+R` redémarrer, `Ctrl+Q` quitter.
+`F7` Classic ou HD, `F11` plein écran, `P` pause, `F8` forme de l'image, `Ctrl+R` redémarrer, `Ctrl+Q` quitter.
 
 Pour construire l'application Android, sans la ROM :
 
@@ -107,7 +107,7 @@ indiquée par `--rom` ou par la variable `HDHD_ROM`. Sans ROM, tout compile et l
 | Générateur de son comparé à Mesen : échantillons | 61 660 500, aucun différent |
 | Notes du moteur retrouvées à 50 ms près | 36 113 sur 36 177 |
 
-Détails : [fidelity.md](docs/fidelity.md) (bilan des écarts avec l'original), [desktop.md](docs/desktop.md) (jouer, réglages), [engine.md](docs/engine.md) (moteur, images, son, rythme), [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
+Détails : [hd_mode.md](docs/hd_mode.md) (mode HD, dessiner un combattant), [fidelity.md](docs/fidelity.md) (bilan des écarts avec l'original), [desktop.md](docs/desktop.md) (jouer, réglages), [engine.md](docs/engine.md) (moteur, images, son, rythme), [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
 [architecture.md](docs/architecture.md) (rôle des deux processeurs, commandes du SA-1),
 [memory_map.md](docs/memory_map.md), [gameplay.md](docs/gameplay.md) (combattants, états, dégâts, décors),
 [graphics_pipeline.md](docs/graphics_pipeline.md), [audio.md](docs/audio.md),

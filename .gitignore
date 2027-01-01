@@ -26,3 +26,4 @@ __pycache__/
 /platform/android/app/.cxx/
 /platform/android/local.properties
 *.apk
+*.hdpack

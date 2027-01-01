@@ -2,6 +2,7 @@
 #ifndef HD_SESSION_H
 #define HD_SESSION_H
 
+#include "canvas.h"
 #include "controls.h"
 #include "engine.h"
 #include "pace.h"
@@ -12,6 +13,17 @@ typedef enum {
     SHAPE_SQUARE               /* points carrés, agrandissement entier */
 } picture_shape;
 
+typedef enum {
+    GRAPHICS_CLASSIC,
+    GRAPHICS_HD,
+    GRAPHICS_HD_SHARP,         /* HD, mais ce qui n'est pas redessiné garde ses points carrés */
+    GRAPHICS_COUNT
+} graphics_mode;
+
+/* Noms dans les réglages : classic, hd, hd_carre. Rend GRAPHICS_COUNT pour un nom inconnu. */
+extern const char *const GRAPHICS_NAMES[GRAPHICS_COUNT];
+graphics_mode graphics_named(const char *name);
+
 enum { TV_WIDTH = PPU_WIDTH * 8, TV_HEIGHT = PPU_HEIGHT * 7 };
 
 typedef struct {
@@ -21,6 +33,11 @@ typedef struct {
     SDL_Window *window;
     SDL_Renderer *renderer;
     SDL_Texture *texture;
+    graphics_mode graphics;
+    hd_canvas *canvas;         /* mode HD : créés au premier usage */
+    uint32_t *big;
+    uint8_t *pack_file;
+    hd_pack pack;
     picture_shape shape;
     controls *controls;
     speaker speaker;
@@ -41,6 +58,10 @@ size_t rom_header(size_t file_size);
 /* Lit la ROM et met la console sous tension. Rend NULL, ou pourquoi c'est impossible. */
 const char *session_load(session *s, const char *path);
 bool session_window(session *s, int width, int height, SDL_WindowFlags flags, bool vsync);
+/* Images HD à montrer, avant session_graphics. Rend NULL, ou pourquoi elles sont refusées : le jeu marche sans elles. */
+const char *session_pack(session *s, const char *path);
+/* Après session_window. En cas d'échec, reste au mode précédent. */
+bool session_graphics(session *s, graphics_mode mode);
 void session_pause(session *s, bool paused);
 void session_restart(session *s);
 

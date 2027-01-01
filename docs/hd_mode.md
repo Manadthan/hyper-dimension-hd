@@ -1,0 +1,84 @@
+# Mode HD
+
+Le jeu reste celui du mode Classic, sans une instruction de différence ; seul l'affichage change. **Aucun dessin HD n'est encore fait** : ce document décrit le
+moteur d'affichage et les outils qui les attendent.
+
+## Ce que l'on voit aujourd'hui
+
+L'image fait 1024 × 896, quatre points sur quatre pour chaque point de la console.
+
+| | Aujourd'hui |
+|---|---|
+| combattants | le dessin du paquet s'il existe ; sinon l'original agrandi |
+| sol en perspective, rayons, halos, fenêtres | calculés à la taille HD : plus de détail que l'original, sans rien inventer |
+| décors, effets, textes, interface | agrandis |
+| sprites trop nombreux sur une ligne | tous montrés ; la console en cachait |
+
+L'agrandissement suit les contours (Scale2x appliqué deux fois). **C'est un remplacement provisoire, pas le but** : le cahier des charges demande des images redessinées.
+Trois réglages : Classic (par défaut), HD, et HD sans lissage.
+
+## Dessiner un combattant
+
+Il faut sa propre ROM, et avoir extrait ses images (`python3 -m asset_extractor`). Avec `PYTHONPATH=tools` :
+
+```bash
+python3 -m sprite_converter gabarits goku 0 1 2    # guides dans reports/gabarits/goku ; sans numéro, toutes les images
+# dessiner ; enregistrer sous assets/hd/combattants/goku/000.png, et y copier reports/gabarits/goku/dessins.json
+python3 -m sprite_converter controler              # dit ce qui ne va pas, et ce qui reste à dessiner
+python3 -m sprite_converter apercu                 # les animations du jeu avec les dessins, à côté de l'original
+python3 -m sprite_converter construire             # build/hd.hdpack
+build/hyper_dimension --graphismes hd --paquet build/hd.hdpack
+```
+
+Un guide montre l'image d'origine pâlie, le sol, l'ancre en orange et les rectangles de collision (bleu : corps, rouge : attaque, jaune : garde, vert :
+touchable). **Un guide contient une image du jeu : il ne se publie pas, et un dessin ne doit pas en reprendre les points.**
+
+Règles d'un dessin :
+
+- PNG de 8 bits par composante ; un point est plein ou vide, jamais à demi transparent ; 255 couleurs au plus ;
+- échelle libre de 1 à 16 points HD pour un point d'origine, la même pour tout un personnage. À 4, un point du dessin est un point de l'écran ;
+- taille libre : le dessin peut dépasser l'original. `ancres` dit où est le point d'ancrage dans le PNG ; celle du guide convient si l'on dessine par-dessus ;
+- les rectangles de collision ne bougent pas : ils sont au jeu, pas au dessin ;
+- plusieurs images du jeu se suivent dans une animation : l'aperçu montre si elles vont ensemble.
+
+### Couleurs
+
+Le jeu change les couleurs d'un combattant : second joueur, décor de nuit, éclairs, fondus. Chaque couleur d'un dessin suit donc une des quinze couleurs d'origine, la
+plus proche, ou celle que fixe `"couleurs": {"#rrvvbb": n}` dans `dessins.json`. Quand le jeu garde les couleurs d'origine, le dessin est montré tel quel. Sinon il est
+éclairci, assombri ou teinté comme elle.
+
+## Le paquet `.hdpack`
+
+Un seul fichier, lu sans copie. Entiers petit-boutistes.
+
+| Place | Contenu |
+|---|---|
+| 0 | `HDPACK1` et un saut de ligne, puis le nombre d'images sur 4 octets |
+| 12 | une entrée de 22 octets par image, dans l'ordre des noms : nom (4), échelle (1), nombre de couleurs (1), largeur, hauteur, ancre x, ancre y (2 chacun), place des couleurs (4), place des lignes (4) |
+| ensuite | couleurs : rouge, vert, bleu, couleur d'origine suivie (0 : la plus proche) ; lignes : (points vides, points peints, leurs indices)…, finies par 0, 0 |
+
+Nom d'un combattant : `0x10000000 | personnage << 16 | image`. D'un objet : `HD_OBJECT` dans `machine.h`. Un fichier abîmé est refusé à l'ouverture, et le jeu continue sans lui.
+
+## Comment ça marche
+
+1. `decomp/sa1_cpu/sprites.c` compose l'image comme l'original, et **note** en plus son nom, sa place et ses sprites dans `hd_drawing`, hors de la mémoire du jeu. Sans mode HD, rien n'est noté.
+2. Le moteur attend que ces sprites partent vers l'écran, une trame plus tard, et vérifie que ce sont bien eux.
+3. `canvas.c` reçoit les mêmes lignes que l'affichage Classic, garde chaque plan à part, remplace les sprites notés par leur dessin et réunit le tout à la taille HD.
+
+Ordre, fenêtres, transparences et fondus suivent donc les règles de la console. Le rendu Classic n'emploie aucun code du mode HD.
+
+## Contrôles
+
+- **Paquet témoin** : toutes les images originales des combattants, passées par le chemin des dessins. Une image sur dix des 22 parties enregistrées, sans lissage, doit
+  être identique au mode Classic, point par point : `python3 -m verification.canvas`, `reports/mode_hd.md`. Le témoin reste sur la machine, il contient les images du jeu.
+- `canvas_unit.c`, sans ROM : tous les modes et mélanges tirés au hasard, pentes, fenêtres, sol, place et ordre d'un dessin, paquets abîmés.
+- `test_drawings.py`, sans ROM : PNG, fautes de dessin, paquet, guides. `test_canvas.py` : un faux dessin suivi du PNG jusqu'à l'écran.
+
+Dans les mélanges à moitié et les fondus, le mode HD garde trois bits de plus que la console : les dégradés sont plus doux, d'un cran au plus.
+
+## Limites
+
+- Aucun dessin. Android n'a pas encore de paquet à lire : il montre l'agrandissement seul.
+- Objets et projectiles sont reconnus, mais leurs couleurs de référence ne sont pas encore reliées ; décors et interface ne peuvent pas encore être remplacés.
+- Un dessin remplace une image du jeu : pas encore d'images en plus entre deux.
+- Le temps de calcul n'est mesuré que sur ordinateur, pas sur la Retroid Pocket 6.

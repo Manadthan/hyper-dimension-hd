@@ -1,6 +1,17 @@
 #include "session.h"
 
 #include <stdlib.h>
+#include <string.h>
+
+const char *const GRAPHICS_NAMES[GRAPHICS_COUNT] = { "classic", "hd", "hd_carre" };
+
+graphics_mode graphics_named(const char *name)
+{
+    graphics_mode mode = GRAPHICS_CLASSIC;
+    while (mode < GRAPHICS_COUNT && strcmp(name, GRAPHICS_NAMES[mode]))
+        mode++;
+    return mode;
+}
 
 size_t rom_header(size_t file_size)
 {
@@ -27,7 +38,9 @@ static bool texture_make(session *s)
 {
     SDL_DestroyTexture(s->texture);
     /* Les mots de la console ont déjà cet ordre : rouge dans les bits bas. */
-    s->texture = SDL_CreateTexture(s->renderer, SDL_PIXELFORMAT_XBGR1555, SDL_TEXTUREACCESS_STREAMING, PPU_WIDTH, PPU_HEIGHT);
+    bool hd = s->graphics != GRAPHICS_CLASSIC;
+    s->texture = SDL_CreateTexture(s->renderer, hd ? SDL_PIXELFORMAT_XRGB8888 : SDL_PIXELFORMAT_XBGR1555, SDL_TEXTUREACCESS_STREAMING,
+                                   hd ? CANVAS_WIDTH : PPU_WIDTH, hd ? CANVAS_HEIGHT : PPU_HEIGHT);
     return s->texture;
 }
 
@@ -63,18 +76,72 @@ static SDL_FRect picture_place(const session *s)
 
 static void picture_send(session *s)
 {
+    if (s->graphics != GRAPHICS_CLASSIC) {
+        SDL_UpdateTexture(s->texture, NULL, s->big, CANVAS_WIDTH * (int)sizeof *s->big);
+        return;
+    }
     SDL_UpdateTexture(s->texture, NULL, s->engine->picture, PPU_WIDTH * (int)sizeof *s->engine->picture);
 }
 
 static void picture_show(session *s)
 {
     SDL_FRect place = picture_place(s);
-    /* PIXELART : des points nets, même quand l'agrandissement n'est pas entier. */
-    SDL_SetTextureScaleMode(s->texture, s->shape == SHAPE_SQUARE ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_PIXELART);
+    /* PIXELART : des points nets, même quand l'agrandissement n'est pas entier. Une image plus grande que sa place est lissée. */
+    bool smaller = place.h < (float)s->texture->h;
+    SDL_SetTextureScaleMode(s->texture, smaller ? SDL_SCALEMODE_LINEAR : s->shape == SHAPE_SQUARE && s->graphics == GRAPHICS_CLASSIC ? SDL_SCALEMODE_NEAREST
+                                                                                                         : SDL_SCALEMODE_PIXELART);
     SDL_SetRenderDrawColor(s->renderer, 0, 0, 0, 255);
     SDL_RenderClear(s->renderer);
     SDL_RenderTexture(s->renderer, s->texture, NULL, &place);
     SDL_RenderPresent(s->renderer);
+}
+
+/* --- Mode HD */
+
+static void canvas_attach(session *s)
+{
+    bool hd = s->graphics != GRAPHICS_CLASSIC;
+    s->engine->painter = hd ? canvas_take : NULL;
+    s->engine->painter_owner = s->canvas;
+    if (hd)
+        canvas_init(s->canvas, &s->engine->m, &s->engine->shown, s->pack.count ? &s->pack : NULL,
+                    (canvas_options){ .smooth = s->graphics == GRAPHICS_HD, .fine = true });
+}
+
+const char *session_pack(session *s, const char *path)
+{
+    size_t size;
+    s->pack_file = SDL_LoadFile(path, &size);
+    return s->pack_file ? pack_open(&s->pack, s->pack_file, size) : "fichier introuvable ou illisible";
+}
+
+bool session_graphics(session *s, graphics_mode mode)
+{
+    graphics_mode last = s->graphics;
+    if (mode != GRAPHICS_CLASSIC && !s->canvas) {
+        s->canvas = malloc(sizeof *s->canvas);
+        s->big = calloc(CANVAS_WIDTH * CANVAS_HEIGHT, sizeof *s->big);
+    }
+    hd_ppu *ppu = malloc(sizeof *ppu);
+    bool ready = ppu && (mode == GRAPHICS_CLASSIC || (s->canvas && s->big));
+    if (ready) {
+        s->graphics = mode;
+        ready = texture_make(s);
+        if (!ready) {
+            s->graphics = last;
+            texture_make(s);
+        }
+        canvas_attach(s);
+        /* La même image dans l'autre mode, même en pause : la dessiner change des registres, qui sont remis. */
+        *ppu = s->engine->ppu;
+        engine_draw(s->engine);
+        if (s->graphics != GRAPHICS_CLASSIC)
+            canvas_paint(s->canvas, 0, PPU_HEIGHT, s->big);
+        s->engine->ppu = *ppu;
+        picture_send(s);
+    }
+    free(ppu);
+    return ready;
 }
 
 /* --- Marche */
@@ -90,6 +157,7 @@ void session_restart(session *s)
 {
     engine_init(s->engine, s->rom, s->rom_size);
     engine_boot(s->engine);
+    canvas_attach(s);
 }
 
 static void play(session *s, int steps)
@@ -98,6 +166,8 @@ static void play(session *s, int steps)
         uint16_t pads[PLAYERS] = { controls_read(s->controls, 0), controls_read(s->controls, 1) };
         uint64_t start = SDL_GetTicksNS();
         engine_step(s->engine, pads[0], pads[1]);
+        if (s->graphics != GRAPHICS_CLASSIC && i == steps - 1)
+            canvas_paint(s->canvas, 0, PPU_HEIGHT, s->big);
         uint64_t spent = SDL_GetTicksNS() - start;
         s->working += spent;
         s->longest = SDL_max(s->longest, spent);
@@ -152,5 +222,8 @@ void session_close(session *s)
     SDL_DestroyRenderer(s->renderer);
     SDL_DestroyWindow(s->window);
     SDL_free(s->file);
+    SDL_free(s->pack_file);
+    free(s->canvas);
+    free(s->big);
     free(s->engine);
 }

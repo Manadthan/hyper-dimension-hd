@@ -1,0 +1,74 @@
+"""Dessins du mode HD : python3 -m sprite_converter gabarits | controler | construire | apercu (docs/hd_mode.md)."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from animation_editor import write_viewer
+from rom_analyzer.locate import REPO
+
+from .art import FIGHTERS, load_folder
+from .pack import build
+from .templates import write_templates
+
+CLASSIC, DRAWINGS = REPO / "assets/classic", REPO / "assets/hd/combattants"
+
+
+def _load(folder: Path) -> tuple[list, bool]:
+    images, problems = load_folder(folder) if folder.is_dir() else ([], [])
+    for path, text in problems:
+        print(f"{path} : {text}", file=sys.stderr)
+    return images, not problems
+
+
+def _coverage(images: list) -> None:
+    for number, fighter in enumerate(FIGHTERS):
+        drawn = sum(a.name >> 16 & 0xFFF == number for a in images)
+        source = CLASSIC / "combattants" / fighter / "combattant.json"
+        total = sum("fichier" in i for i in json.loads(source.read_text(encoding="utf-8"))["images"]) if source.exists() else None
+        if drawn or total:
+            print(f"{fighter} : {drawn} image(s) dessinée(s)" + (f" sur {total}" if total else ""))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="sprite_converter", description="Dessins du mode HD.")
+    jobs = parser.add_subparsers(dest="job", required=True)
+    job = jobs.add_parser("gabarits", help="écrit les images d'origine à redessiner, avec leurs repères")
+    job.add_argument("personnage", choices=FIGHTERS)
+    job.add_argument("images", nargs="*", type=int, help="numéros ; toutes sans cela")
+    job.add_argument("--echelle", type=int, default=4, choices=range(1, 17), metavar="N", help="points HD pour un point d'origine (4)")
+    job.add_argument("--out", type=Path, help="dossier (reports/gabarits/PERSONNAGE)")
+    for name, text in (("controler", "vérifie les dessins"), ("construire", "vérifie, puis écrit le paquet que lit le jeu"),
+                       ("apercu", "montre les dessins dans la visionneuse, animés, à côté de l'original")):
+        job = jobs.add_parser(name, help=text)
+        job.add_argument("dossier", nargs="?", type=Path, default=DRAWINGS, help="assets/hd/combattants par défaut")
+        if name == "construire":
+            job.add_argument("sortie", nargs="?", type=Path, default=REPO / "build/hd.hdpack")
+    args = parser.parse_args()
+    if args.job in ("gabarits", "apercu") and not (CLASSIC / "index.json").exists():
+        print("Il faut d'abord extraire les images de votre ROM : python3 -m asset_extractor", file=sys.stderr)
+        return 2
+    if args.job == "gabarits":
+        out = args.out or REPO / "reports/gabarits" / args.personnage
+        try:
+            count = write_templates(CLASSIC, args.personnage, out, args.echelle, args.images)
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 1
+        print(f"{count} gabarit(s) : {out / 'guides'}")
+        return 0
+    images, good = _load(args.dossier)
+    _coverage(images)
+    if args.job == "apercu":
+        print(write_viewer(CLASSIC, args.dossier))
+    elif args.job == "construire" and good:
+        args.sortie.parent.mkdir(parents=True, exist_ok=True)
+        args.sortie.write_bytes(build(images))
+        print(f"{args.sortie} : {len(images)} image(s), {args.sortie.stat().st_size} octets")
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

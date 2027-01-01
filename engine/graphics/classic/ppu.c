@@ -1,11 +1,11 @@
-#include "ppu.h"
+#include "ppu_lines.h"
 
 #include <string.h>
 
-enum { SPRITES = 0, BACKDROP = 5 };                 /* sources d'un pixel ; les plans sont numérotés de 1 à 4 */
-enum { SPRITES_PER_LINE = 32, TILES_PER_LINE = 34, SPRITE_COUNT = 128 };
+enum { SPRITES = PPU_SPRITES, BACKDROP = PPU_BACKDROP, SPRITE_COUNT = PPU_SPRITE_COUNT };
+enum { SPRITES_PER_LINE = 32, TILES_PER_LINE = 34 };
 
-#define REG(p, address) ((p)->registers[(address) - 0x2100])
+#define REG(p, address) PPU_REG((p)->registers, address)
 
 /* --- Registres */
 
@@ -158,11 +158,6 @@ static void channel_step(hd_ppu *p, const ppu_channel *c, channel_state *s, ppu_
 /* --- Une ligne. Chaque plan écrit ses pixels là où rien de plus proche n'est déjà dessiné. */
 
 typedef struct {
-    uint8_t index[PPU_WIDTH];  /* couleur dans la palette, 0 : rien */
-    uint8_t depth[PPU_WIDTH];  /* du plus lointain, 1, au plus proche */
-} layer_line;
-
-typedef struct {
     uint16_t color[PPU_WIDTH];
     uint8_t depth[PPU_WIDTH], source[PPU_WIDTH];
     bool math[PPU_WIDTH];
@@ -199,7 +194,7 @@ static uint16_t map_word(const hd_ppu *p, unsigned plane, unsigned column, unsig
     return (uint16_t)(p->vram[at & 0xFFFF] | p->vram[(at + 1) & 0xFFFF] << 8);
 }
 
-static unsigned mosaic_size(const hd_ppu *p, unsigned plane)
+unsigned ppu_mosaic(const hd_ppu *p, unsigned plane)
 {
     return REG(p, 0x2106) >> (plane - 1) & 1 ? (REG(p, 0x2106) >> 4) + 1u : 1;
 }
@@ -207,7 +202,7 @@ static unsigned mosaic_size(const hd_ppu *p, unsigned plane)
 /* Mosaïque : chaque bloc prend le point de son coin. */
 static void mosaic_apply(const hd_ppu *p, unsigned plane, layer_line *l)
 {
-    unsigned size = mosaic_size(p, plane);
+    unsigned size = ppu_mosaic(p, plane);
     for (unsigned x = 0; size > 1 && x < PPU_WIDTH; x++) {
         l->index[x] = l->index[x - x % size];
         l->depth[x] = l->depth[x - x % size];
@@ -216,10 +211,10 @@ static void mosaic_apply(const hd_ppu *p, unsigned plane, layer_line *l)
 
 static unsigned mosaic_line(const hd_ppu *p, unsigned plane, unsigned y)
 {
-    return y - (y - 1) % mosaic_size(p, plane);
+    return y - (y - 1) % ppu_mosaic(p, plane);
 }
 
-static void background(const hd_ppu *p, unsigned plane, unsigned bits, unsigned y, const uint8_t depths[2], layer_line *out)
+void ppu_background(const hd_ppu *p, unsigned plane, unsigned bits, unsigned y, const uint8_t depths[2], layer_line *out)
 {
     unsigned base = (REG(p, 0x210B + (plane - 1) / 2) >> 4 * ((plane - 1) & 1) & 15u) << 13, mode = REG(p, 0x2105) & 7;
     unsigned across = p->scroll[plane - 1].across, down = p->scroll[plane - 1].down, fine = across & 7;
@@ -265,34 +260,47 @@ static int clip_7(int value)
 }
 
 /* Mode 7 : un plan tourné et agrandi par une matrice. */
-static void background_7(const hd_ppu *p, unsigned y, const uint8_t depths[2], layer_line *out)
+ppu_trip ppu_trip_7(const hd_ppu *p, unsigned y)
 {
     int a = (int16_t)p->matrix[0], b = (int16_t)p->matrix[1], c = (int16_t)p->matrix[2], d = (int16_t)p->matrix[3];
     int cx = sign_extend(p->center[0], 13), cy = sign_extend(p->center[1], 13);
     int h = clip_7(sign_extend(p->scroll_7[0], 13) - cx), v = clip_7(sign_extend(p->scroll_7[1], 13) - cy), line = (int)mosaic_line(p, 1, y);
     int px = (a * h & ~63) + (b * line & ~63) + (b * v & ~63) + cx * 256;
     int py = (c * h & ~63) + (d * line & ~63) + (d * v & ~63) + cy * 256;
-    for (unsigned x = 0; x < PPU_WIDTH; x++, px += a, py += c) {
-        unsigned mx = (unsigned)(px >> 8) & 0x3FF, my = (unsigned)(py >> 8) & 0x3FF;
-        unsigned tile = p->vram[2 * ((my >> 3) * 128 + (mx >> 3))];
-        out->index[x] = p->vram[2 * (64 * tile + 8 * (my & 7) + (mx & 7)) + 1];
+    return (ppu_trip){ px, py, a, c };
+}
+
+uint8_t ppu_point_7(const hd_ppu *p, int x, int y)
+{
+    unsigned mx = (unsigned)(x >> 8) & 0x3FF, my = (unsigned)(y >> 8) & 0x3FF;
+    unsigned tile = p->vram[2 * ((my >> 3) * 128 + (mx >> 3))];
+    return p->vram[2 * (64 * tile + 8 * (my & 7) + (mx & 7)) + 1];
+}
+
+static void background_7(const hd_ppu *p, unsigned y, const uint8_t depths[2], layer_line *out)
+{
+    ppu_trip t = ppu_trip_7(p, y);
+    for (unsigned x = 0; x < PPU_WIDTH; x++, t.x += t.step_x, t.y += t.step_y) {
+        out->index[x] = ppu_point_7(p, t.x, t.y);
         out->depth[x] = depths[0];
     }
     mosaic_apply(p, 1, out);
 }
 
 /* Le sprite de plus petit numéro est devant. Au-delà de 32 sprites ou de 34 tuiles sur une ligne, le reste manque. */
-static void sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], layer_line *out)
+void ppu_sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], const bool *skip, bool limited, layer_line *out, uint8_t *owners)
 {
     static const uint8_t SIZES[8][2][2] = {        /* largeur et hauteur en points, petits puis grands */
         { { 8, 8 }, { 16, 16 } }, { { 8, 8 }, { 32, 32 } }, { { 8, 8 }, { 64, 64 } }, { { 16, 16 }, { 32, 32 } },
         { { 16, 16 }, { 64, 64 } }, { { 32, 32 }, { 64, 64 } }, { { 16, 32 }, { 32, 64 } }, { { 16, 32 }, { 32, 32 } }
     };
     unsigned select = REG(p, 0x2101), base = (select & 7) << 14, second = ((select >> 3 & 3) + 1) << 13;
-    struct { int x; unsigned row, number, flags, width, height; } found[SPRITES_PER_LINE];
-    int count = 0;
+    struct { int x; unsigned row, number, flags, width, height, owner; } found[SPRITE_COUNT];
+    int count = 0, most = limited ? SPRITES_PER_LINE : SPRITE_COUNT;
     memset(out->index, 0, sizeof out->index);
-    for (unsigned i = 0; i < SPRITE_COUNT && count < SPRITES_PER_LINE; i++) {
+    for (unsigned i = 0; i < SPRITE_COUNT && count < most; i++) {
+        if (skip && skip[i])
+            continue;
         const uint8_t *o = &p->oam[4 * i];
         unsigned high = p->oam[0x200 + (i >> 2)] >> 2 * (i & 3) & 3u;
         unsigned width = SIZES[select >> 5][high >> 1][0], height = SIZES[select >> 5][high >> 1][1], row = (y - 1 - o[1]) & 0xFF;
@@ -303,6 +311,7 @@ static void sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], layer_
         found[count].row = o[3] & 0x80 ? height - 1 - row : row;
         found[count].number = o[2];
         found[count].flags = o[3];
+        found[count].owner = i;
         found[count].width = width;
         found[count++].height = height;
     }
@@ -313,7 +322,7 @@ static void sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], layer_
             int x = found[count].x + 8 * (int)k;
             if (x <= -8 || x >= PPU_WIDTH)
                 continue;
-            if (++tiles > TILES_PER_LINE)
+            if (++tiles > TILES_PER_LINE && limited)
                 return;
             unsigned column = flags & 0x40 ? columns - 1 - k : k;
             unsigned tile = ((number + 16 * (row >> 3)) & 0xF0) | ((number + column) & 15);
@@ -325,6 +334,8 @@ static void sprites(const hd_ppu *p, unsigned y, const uint8_t depths[4], layer_
                 if (value && x + i >= 0 && x + i < PPU_WIDTH) {
                     out->index[x + i] = (uint8_t)(128 | (flags >> 1 & 7) << 4 | value);
                     out->depth[x + i] = depths[flags >> 4 & 3];
+                    if (owners)
+                        owners[x + i] = (uint8_t)found[count].owner;
                 }
             }
         }
@@ -426,11 +437,6 @@ static void screen_clear(screen_line *s, uint16_t color, bool math)
     }
 }
 
-/* Profondeurs de chaque mode : plans, selon la priorité de la tuile, puis sprites, selon la leur. */
-typedef struct {
-    uint8_t bits[4], planes[4][2], sprites[4];
-} mode_layout;
-
 static const mode_layout MODES[8] = {
     [0] = { { 2, 2, 2, 2 }, { { 8, 11 }, { 7, 10 }, { 2, 5 }, { 1, 4 } }, { 3, 6, 9, 12 } },
     [1] = { { 4, 4, 2, 0 }, { { 6, 9 }, { 5, 8 }, { 1, 3 }, { 0, 0 } }, { 2, 4, 7, 10 } },
@@ -439,8 +445,18 @@ static const mode_layout MODES[8] = {
     [7] = { { 8, 0, 0, 0 }, { { 2, 2 }, { 0, 0 }, { 0, 0 }, { 0, 0 } }, { 1, 3, 4, 5 } }
 };
 
-static void line_draw(hd_ppu *p, unsigned y, uint16_t *out)
+mode_layout ppu_layout(const hd_ppu *p)
 {
+    unsigned mode = REG(p, 0x2105) & 7;
+    mode_layout layout = MODES[mode];
+    if (mode == 1 && REG(p, 0x2105) & 8)           /* troisième plan devant tout le reste */
+        layout.planes[2][1] = 11;
+    return layout;
+}
+
+static void line_draw(hd_ppu *p, unsigned y, void *picture)
+{
+    uint16_t *out = (uint16_t *)picture + (y - 1) * PPU_WIDTH;
     unsigned mode = REG(p, 0x2105) & 7;
     if (ppu_is_off(p)) {
         memset(out, 0, PPU_WIDTH * sizeof *out);
@@ -449,9 +465,7 @@ static void line_draw(hd_ppu *p, unsigned y, uint16_t *out)
     p->unsupported |= (mode >= 4 && mode <= 6 ? PPU_NO_MODE : 0u) | (REG(p, 0x2105) & 0xF0 ? PPU_NO_BIG_TILES : 0u)
                     | (REG(p, 0x2133) ? PPU_NO_SETINI : 0u) | (mode == 7 && REG(p, 0x211A) ? PPU_NO_MODE_7_OPTION : 0u)
                     | (REG(p, 0x2103) & 0x80 ? PPU_NO_SPRITE_ROTATION : 0u);
-    mode_layout layout = MODES[mode];
-    if (mode == 1 && REG(p, 0x2105) & 8)           /* troisième plan devant tout le reste */
-        layout.planes[2][1] = 11;
+    mode_layout layout = ppu_layout(p);
     screen_line main, sub, *screens[2] = { &main, REG(p, 0x2130) & 2 ? &sub : NULL };
     screen_clear(&main, palette_color(p, 0), REG(p, 0x2131) >> 5 & 1);
     if (screens[1])
@@ -465,18 +479,17 @@ static void line_draw(hd_ppu *p, unsigned y, uint16_t *out)
         if (mode == 7)
             background_7(p, y, layout.planes[0], &layer);
         else
-            background(p, plane, bits, y, layout.planes[plane - 1], &layer);
+            ppu_background(p, plane, bits, y, layout.planes[plane - 1], &layer);
         layer_merge(p, &layer, plane, bits == 8 && REG(p, 0x2130) & 1, screens);
     }
     if (wanted & 0x10) {
-        sprites(p, y, layout.sprites, &layer);
+        ppu_sprites(p, y, layout.sprites, NULL, true, &layer, NULL);
         layer_merge(p, &layer, SPRITES, false, screens);
     }
     colors_finish(p, &main, screens[1], out);
 }
 
-void ppu_draw(hd_ppu *p, const ppu_channel channels[PPU_CHANNELS], uint8_t enabled, ppu_read read, const void *context,
-              uint16_t *picture)
+void ppu_walk(hd_ppu *p, const ppu_channel channels[PPU_CHANNELS], uint8_t enabled, ppu_read read, const void *context, ppu_line *line, void *owner)
 {
     channel_state states[PPU_CHANNELS] = { { 0 } };
     for (unsigned i = 0; i < PPU_CHANNELS; i++)
@@ -487,6 +500,12 @@ void ppu_draw(hd_ppu *p, const ppu_channel channels[PPU_CHANNELS], uint8_t enabl
             if (enabled >> i & 1)
                 channel_step(p, &channels[i], &states[i], read, context);
         }
-        line_draw(p, y, picture + (y - 1) * PPU_WIDTH);
+        line(p, y, owner);
     }
+}
+
+void ppu_draw(hd_ppu *p, const ppu_channel channels[PPU_CHANNELS], uint8_t enabled, ppu_read read, const void *context,
+              uint16_t *picture)
+{
+    ppu_walk(p, channels, enabled, read, context, line_draw, picture);
 }

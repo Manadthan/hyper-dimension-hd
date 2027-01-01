@@ -61,7 +61,7 @@ def test_viewer_uses_the_extracted_files(out):
     text = page.read_text(encoding="utf-8")
     assert "http" not in text                                    # aucune connexion
     names = {p.stem for p in (out / "visionneuse").glob("*.js")}
-    assert names == {"objets", "decors", "ecrans", "textes", "echantillons", "voix"} | {p.name for p in out.glob("combattants/*")}
+    assert names == {"objets", "decors", "ecrans", "textes", "echantillons", "voix", "hd"} | {p.name for p in out.glob("combattants/*")}
 
 
 def test_every_animation_uses_existing_data(tables):

@@ -10,6 +10,7 @@ typedef struct {
     uint8_t flags;         /* octet haut des attributs, combiné par OU exclusif ; bits 6 et 7 : retournée */
     uint16_t tiles;        /* ajouté aux attributs : première tuile */
     uint16_t x, y;
+    uint32_t name;         /* HD_FIGHTER, HD_OBJECT ou 0 : sans effet sur le jeu */
 } hd_sprite;
 
 void sa1_sprite_composite(hd_machine *m, const hd_sprite *sprite);

@@ -8,6 +8,9 @@
     <string name="illisible">Ce fichier n\'a pas pu être lu. Rien n\'a été changé.</string>
     <string name="jouer">Jouer</string>
     <string name="choisir">Choisir la ROM</string>
+    <string name="graphismes_classic">Graphismes : Classic</string>
+    <string name="graphismes_hd">Graphismes : HD</string>
+    <string name="graphismes_hd_carre">Graphismes : HD, points carrés</string>
     <string name="image_tele">Image : proportions d\'un téléviseur</string>
     <string name="image_carre">Image : points carrés</string>
     <string name="volume">Volume : %1$d %%</string>

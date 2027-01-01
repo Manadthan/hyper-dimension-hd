@@ -1,6 +1,6 @@
 # Version Android
 
-Mode Classic : installer, choisir sa ROM, jouer à la manette ou au doigt, mettre à jour. `platform/android/` construit un APK pour ARM64, Android 8 ou plus récent,
+Installer, choisir sa ROM, jouer à la manette ou au doigt, mettre à jour. `platform/android/` construit un APK pour ARM64, Android 8 ou plus récent,
 visé d'abord sur la Retroid Pocket 6. L'APK ne contient rien de la ROM. Le jeu se passe de réseau ; seule la mise à jour s'en sert.
 
 ## Construire
@@ -35,6 +35,8 @@ au-delà sans la lâcher. « ≡ » ouvre le menu. Pas de réglage de leur taill
 
 La première manette est au joueur 1, la deuxième au
 joueur 2. Une manette qui n'a que « retour » pour Select le garde pour le jeu.
+
+**Graphismes** : Classic (par défaut), HD ou HD sans lissage, à l'accueil ou pendant la partie. Le mode HD demande environ quatre fois plus de calcul.
 
 Le menu affiche les mesures des cinq dernières secondes de jeu : images par seconde, images répétées ou sautées, temps du moteur, coupures du son, écran, manettes.
 
@@ -87,6 +89,6 @@ Retroid Pocket 6, version 0.1 : « le jeu fonctionne bien », d'après l'auteur 
 
 ## Limites
 
-- Pas de mode HD ; pas de sauvegarde (la cartouche n'en a pas).
+- Mode HD sans dessins : l'agrandissement provisoire de [hd_mode.md](hd_mode.md). Pas de sauvegarde (la cartouche n'en a pas).
 - Au premier lancement, Android peut afficher un message sur le plein écran. Il prend les appuis tant qu'on ne l'a pas fermé.
 - Maintenir la croix dans un menu fait défiler, comme partout dans Android.

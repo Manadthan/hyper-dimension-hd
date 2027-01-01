@@ -12,6 +12,7 @@ object Native {
     const val TOUCH = 6
     const val CAPTURE = 7
     const val DEFAULT = 8
+    const val GRAPHICS = 9
 
     init {
         System.loadLibrary("SDL3")
