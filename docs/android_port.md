@@ -44,7 +44,8 @@ Le menu affiche les mesures des cinq dernières secondes de jeu : images par sec
 L'application télécharge l'APK, compare son empreinte SHA-256 à celle que donne GitHub, puis Android demande confirmation. La première fois, Android fait aussi autoriser
 l'installation par cette application. La ROM et les réglages restent. Sans réseau, rien ne change pour le jeu.
 
-Publier : augmenter `versionCode` et la version dans `app/build.gradle.kts`, pousser sur `main`, puis `scripts/publish_release.sh notes.md`.
+Publier : augmenter `versionCode` et la version dans `app/build.gradle.kts`, écrire `docs/versions/<version>.md`, pousser sur `main`, puis lancer à la main l'action
+« [Publier la version Android](https://github.com/Manadthan/hyper-dimension-hd/actions/workflows/publier.yml) » (Run workflow). Elle construit l'APK et le publie.
 
 La clé d'essai étant publique, n'importe qui peut signer un APK qu'Android acceptera comme mise à jour : **n'installez que ce qui vient de ce dépôt.** Passer à une clé privée
 demandera de désinstaller une fois l'application, donc de choisir à nouveau la ROM.

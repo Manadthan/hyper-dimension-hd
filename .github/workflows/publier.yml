@@ -1,0 +1,24 @@
+# Construit l'APK et le publie dans les versions du dépôt. Ne part que lancé à la main : onglet Actions, « Publier la version Android », Run workflow.
+name: Publier la version Android
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: publier
+jobs:
+  publier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: SDK Android et sources de SDL
+        run: scripts/bootstrap_android.sh --accepte-licence
+      - name: Construire et publier
+        run: scripts/publish_release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
