@@ -82,6 +82,7 @@ static void drawing_publish(hd_engine *e)
 {
     uint8_t places[HD_DRAWN_MAX];
     e->shown.count = e->shown.beyond_count = 0;
+    e->shown.stage = e->m.wram[G_STAGE];
     for (unsigned i = 0; i < e->prepared.count; i++) {
         const hd_drawn *d = &e->prepared.items[i];
         const uint8_t *o = &e->ppu.oam[4 * d->first];

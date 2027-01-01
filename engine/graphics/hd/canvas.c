@@ -7,7 +7,7 @@
 #include <string.h>
 
 enum { S = CANVAS_SCALE, W = CANVAS_WIDE, FULL = 248 };   /* une composante va de 0 à 248 : cinq bits de la console, et trois de plus */
-enum { LUT_DIRECT = 1, LUT_IMAGES = 2, LUTS = LUT_IMAGES + CANVAS_IMAGES };
+enum { LUT_DIRECT = 1, LUT_IMAGES = 2, LUT_PLANES = LUT_IMAGES + CANVAS_IMAGES, LUTS = LUT_PLANES + CANVAS_PLANES };
 
 #define REG(l, address) PPU_REG((l)->registers, address)
 
@@ -18,6 +18,7 @@ void canvas_init(hd_canvas *c, const hd_machine *machine, const hd_drawing *show
     c->shown = shown;
     c->pack = pack;
     c->options = options;
+    c->stage = -1;
     c->width = options.wide ? PPU_WIDE : PPU_WIDTH;
     for (unsigned y = 0; y < PPU_HEIGHT; y++)
         c->lines[y].registers[0] = 0x80;           /* écran éteint tant que rien n'a été reçu */
@@ -68,6 +69,8 @@ static int shift_within(int at)
 {
     return at < PPU_MARGIN ? PPU_MARGIN - at : at > LAST + 1 - PPU_MARGIN ? LAST + 1 - PPU_MARGIN - at : 0;
 }
+
+static void stage_take(hd_canvas *c);
 
 /* L'image large montre 46 points de plus de chaque côté. Les décors à plans font 512 points, et la position va de 0 à 255 : près d'un bord, l'image s'arrête
  * au bout du décor, et c'est le combat qui s'y déplace. */
@@ -172,6 +175,7 @@ void canvas_take(hd_ppu *p, unsigned y, void *canvas)
         c->palette_count = 0;
         images_find(c);
         scene_read(c);
+        stage_take(c);
     }
     memcpy(l->registers, p->registers, sizeof l->registers);
     for (unsigned i = 0; i < PPU_BACKDROP; i++)
@@ -187,6 +191,7 @@ void canvas_take(hd_ppu *p, unsigned y, void *canvas)
         PPU_REG(l->registers, 0x212C) &= (uint8_t)~0x10;
     unsigned wanted = wanted_layers(l);
     l->open = c->fight && wanted & 0x13;           /* le bandeau n'emploie que le troisième plan */
+    l->drawn[0] = l->drawn[1] = false;
     l->from = c->options.wide ? -PPU_MARGIN + (l->open ? c->shift : 0) : 0;
     c->slid |= l->open && c->shift;
     if (line_is_7(l)) {
@@ -194,14 +199,21 @@ void canvas_take(hd_ppu *p, unsigned y, void *canvas)
         l->trip.x += l->from * l->trip.step_x;
         l->trip.y += l->from * l->trip.step_y;
         c->used[1][row] = wanted & 1;
+        l->drawn[0] = c->stage >= 0 && c->planes[HD_FLOOR - 1].present;
     } else {
         for (unsigned plane = 1; plane <= 4; plane++) {
             if (!l->layout.bits[plane - 1] || !(wanted >> (plane - 1) & 1))
                 continue;
             layer_line *out = &c->layers[plane][row];
             ppu_view view = plane_view(c, l, p->scroll[plane - 1].across);
-            ppu_background(p, plane, l->layout.bits[plane - 1], y, l->layout.planes[plane - 1], view, out);
             c->slid |= c->options.wide && view.from != -PPU_MARGIN;
+            if (plane <= 2 && c->stage >= 0 && c->planes[plane - 1].present && ppu_mosaic(p, plane) == 1) {
+                ppu_background_places(p, plane, y, l->layout.planes[plane - 1], view, &c->places[plane - 1][row]);
+                l->drawn[plane - 1] = c->used[plane][row] = true;
+                memset(out->index, 0, sizeof out->index);
+                continue;
+            }
+            ppu_background(p, plane, l->layout.bits[plane - 1], y, l->layout.planes[plane - 1], view, out);
             if (c->options.wide && !l->open)
                 margins_clear(out);
             c->used[plane][row] = line_used(c, out);
@@ -324,6 +336,24 @@ static bool layer_enlarge(const hd_canvas *c, unsigned layer, unsigned row, big_
     return true;
 }
 
+/* Un plan du décor, par son dessin : mêmes places et mêmes profondeurs que les tuiles d'origine. */
+static void plane_paint(const hd_canvas *c, unsigned plane, unsigned row, big_lines *out)
+{
+    const ppu_places *from = &c->places[plane - 1][row];
+    const canvas_plane *drawing = &c->planes[plane - 1];
+    for (unsigned x = 0, end; x < c->width; x = end) {
+        /* Une suite de points voisins dans la carte se copie d'un coup. */
+        for (end = x + 1; end < c->width && from->y[end] == from->y[x] && from->x[end] == from->x[end - 1] + 1;)
+            end++;
+        for (unsigned j = 0; j < S; j++)
+            memcpy(&out->key[j][S * x], &drawing->points[from->y[x] * S + j][from->x[x] * S], S * (end - x));
+    }
+    for (unsigned x = 0; x < c->width; x++)
+        memset(&out->value[0][S * x], from->depth[x], S);
+    for (unsigned j = 1; j < S; j++)
+        memcpy(out->value[j], out->value[0], W);
+}
+
 /* --- Entre deux lignes de la console. La ligne HD j est à trois ou un huitièmes du chemin vers la ligne voisine. */
 
 static int toward(unsigned j) { return j == 0 || j == S - 1 ? 3 : 1; }
@@ -339,9 +369,11 @@ static const canvas_line *line_toward(const hd_canvas *c, unsigned row, unsigned
 static int64_t eighths(int64_t here, int64_t there, unsigned j) { return here * (8 - toward(j)) + there * toward(j); }
 
 /* Décors 6 à 8 : la mer occupe la moitié haute de la carte, et c'est un motif de 512 points ; l'image large en voit les répétitions. */
-static uint8_t point_7(const hd_canvas *c, int x, int y)
+static uint8_t point_7(const hd_canvas *c, bool drawn, int x, int y)
 {
     enum { SEA = (512 << 8) - 1 };
+    if (drawn)                                     /* x et y sont en 256es de point */
+        return c->planes[HD_FLOOR - 1].points[(y & SEA) * S >> 8][(x & SEA) * S >> 8];
     return c->sea ? ppu_point_7(c->ppu, x & SEA, y & SEA) : ppu_point_7(c->ppu, x, y);
 }
 
@@ -350,7 +382,7 @@ static void layer_7(const hd_canvas *c, unsigned row, big_lines *out)
     enum { JUMP = 32 << 8, TURN = 256 };           /* au-delà, les deux lignes ne montrent pas la même surface */
     const ppu_trip *t = &c->lines[row].trip;
     unsigned mosaic = REG(&c->lines[row], 0x2106) & 1 ? (REG(&c->lines[row], 0x2106) >> 4) + 1u : 1;
-    bool fine = c->options.fine && mosaic == 1;
+    bool fine = c->options.fine && mosaic == 1, drawn = c->lines[row].drawn[0];
     for (unsigned j = 0; j < S; j++) {
         const canvas_line *l = line_toward(c, row, j);
         const ppu_trip *o = l && line_is_7(l) ? &l->trip : t;
@@ -364,13 +396,13 @@ static void layer_7(const hd_canvas *c, unsigned row, big_lines *out)
         } else if (!fine) {
             for (unsigned i = 0; i < S * c->width; i++) {
                 int point = (int)(i / S) + c->lines[row].from, back = (point % (int)mosaic + (int)mosaic) % (int)mosaic, at = (int)(i / S) - back;
-                out->key[0][i] = point_7(c, t->x + at * t->step_x, t->y + at * t->step_y);
+                out->key[0][i] = point_7(c, drawn, t->x + at * t->step_x, t->y + at * t->step_y);
             }
         } else {
             x -= 3 * step_x;                       /* le point de la console est au milieu des quatre points HD */
             y -= 3 * step_y;
             for (unsigned i = 0; i < S * c->width; i++, x += 2 * step_x, y += 2 * step_y)
-                out->key[j][i] = point_7(c, (int)(x >> 6), (int)(y >> 6));
+                out->key[j][i] = point_7(c, drawn, (int)(x >> 6), (int)(y >> 6));
         }
         memset(out->value[j], c->lines[row].layout.planes[0][0], W);
     }
@@ -528,21 +560,27 @@ static uint32_t follow(const rgb_color *art, const rgb_color *reference, const r
 
 static unsigned cgram_word(const uint8_t *cgram, unsigned index) { return cgram[2 * index] | (unsigned)cgram[2 * index + 1] << 8; }
 
-/* Couleurs normales d'un personnage, dans la ROM du joueur : première variante de sa palette ($09:8000, cinq octets par entrée). */
-static bool reference_palette(const hd_machine *m, uint32_t name, rgb_color out[16])
+/* Couleurs pour lesquelles une image est dessinée, lues dans la ROM du joueur ($09:8000, cinq octets par entrée : adresse, puis taille). Rend leur nombre, au plus
+ * `most` ; 0 si l'image n'en nomme pas, ou si cette palette est compressée ou n'existe pas. */
+static unsigned reference_palette(const hd_machine *m, unsigned number, uint16_t *out, unsigned most)
 {
-    if (name >> 28 != 1)
-        return false;
-    uint32_t address = hd_r24(m, 0x098000 + 5 * (64 + 16 * (name >> 16 & 15)));
-    for (unsigned i = 0; i < 16; i++)
-        out[i] = word_rgb(hd_r16(m, address + 2 * i));
-    return true;
+    enum { NUMBERS = 400 };
+    if (!number || number >= NUMBERS)
+        return 0;
+    uint32_t entry = 0x098000 + 5 * number, address = hd_r24(m, entry), size = hd_r16(m, entry + 3);
+    unsigned count = !address || address == 0xFFFFFF ? 0 : size / 2 < most ? size / 2 : most;
+    for (unsigned i = 0; i < count; i++)
+        out[i] = hd_r16(m, address + 2 * i);
+    return count;
 }
 
 static void image_colors(const hd_canvas *c, const canvas_image *image, const uint8_t *cgram, uint32_t lut[PACK_COLORS])
 {
+    uint16_t words[16] = { 0 };
+    bool known = reference_palette(c->machine, image->image.palette, words, 16);
     rgb_color reference[16];
-    bool known = reference_palette(c->machine, image->drawn.name, reference);
+    for (unsigned i = 0; i < 16; i++)
+        reference[i] = word_rgb(words[i]);
     for (unsigned k = 0; k < image->image.color_count; k++) {
         const uint8_t *e = image->image.colors + 4 * k;
         rgb_color art = { { (float)to_full(e[0]), (float)to_full(e[1]), (float)to_full(e[2]) } };
@@ -556,6 +594,99 @@ static void image_colors(const hd_canvas *c, const canvas_image *image, const ui
         /* Sans référence, la couleur du jeu si elle est nommée, sinon celle du dessin. */
         bool follows = known && source < 16;
         lut[k + 1] = follow(follows || !source ? &art : &now, follows ? &reference[source] : source ? &now : &art, source ? &now : &art);
+    }
+}
+
+/* --- Dessins du décor */
+
+enum { STAGE_COLORS = 128 };
+
+/* Couleurs que le jeu fait tourner (stage_animate) : feux, éclairs, lueurs. Un dessin ne les suit que s'il les nomme. */
+static bool color_turns(int stage, unsigned index)
+{
+    unsigned at = index & 15;
+    if (stage == 12)
+        return index >= 64 && index < 112 && at >= 9;
+    if (stage >= 13 && stage <= 15)
+        return index >= 70 && index < 80;
+    if (stage == 16 && index >= 80 && index < 112 && at >= 10)
+        return true;
+    return (stage == 16 || stage == 17) && ((index >= 32 && index < 80 && at >= 3 && at <= 12) || (index >= 123 && index <= 126));
+}
+
+static void plane_colors(const hd_canvas *c, int stage, const pack_image *image, canvas_plane *out)
+{
+    uint16_t words[STAGE_COLORS] = { 0 };
+    unsigned first = stage == 12 ? 48 : 32, end = first + reference_palette(c->machine, image->palette, words + first, STAGE_COLORS - first);
+    out->color_count = image->color_count;
+    for (unsigned k = 0; k < image->color_count; k++) {
+        const uint8_t *e = image->colors + 4 * k;
+        rgb_color art = { { (float)to_full(e[0]), (float)to_full(e[1]), (float)to_full(e[2]) } };
+        unsigned source = e[3] < STAGE_COLORS ? e[3] : 0;
+        float best = 0;
+        for (unsigned i = first; !source && i < end; i++) {
+            rgb_color old = word_rgb(words[i]);
+            if (!(i & 15) || color_turns(stage, i))
+                continue;
+            if (!out->sources[k + 1] || apart(&art, &old) < best) {
+                out->sources[k + 1] = (uint8_t)i;
+                best = apart(&art, &old);
+            }
+        }
+        if (source)
+            out->sources[k + 1] = (uint8_t)source;
+        memcpy(out->colors[k + 1], e, 3);
+        out->references[k + 1] = words[out->sources[k + 1]];
+    }
+}
+
+/* Étale le dessin : quelle que soit son échelle, un point de la carte fait ensuite S points de côté. */
+static void plane_spread(const hd_pack *pack, const pack_image *image, canvas_plane *out)
+{
+    uint8_t row[PACK_SIDE_MAX];
+    uint16_t places[CANVAS_MAP];
+    for (unsigned x = 0; x < CANVAS_MAP; x++)
+        places[x] = (uint16_t)(x * image->scale / S % image->width);
+    for (unsigned y = 0; y < CANVAS_MAP; y++) {
+        unsigned from = y * image->scale / S % image->height;
+        if (y && from == (y - 1) * image->scale / S) {
+            memcpy(out->points[y], out->points[y - 1], CANVAS_MAP);
+            continue;
+        }
+        pack_row(pack, image, from, row);
+        for (unsigned x = 0; x < CANVAS_MAP; x++)
+            out->points[y][x] = row[places[x]];
+    }
+}
+
+/* Au premier affichage d'un décor, prépare ses dessins. */
+static void stage_take(hd_canvas *c)
+{
+    int stage = hd_r8(c->machine, G_MODE) == 1 ? c->shown->stage : -1;
+    if (!c->pack || stage < 0 || stage == c->stage) {
+        c->stage = c->pack ? stage : -1;
+        return;
+    }
+    c->stage = stage;
+    for (unsigned plane = 1; plane <= CANVAS_PLANES; plane++) {
+        canvas_plane *out = &c->planes[plane - 1];
+        pack_image image;
+        out->present = pack_find(c->pack, HD_STAGE(stage, plane), &image);
+        if (!out->present)
+            continue;
+        memset(out->sources, 0, sizeof out->sources);
+        plane_colors(c, stage, &image, out);
+        plane_spread(c->pack, &image, out);
+    }
+}
+
+static void plane_lut(const canvas_plane *plane, const uint8_t *cgram, uint32_t lut[PACK_COLORS])
+{
+    for (unsigned k = 1; k <= plane->color_count; k++) {
+        const uint8_t *e = plane->colors[k];
+        rgb_color art = { { (float)to_full(e[0]), (float)to_full(e[1]), (float)to_full(e[2]) } };
+        rgb_color reference = word_rgb(plane->references[k]), now = word_rgb(cgram_word(cgram, plane->sources[k]));
+        lut[k] = plane->sources[k] ? follow(&art, &reference, &now) : follow(&art, &art, &art);
     }
 }
 
@@ -583,6 +714,10 @@ static void luts_make(const hd_canvas *c, brush *b, unsigned palette)
     }
     for (unsigned i = 0; i < c->image_count; i++)
         image_colors(c, &c->images[i], cgram, b->luts[LUT_IMAGES + i]);
+    for (unsigned i = 0; c->stage >= 0 && i < CANVAS_PLANES; i++) {
+        if (c->planes[i].present)
+            plane_lut(&c->planes[i], cgram, b->luts[LUT_PLANES + i]);
+    }
 }
 
 static int floor_div(int a, int b) { return a / b - (a % b < 0); }
@@ -747,11 +882,17 @@ static void line_paint(const hd_canvas *c, unsigned row, brush *b, uint32_t *out
     for (unsigned plane = 1; plane <= 4; plane++) {
         if (!l->layout.bits[plane - 1] || !(wanted >> (plane - 1) & 1))
             continue;
+        bool drawn = plane <= 2 && l->drawn[plane - 1];
         if (line_is_7(l))
             layer_7(c, row, &b->layer);
+        else if (drawn)
+            plane_paint(c, plane, row, &b->layer);
         else if (!layer_enlarge(c, plane, row, &b->layer))
             continue;
-        memset(b->lut, l->layout.bits[plane - 1] == 8 && REG(l, 0x2130) & 1 ? LUT_DIRECT : 0, sizeof b->lut);
+        if (drawn)
+            memset(b->lut, LUT_PLANES + (int)(line_is_7(l) ? HD_FLOOR : plane) - 1, sizeof b->lut);
+        else
+            memset(b->lut, l->layout.bits[plane - 1] == 8 && REG(l, 0x2130) & 1 ? LUT_DIRECT : 0, sizeof b->lut);
         layer_merge(c, row, plane, b);
     }
     if (wanted & 0x10 && sprites_paint(c, row, b))

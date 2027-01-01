@@ -9,12 +9,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Un plan de décor : 1 ou 2 pour les plans de la console, HD_FLOOR pour le sol en perspective. Dessin entier, ancre en 0, 0. */
+#define HD_STAGE(stage, plane) (0x30000000u | (uint32_t)(stage) << 16 | (uint32_t)(plane))
+enum { HD_FLOOR = 3 };
+
 enum { PACK_COLORS = 256, PACK_SIDE_MAX = 4096, PACK_SCALE_MAX = 16 };
 
 typedef struct {
-    uint32_t name;             /* HD_FIGHTER ou HD_OBJECT (machine.h) */
+    uint32_t name;             /* HD_FIGHTER, HD_OBJECT (machine.h) ou HD_STAGE */
     unsigned scale;            /* points HD pour un point d'origine */
     unsigned width, height;
+    unsigned palette;          /* numéro, dans la ROM du joueur, de la palette d'origine pour laquelle il est dessiné ; 0 : inconnue */
     int anchor_x, anchor_y;    /* point d'ancrage dans l'image, en points HD */
     const uint8_t *colors;     /* 4 octets par couleur : rouge, vert, bleu, couleur d'origine qu'elle suit (0 : la plus proche) */
     unsigned color_count;      /* la couleur k du fichier porte l'indice k + 1 ; 0 : transparent */

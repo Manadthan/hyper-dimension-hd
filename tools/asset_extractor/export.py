@@ -147,7 +147,7 @@ def stages(rom: RomImage, out: Path) -> dict:
         for name, image in picture.layers.items():
             _png(folder / f"{number:02}_{name}.png", image, picture.palette)
         s = picture.stage
-        entries.append({"numero": number, "mode": s.mode, "routine": s.routine, "ressource": s.resource, "palette": s.palette,
+        entries.append({"numero": number, "carte": f"${s.map:06X}", "animees": t.turning_colors(number), "mode": s.mode, "routine": s.routine, "ressource": s.resource, "palette": s.palette,
                         "plans": {name: f"{number:02}_{name}.png" for name in picture.layers}})
     write_json(folder / "decors.json", entries)
     return {"decors": STAGE_COUNT}

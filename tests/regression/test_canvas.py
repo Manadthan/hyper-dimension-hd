@@ -5,7 +5,7 @@ import os
 import pytest
 from local_rom import PATH, TRACE_REASON
 
-from sprite_converter.art import load_folder
+from sprite_converter.art import load_fighters
 from sprite_converter.pack import build
 from sprite_converter.png import Picture, write_png
 from verification import canvas, engine
@@ -20,7 +20,7 @@ def results():
 
 
 def test_plain_hd_is_the_classic_picture(results):
-    """Tous les combattants passent par le chemin des dessins HD : place, retournement, ordre, couleurs, mélanges."""
+    """Combattants, objets et décors passent par le chemin des dessins HD : place, retournement, ordre, couleurs, mélanges."""
     assert {name: bad for name, r in results.items() if (bad := [p.number for p in r if p.wrong])} == {}
     assert sum(len(r) for r in results.values()) > 11_000
 
@@ -34,6 +34,11 @@ def test_wide_picture_keeps_the_classic_one_in_its_middle(results):
 def test_fighters_really_come_from_the_pack(results):
     assert all(sum(p.images for p in r) > 400 for name, r in results.items() if name.startswith(("sol", "vol", "techniques", "continuer")))
     assert sum(p.images for r in results.values() for p in r) > 9_000
+
+
+def test_objects_and_stages_really_come_from_the_pack(results):
+    assert sum(p.objects for r in results.values() for p in r) > 1_000
+    assert sum(p.lines for r in results.values() for p in r) > 800_000
 
 
 def test_bigger_drawings_cover_the_same_points(tmp_path):
@@ -52,7 +57,7 @@ def squares(folder, size, color):
         for n in range(200):
             (folder / fighter / f"{n:03}.png").write_bytes(write_png(Picture(size, size, bytes(color) * size * size)))
         (folder / fighter / "dessins.json").write_text(json.dumps({"echelle": 4, "ancres": {f"{n:03}": [size // 2, size] for n in range(200)}}))
-    images, problems = load_folder(folder)
+    images, problems = load_fighters(folder)
     assert len(images) == 400 and not problems
     pack = folder / "carres.hdpack"
     pack.write_bytes(build(images))

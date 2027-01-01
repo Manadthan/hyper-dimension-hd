@@ -30,6 +30,14 @@ mode_layout ppu_layout(const hd_ppu *p);
 unsigned ppu_mosaic(const hd_ppu *p, unsigned plane);   /* côté des blocs, 1 sans mosaïque */
 void ppu_background(const hd_ppu *p, unsigned plane, unsigned bits, unsigned y, const uint8_t depths[2], ppu_view view, layer_line *out);
 
+/* D'où vient chaque point d'une ligne de plan : sa place dans la carte, et la profondeur que lui donne sa tuile, qu'elle soit vide ou non à cet endroit. Sans mosaïque. */
+typedef struct {
+    uint16_t x[PPU_WIDE], y[PPU_WIDE];
+    uint8_t depth[PPU_WIDE];
+} ppu_places;
+
+void ppu_background_places(const hd_ppu *p, unsigned plane, unsigned y, const uint8_t depths[2], ppu_view view, ppu_places *out);
+
 /* Mode 7 : point de la carte montré à gauche de la ligne y, et pas d'un point au suivant, en 256es de point. */
 typedef struct {
     int x, y, step_x, step_y;

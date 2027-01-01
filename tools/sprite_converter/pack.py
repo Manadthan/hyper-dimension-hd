@@ -1,16 +1,26 @@
 """Paquet d'images HD, tel que le lit engine/graphics/hd/pack.c."""
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass, field
 
-MAGIC = b"HDPACK1\n"
+MAGIC = b"HDPACK2\n"
 MAX_COLORS, MAX_SIDE, MAX_SCALE = 255, 4096, 16
 Color = tuple[int, int, int, int]                  # rouge, vert, bleu, couleur d'origine suivie (0 : la plus proche)
 
 
 def fighter_name(character: int, image: int) -> int:
     return 1 << 28 | character << 16 | image
+
+
+def object_name(kind: int, sequence: int, image: int) -> int:
+    return 2 << 28 | kind << 16 | sequence << 8 | image
+
+
+def stage_name(stage: int, plane: int) -> int:
+    """`plane` : 1 ou 2, ou 3 pour le sol en perspective."""
+    return 3 << 28 | stage << 16 | plane
 
 
 @dataclass
@@ -21,20 +31,15 @@ class Art:
     anchor: tuple[int, int]                        # en points HD
     colors: list[Color]
     rows: list[bytes] = field(repr=False)
+    palette: int = 0                               # numéro de la palette du jeu pour laquelle elle est dessinée ; 0 : inconnue
+
+
+_RUNS = re.compile(rb"(\0{0,255})([^\0]{0,255})", re.S)
 
 
 def encode_row(row: bytes) -> bytes:
     """(points vides, points peints, leurs indices), puis 0, 0."""
-    out, at, width = bytearray(), 0, len(row.rstrip(b"\0"))
-    while at < width:
-        empty = at
-        while row[at] == 0 and at - empty < 255:
-            at += 1
-        painted = at
-        while at < width and row[at] and at - painted < 255:
-            at += 1
-        out += bytes((painted - empty, at - painted)) + row[painted:at]
-    return bytes(out) + b"\0\0"
+    return b"".join(bytes((len(m[1]), len(m[2]))) + m[2] for m in _RUNS.finditer(row.rstrip(b"\0")) if m[0]) + b"\0\0"
 
 
 def build(images: list[Art]) -> bytes:
@@ -42,7 +47,7 @@ def build(images: list[Art]) -> bytes:
     if len({a.name for a in images}) != len(images):
         raise ValueError("deux dessins pour la même image")
     data, entries, known = bytearray(), [], {}
-    start = len(MAGIC) + 4 + 22 * len(images)
+    start = len(MAGIC) + 4 + 24 * len(images)
 
     def place(block: bytes) -> int:
         """Les blocs identiques, par exemple les palettes, ne sont écrits qu'une fois."""
@@ -57,5 +62,5 @@ def build(images: list[Art]) -> bytes:
             raise ValueError(f"image {a.name:08X} hors limites")
         colors = place(b"".join(map(bytes, a.colors)))
         rows = place(b"".join(struct.pack("<I", place(encode_row(row))) for row in a.rows))
-        entries.append(struct.pack("<IBBHHhhII", a.name, a.scale, len(a.colors), width, height, *a.anchor, colors, rows))
+        entries.append(struct.pack("<IBBHHhhHII", a.name, a.scale, len(a.colors), width, height, *a.anchor, a.palette, colors, rows))
     return MAGIC + struct.pack("<I", len(images)) + b"".join(entries) + bytes(data)

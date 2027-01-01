@@ -295,7 +295,13 @@ static void canvas_run(hd_engine *e, FILE *play, unsigned last, unsigned step, c
             }
             e->painter = NULL;
             e->ppu = after;
-            printf("%u %d %d %u %ld %d\n", image, hd_r8(&e->m, G_FRAME_MODE), wrong, canvas.image_count, spent, moved);
+            unsigned objects = 0, lines = 0;
+            for (unsigned i = 0; i < canvas.image_count; i++)
+                objects += canvas.images[i].drawn.name >> 28 == 2;
+            for (unsigned y = 0; y < PPU_HEIGHT; y++)
+                lines += canvas.lines[y].drawn[0] + canvas.lines[y].drawn[1];
+            printf("%u %d %d %u %ld %d %u %u %d\n", image, hd_r8(&e->m, G_FRAME_MODE), wrong, canvas.image_count, spent, moved, objects, lines,
+                   lines ? canvas.stage : -1);
             if (folder) {
                 char name[32];
                 snprintf(name, sizeof name, "hd_%u.bin", image);

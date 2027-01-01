@@ -218,27 +218,41 @@ static unsigned mosaic_line(const hd_ppu *p, unsigned plane, unsigned y)
     return y - (y - 1) % ppu_mosaic(p, plane);
 }
 
+/* Une case d'un plan : le défilement qui vaut pour elle, et son mot dans la carte. */
+typedef struct {
+    unsigned sx, sy, word;
+} plane_cell;
+
+static plane_cell cell_read(const hd_ppu *p, unsigned plane, int cell, unsigned y)
+{
+    plane_cell c = { p->scroll[plane - 1].across, p->scroll[plane - 1].down + y, 0 };
+    if ((REG(p, 0x2105) & 7) == 2 && cell) {       /* le troisième plan donne un défilement par colonne */
+        unsigned column = (p->scroll[2].across >> 3) + (unsigned)cell - 1;
+        unsigned h = map_word(p, 3, column, p->scroll[2].down >> 3), v = map_word(p, 3, column, (p->scroll[2].down + 8u) >> 3);
+        if (h >> (12 + plane) & 1)
+            c.sx = h & 0x3F8;
+        if (v >> (12 + plane) & 1)
+            c.sy = v + y;
+    }
+    c.word = map_word(p, plane, (c.sx >> 3) + (unsigned)cell, c.sy >> 3);
+    return c;
+}
+
+static int first_cell(ppu_view view, unsigned fine) { return (view.from + (int)fine + 8 * PPU_WIDE) / 8 - PPU_WIDE; }
+static int cell_count(ppu_view view) { return ((int)view.width + 14) / 8; }
+
 void ppu_background(const hd_ppu *p, unsigned plane, unsigned bits, unsigned y, const uint8_t depths[2], ppu_view view, layer_line *out)
 {
     unsigned base = (REG(p, 0x210B + (plane - 1) / 2) >> 4 * ((plane - 1) & 1) & 15u) << 13, mode = REG(p, 0x2105) & 7;
-    unsigned across = p->scroll[plane - 1].across, down = p->scroll[plane - 1].down, fine = across & 7;
+    unsigned fine = p->scroll[plane - 1].across & 7;
     unsigned first = mode == 0 ? 32 * (plane - 1) : 0;
     y = mosaic_line(p, plane, y);
     memset(out->index, 0, sizeof out->index);
-    int first_cell = (view.from + (int)fine + 8 * PPU_WIDE) / 8 - PPU_WIDE, cells = ((int)view.width + 14) / 8;
-    for (int cell = first_cell; cell < first_cell + cells; cell++) {
-        unsigned sx = across, sy = down + y;
-        if (mode == 2 && cell) {                   /* le troisième plan donne un défilement par colonne */
-            unsigned column = (p->scroll[2].across >> 3) + (unsigned)cell - 1;
-            unsigned h = map_word(p, 3, column, p->scroll[2].down >> 3), v = map_word(p, 3, column, (p->scroll[2].down + 8u) >> 3);
-            if (h >> (12 + plane) & 1)
-                sx = h & 0x3F8;
-            if (v >> (12 + plane) & 1)
-                sy = v + y;
-        }
-        unsigned word = map_word(p, plane, (sx >> 3) + (unsigned)cell, sy >> 3);
+    for (int cell = first_cell(view, fine), end = cell + cell_count(view); cell < end; cell++) {
+        plane_cell c = cell_read(p, plane, cell, y);
+        unsigned word = c.word;
         uint8_t points[8];
-        if (!tile_line(p, base + (word & 0x3FF) * 8 * bits, word & 0x8000 ? 7 - (sy & 7) : sy & 7, bits, points))
+        if (!tile_line(p, base + (word & 0x3FF) * 8 * bits, word & 0x8000 ? 7 - (c.sy & 7) : c.sy & 7, bits, points))
             continue;
         unsigned palette = bits == 8 ? 0 : first + ((word >> 10 & 7) << bits);
         for (unsigned k = 0; k < 8; k++) {
@@ -251,6 +265,23 @@ void ppu_background(const hd_ppu *p, unsigned plane, unsigned bits, unsigned y, 
         }
     }
     mosaic_apply(p, plane, view, out);
+}
+
+void ppu_background_places(const hd_ppu *p, unsigned plane, unsigned y, const uint8_t depths[2], ppu_view view, ppu_places *out)
+{
+    unsigned fine = p->scroll[plane - 1].across & 7, screen = REG(p, 0x2106 + plane);
+    unsigned wide = screen & 1 ? 511 : 255, tall = screen & 2 ? 511 : 255;
+    for (int cell = first_cell(view, fine), end = cell + cell_count(view); cell < end; cell++) {
+        plane_cell c = cell_read(p, plane, cell, y);
+        for (unsigned k = 0; k < 8; k++) {
+            unsigned x = (unsigned)(8 * cell + (int)k - (int)fine - view.from);
+            if (x < view.width) {
+                out->x[x] = (uint16_t)(((c.sx & ~7u) + 8 * (unsigned)cell + k) & wide);
+                out->y[x] = (uint16_t)(c.sy & tall);
+                out->depth[x] = depths[c.word >> 13 & 1];
+            }
+        }
+    }
 }
 
 static int sign_extend(unsigned value, unsigned bits)

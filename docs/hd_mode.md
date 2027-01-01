@@ -1,7 +1,7 @@
 # Mode HD
 
-Le jeu reste celui du mode Classic, sans une instruction de différence ; seul l'affichage change. **12 images de Goku sur 169 sont
-redessinées** (garde, pas, accroupi, élan, recul, direct : 000 à 006, 013 à 015, 056 et 074), dans `assets/hd/combattants/goku` ; aucune autre ne l'est encore.
+Le jeu reste celui du mode Classic, sans une instruction de différence ; seul l'affichage change. **24 images de Goku sur 169 sont
+redessinées** (garde, pas, saut, roulade, accroupi, gardes, premiers coups : 000 à 016, 021, 022, 056, 070, 071, 074 et 189), dans `assets/hd/combattants/goku` ; aucune autre ne l'est encore.
 
 ## Ce que l'on voit aujourd'hui
 
@@ -11,7 +11,8 @@ L'image fait 1024 × 896, quatre points sur quatre pour chaque point de la conso
 |---|---|
 | combattants | le dessin du paquet s'il existe ; sinon l'original agrandi |
 | sol en perspective, rayons, halos, fenêtres | calculés à la taille HD : plus de détail que l'original, sans rien inventer |
-| décors, effets, textes, interface | agrandis |
+| objets, projectiles, effets ; plans des décors | le dessin du paquet s'il existe ; sinon agrandis. **Aucun n'est encore dessiné** |
+| textes, interface | agrandis |
 | sprites trop nombreux sur une ligne | tous montrés ; la console en cachait |
 
 L'agrandissement suit les contours (Scale2x appliqué deux fois). **C'est un remplacement provisoire, pas le but** : le cahier des charges demande des images redessinées.
@@ -75,32 +76,70 @@ Le jeu change les couleurs d'un combattant : second joueur, décor de nuit, écl
 plus proche, ou celle que fixe `"couleurs": {"#rrvvbb": n}` dans `dessins.json`. Quand le jeu garde les couleurs d'origine, le dessin est montré tel quel. Sinon il est
 éclairci, assombri ou teinté comme elle, et devient noir ou blanc quand elle le devient. `controler` ne peut pas voir une mauvaise liaison : comparer le second joueur, en jeu.
 
+## Dessiner un objet, un projectile ou un effet
+
+Comme un combattant : même règles de PNG, d'ancre, de copies et de couleurs. Un fichier s'appelle `SS_II.png` : la suite, puis l'image dans cette suite.
+
+```bash
+python3 -m sprite_converter gabarits objets/goku 1 2     # suites 1 et 2 ; sans numéro, toutes
+python3 -m sprite_converter gabarits objets/communs      # étincelles, poussière, éclats : à tous les combattants
+# enregistrer sous assets/hd/objets/goku/01_00.png, avec son dessins.json
+```
+
+`"palettes": {"01": 280}`, rempli par le gabarit, dit quelle palette du jeu emploie chaque suite : c'est à elle que les couleurs du dessin sont comparées.
+Les grands rayons n'ont pas d'image : le jeu les fait en éclaircissant une zone de l'écran. Le mode HD les calcule déjà à sa taille ; seuls leurs bouts sont des objets.
+
+## Dessiner un décor
+
+Un décor a deux plans, dessinés entiers : `plan1` devant, `plan2` derrière ; au-dessus de la mer, `plan1` est le ciel et `sol` la mer, vue en perspective.
+
+```bash
+python3 -m sprite_converter gabarits decors/00           # guides dans reports/gabarits/decors/00 : plan1.png, plan2.png et couleurs.txt
+# enregistrer sous assets/hd/decors/00/plan1.png et plan2.png, avec son dessins.json
+```
+
+| Plan | Taille à l'échelle 4 |
+|---|---|
+| décors 0 à 2 et 9 à 17, `plan1` et `plan2` ; ciel des décors 6 à 8 | 2048 × 1024 |
+| décors 3 à 5 | 1024 × 1024 |
+| `sol` des décors 6 à 8 | 2048 × 2048 |
+
+- Le guide n'est pas pâli : là où `plan1` est vide, on voit `plan2`. Un dessin doit garder ce vide, et peut en changer le contour.
+- Échelle de 1 à 4, 255 couleurs par plan, mêmes règles de PNG. Un plan peut être remplacé sans l'autre.
+- Le bord droit continue sur le bord gauche : la console répète ses plans, surtout le ciel et la mer. Les deux bords doivent se raccorder.
+- Le jeu décide, case par case de 8 points d'origine, si un plan passe devant les combattants. Le dessin garde ces cases : un objet du premier plan reste à sa place.
+- `"aussi": [1, 2]` : les décors 1 et 2 sont le décor 0 sous une autre lumière. Ils montrent le même dessin, aux couleurs du soir ou de la nuit, tant qu'ils n'ont pas le leur.
+  Le premier plan du décor 5 diffère un peu de ceux des décors 3 et 4.
+- Les lueurs et éclairs des décors 12 à 17 sont des couleurs que le jeu fait tourner. Une couleur du dessin n'y participe que si `"couleurs": {"#rrvvbb": n}` la lie à l'une de celles
+  que `guides/couleurs.txt` dit « animée ». Sinon elle reste fixe.
+
 ## Le paquet `.hdpack`
 
 Un seul fichier, lu sans copie. Entiers petit-boutistes.
 
 | Place | Contenu |
 |---|---|
-| 0 | `HDPACK1` et un saut de ligne, puis le nombre d'images sur 4 octets |
-| 12 | une entrée de 22 octets par image, dans l'ordre des noms : nom (4), échelle (1), nombre de couleurs (1), largeur, hauteur, ancre x, ancre y (2 chacun), place des couleurs (4), place des lignes (4) |
+| 0 | `HDPACK2` et un saut de ligne, puis le nombre d'images sur 4 octets |
+| 12 | une entrée de 24 octets par image, dans l'ordre des noms : nom (4), échelle (1), nombre de couleurs (1), largeur, hauteur, ancre x, ancre y, palette d'origine (2 chacun), place des couleurs (4), place des lignes (4) |
 | ensuite | couleurs : rouge, vert, bleu, couleur d'origine suivie (0 : la plus proche) ; lignes : (points vides, points peints, leurs indices)…, finies par 0, 0 |
 
-Nom d'un combattant : `0x10000000 | personnage << 16 | image`. D'un objet : `HD_OBJECT` dans `machine.h`. Un fichier abîmé est refusé à l'ouverture, et le jeu continue sans lui.
+Nom d'un combattant : `0x10000000 | personnage << 16 | image`. D'un objet : `HD_OBJECT` dans `machine.h`. D'un plan de décor : `HD_STAGE` dans `pack.h`. Un paquet de la version 1 est à construire de nouveau. Un fichier abîmé est refusé à l'ouverture, et le jeu continue sans lui.
 
 ## Comment ça marche
 
 1. `decomp/sa1_cpu/sprites.c` compose l'image comme l'original, et **note** en plus son nom, sa place et ses sprites dans `hd_drawing`, hors de la mémoire du jeu. Sans mode HD, rien n'est noté.
 2. Le moteur attend que ces sprites partent vers l'écran, une trame plus tard, et vérifie que ce sont bien eux.
-3. `canvas.c` reçoit les mêmes lignes que l'affichage Classic, garde chaque plan à part, remplace les sprites notés par leur dessin et réunit le tout à la taille HD.
+3. `canvas.c` reçoit les mêmes lignes que l'affichage Classic, garde chaque plan à part, remplace les sprites notés par leur dessin, les plans du décor par les leurs, et réunit le tout à la taille HD.
 
 Ordre, fenêtres, transparences et fondus suivent donc les règles de la console. Le rendu Classic n'emploie aucun code du mode HD.
 
 ## Contrôles
 
-- **Paquet témoin** : toutes les images originales des combattants, passées par le chemin des dessins. Une image sur dix des 22 parties enregistrées, sans lissage, doit
+- **Paquet témoin** : toutes les images originales des combattants, des objets et des 36 plans de décor, passées par le chemin des dessins. Une image sur dix des 22 parties enregistrées, sans lissage, doit
   être identique au mode Classic, point par point : `python3 -m verification.canvas`, `reports/mode_hd.md`. Le témoin reste sur la machine, il contient les images du jeu.
 - **16/9** : sur les mêmes images, tant que rien n'a glissé au bord d'un décor, les 256 points du milieu doivent aussi être ceux du mode Classic. Les côtés n'ont pas de
   référence : ils ont été regardés, dans les 18 décors, caméra à gauche, au milieu et à droite.
+- **Les 18 décors**, forcés l'un après l'autre (essai fait une fois, hors de la suite de tests) : 92 images chacun, avec et sans le paquet témoin, en 4/3 et en 16/9. Identiques, sauf le cas de la mer décrit dans les limites.
 - `canvas_unit.c`, sans ROM : tous les modes et mélanges tirés au hasard, pentes, fenêtres, sol, place et ordre d'un dessin, paquets abîmés ; côtés du 16/9 comparés à ce que la console montrerait en se tournant.
 - `test_drawings.py`, sans ROM : PNG, fautes de dessin, paquet, guides. `test_canvas.py` : un faux dessin suivi du PNG jusqu'à l'écran.
 
@@ -108,8 +147,9 @@ Dans les mélanges à moitié et les fondus, le mode HD garde trois bits de plus
 
 ## Limites
 
-- 12 dessins pour 1 954 images de combattants : pendant une animation, dessins et originaux agrandis se suivent. L'application Android emporte les dessins de `assets/hd` ; la construction de l'APK fabrique le paquet, sans ROM. L'aperçu de la visionneuse ne montre encore ni les copies ni les ombres ajoutées.
-- Objets et projectiles sont reconnus, mais leurs couleurs de référence ne sont pas encore reliées ; décors et interface ne peuvent pas encore être remplacés.
+- 24 dessins pour 1 954 images de combattants : pendant une animation, dessins et originaux agrandis se suivent. L'application Android emporte les dessins de `assets/hd` ; la construction de l'APK fabrique le paquet, sans ROM. L'aperçu de la visionneuse ne montre encore ni les copies ni les ombres ajoutées.
+- L'interface, les menus et les ombres au sol d'un combattant non dessiné ne peuvent pas encore être remplacés. L'aperçu de la visionneuse ne montre que les combattants.
+- Décors 6 à 8 en 4/3 : si la caméra dépassait la carte de la mer, l'original montrerait des points parasites ; un dessin y montre la mer. Vu en forçant le décor, jamais dans une partie enregistrée.
 - Un dessin remplace une image du jeu : pas encore d'images en plus entre deux.
 - Sur ordinateur, une image prend environ 4,5 ms en HD contre 1,1 ms en Classic, pour 16,6 disponibles. Sur la Retroid Pocket 6, la version 0.3 prenait 12,5 ms en HD sur un seul cœur, avec cinq images sautées
   en cinq secondes. Depuis la 0.4, `platform/sdl/crew.c` partage le dessin entre quatre cœurs ; à mesurer de nouveau sur l'appareil.

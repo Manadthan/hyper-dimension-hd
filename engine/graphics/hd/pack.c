@@ -2,11 +2,11 @@
 
 #include <string.h>
 
-/* En-tête : « HDPACK1\n », nombre d'images, puis par image, noms croissants : nom, échelle, nombre de couleurs, largeur, hauteur, ancre
- * (deux mots signés), place des couleurs, place des lignes. Entiers petit-boutistes. Une ligne est une suite de (points vides, points peints, leurs indices)
+/* En-tête : « HDPACK2\n », nombre d'images, puis par image, noms croissants : nom, échelle, nombre de couleurs, largeur, hauteur, ancre
+ * (deux mots signés), palette d'origine, place des couleurs, place des lignes. Entiers petit-boutistes. Une ligne est une suite de (points vides, points peints, leurs indices)
  * terminée par 0, 0. */
-enum { HEADER = 12, ENTRY = 22 };
-static const char MAGIC[8] = { 'H', 'D', 'P', 'A', 'C', 'K', '1', '\n' };
+enum { HEADER = 12, ENTRY = 24 };
+static const char MAGIC[8] = { 'H', 'D', 'P', 'A', 'C', 'K', '2', '\n' };
 
 static unsigned le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
 static uint32_t le32(const uint8_t *p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }
@@ -16,7 +16,7 @@ static void entry_read(const hd_pack *p, unsigned number, pack_image *out)
 {
     const uint8_t *e = p->data + HEADER + ENTRY * (size_t)number;
     *out = (pack_image){ .name = le32(e), .scale = e[4], .color_count = e[5], .width = le16(e + 6), .height = le16(e + 8), .anchor_x = signed16(e + 10),
-                         .anchor_y = signed16(e + 12), .colors = p->data + le32(e + 14), .rows = p->data + le32(e + 18) };
+                         .anchor_y = signed16(e + 12), .palette = le16(e + 14), .colors = p->data + le32(e + 16), .rows = p->data + le32(e + 20) };
 }
 
 static bool row_valid(const hd_pack *p, const pack_image *image, uint32_t at)
@@ -42,6 +42,8 @@ static bool row_valid(const hd_pack *p, const pack_image *image, uint32_t at)
 const char *pack_open(hd_pack *p, const uint8_t *data, size_t size)
 {
     *p = (hd_pack){ data, size, 0 };
+    if (size >= HEADER && !memcmp(data, "HDPACK1\n", sizeof MAGIC))
+        return "paquet d'images HD d'une ancienne version : à construire de nouveau";
     if (size < HEADER || memcmp(data, MAGIC, sizeof MAGIC))
         return "ce n'est pas un paquet d'images HD";
     uint32_t count = le32(data + 8), last = 0;
@@ -51,7 +53,7 @@ const char *pack_open(hd_pack *p, const uint8_t *data, size_t size)
         pack_image image;
         entry_read(p, i, &image);
         const uint8_t *e = data + HEADER + ENTRY * (size_t)i;
-        size_t colors = le32(e + 14), rows = le32(e + 18);
+        size_t colors = le32(e + 16), rows = le32(e + 20);
         if (image.name <= last || !image.scale || image.scale > PACK_SCALE_MAX || !image.width || image.width > PACK_SIDE_MAX || !image.height
             || image.height > PACK_SIDE_MAX || colors > size || size - colors < 4 * (size_t)image.color_count || rows > size
             || size - rows < 4 * (size_t)image.height)

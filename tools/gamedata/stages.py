@@ -12,6 +12,12 @@ from .screens import ScreenTables, draw_map
 _SCREEN = 0x800                                # octets d'un écran de 32 × 32 cellules
 _FLOOR_TILES, _FLOOR_PALETTE = 128, 0x20       # tuiles converties pour le mode 7, et première couleur ajoutée
 
+# Animations de palette ($00:C15F, stage_animate) : première image, nombre d'images de 16 couleurs, places dans la palette du décor.
+_TURNS = {
+    12: ((0x0AC5C7, 16, (64, 80, 96)),), 13: ((0x9D8080, 32, (64,)),), 14: ((0x9D8500, 32, (64,)),), 15: ((0x9D8980, 32, (64,)),),
+    16: ((0x9D8E40, 16, (32, 48, 64)), (0x9D9040, 14, (80, 96)), (0x9D9200, 8, (112,))), 17: ((0x9D8E40, 16, (32, 48, 64)), (0x9D9200, 8, (112,))),
+}
+
 
 class StagePicture(NamedTuple):
     stage: Stage
@@ -35,6 +41,14 @@ class StageTables(ScreenTables):
         if stage.mode == 7:
             return StagePicture(stage, {"plan1": plane(0), "sol": self._floor(tiles, screens[2:])}, palette)
         return StagePicture(stage, {"plan1": plane(0), "plan2": plane(2)}, palette)
+
+    def turning_colors(self, number: int) -> list[int]:
+        """Couleurs qui changent vraiment pendant ces animations."""
+        out = set()
+        for address, count, places in _TURNS.get(number, ()):
+            images = [self.bytes(address + 32 * i, 32) for i in range(count)]
+            out |= {place + k for k in range(1, 16) if len({i[2 * k:2 * k + 2] for i in images}) > 1 for place in places}
+        return sorted(out)
 
     @staticmethod
     def _floor(tiles: bytes, screens: list[list[int]]) -> Image:

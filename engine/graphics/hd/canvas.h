@@ -20,6 +20,17 @@ typedef struct {
     bool limited;              /* limites de sprites par ligne de la console ; pour les comparaisons */
 } canvas_options;
 
+enum { CANVAS_PLANES = 3, CANVAS_MAP = 512 * CANVAS_SCALE };                 /* plans 1 et 2, puis le sol ; le plus grand fait 512 points de côté */
+
+/* Le dessin d'un plan du décor, étalé en mémoire à la taille de l'image : la ligne y montre des points de toutes ses lignes quand le sol tourne. */
+typedef struct {
+    bool present;
+    unsigned color_count;
+    uint8_t colors[PACK_COLORS][3], sources[PACK_COLORS];      /* sources : couleur du jeu, de 1 à 127, que suit chaque couleur ; 0 : aucune */
+    uint16_t references[PACK_COLORS];                          /* ce que vaut cette couleur dans la palette pour laquelle le plan est dessiné */
+    uint8_t points[CANVAS_MAP][CANVAS_MAP];
+} canvas_plane;
+
 typedef struct {
     hd_drawn drawn;
     pack_image image;
@@ -32,6 +43,7 @@ typedef struct {
     unsigned palette;          /* rang dans `palettes` */
     ppu_trip trip;
     int from;                  /* point de la console montré à gauche, pour les sprites et les fenêtres */
+    bool drawn[2];             /* plans 1 et 2, ou le sol, montrés par leur dessin */
     bool open;                 /* montre ce qui dépasse de l'écran d'origine */
 } canvas_line;
 
@@ -61,6 +73,9 @@ typedef struct {
     canvas_line lines[PPU_HEIGHT];
     layer_line layers[PPU_BACKDROP][PPU_HEIGHT];   /* sprites, puis plans 1 à 4 */
     bool used[PPU_BACKDROP][PPU_HEIGHT];
+    int stage;                 /* décor dont `planes` contient les dessins ; -1 : aucun */
+    canvas_plane planes[CANVAS_PLANES];
+    ppu_places places[2][PPU_HEIGHT];
     uint8_t owners[PPU_HEIGHT][PPU_WIDE];
     uint8_t palettes[PPU_HEIGHT][0x200];
     unsigned palette_count;

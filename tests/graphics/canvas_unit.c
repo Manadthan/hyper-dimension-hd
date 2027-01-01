@@ -208,7 +208,7 @@ static void put(size_t at, uint32_t value, unsigned bytes)
 static void pack_make(uint32_t name)
 {
     memset(file, 0, sizeof file);
-    memcpy(file, "HDPACK1\n", 8);
+    memcpy(file, "HDPACK2\n", 8);
     put(8, 1, 4);
     put(12, name, 4);
     file[16] = 4;
@@ -217,13 +217,13 @@ static void pack_make(uint32_t name)
     put(20, 4, 2);
     put(22, 4, 2);
     put(24, 4, 2);
-    put(26, 34, 4);
-    put(30, 42, 4);
-    memcpy(file + 34, (uint8_t[]){ 255, 0, 0, 0, 0, 0, 255, 0 }, 8);
+    put(28, 36, 4);
+    put(32, 44, 4);
+    memcpy(file + 36, (uint8_t[]){ 255, 0, 0, 0, 0, 0, 255, 0 }, 8);
     for (unsigned y = 0; y < 4; y++)
-        put(42 + 4 * y, 58, 4);
-    memcpy(file + 58, (uint8_t[]){ 0, 8, 1, 1, 1, 1, 2, 2, 2, 2, 0, 0 }, 12);
-    file_size = 70;
+        put(44 + 4 * y, 60, 4);
+    memcpy(file + 60, (uint8_t[]){ 0, 8, 1, 1, 1, 1, 2, 2, 2, 2, 0, 0 }, 12);
+    file_size = 72;
 }
 
 static void test_drawing_replaces_its_sprites(void)
@@ -253,6 +253,64 @@ static void test_drawing_replaces_its_sprites(void)
     shown.items[0].name++;
     draw(PLAIN, &pack);
     CHECK(same());                                 /* image absente du paquet : rien n'est remplacé */
+}
+
+/* Un plan de décor montre son dessin, qui défile comme lui et garde, tuile par tuile, la priorité de l'original ; hors d'un combat, rien ne change. */
+static void test_stage_drawing(void)
+{
+    hd_pack pack;
+    pack_make(HD_STAGE(5, 1));
+    CHECK(!pack_open(&pack, file, file_size));
+    begin(1);
+    set(0x212C, 0x11);
+    set2(0x210D, 1);
+    color(0x81, GREEN);
+    for (unsigned i = 0; i < 16; i++)
+        p.vram[32 + i] = i & 1 ? 0 : 0xFF;
+    for (unsigned row = 0; row < 32; row++)
+        p.vram[0x2000 + 64 * row + 3] = 0x20;      /* deuxième colonne : tuile vide, mais devant */
+    for (unsigned i = 0; i < 2; i++)
+        memcpy(p.oam + 4 * i, (uint8_t[]){ (uint8_t)(8 * i), 50, 1, 0x20 }, 4);
+    hd_w8(&machine, G_MODE, 0);
+    shown.stage = 5;
+    draw(PLAIN, &pack);
+    CHECK(same());
+    hd_w8(&machine, G_MODE, 1);
+    draw((canvas_options){ .fine = true }, &pack);
+    unsigned wrong = 0;
+    for (unsigned y = 0; y < CANVAS_HEIGHT; y++) {
+        for (unsigned x = 0; x < CANVAS_WIDTH; x++) {
+            bool sprite = y >= 200 && y < 232 && (x < 28 || (x >= 60 && x < 64));  /* le fond avance d'un point : la deuxième colonne va de 7 à 14 */
+            wrong += BIG(x, y) != (sprite ? wide(GREEN) : (x + 4) % 8 < 4 ? 0xFF0000u : 0x0000FFu);
+        }
+    }
+    CHECK(!wrong);
+    shown.stage = 6;
+    draw(PLAIN, &pack);
+    CHECK(same());                                 /* un autre décor n'a pas ce dessin */
+    hd_w8(&machine, G_MODE, 0);
+}
+
+/* En perspective, chaque point HD prend le point du dessin où il tombe : un pas de moitié montre deux fois plus de détail. */
+static void test_floor_drawing(void)
+{
+    hd_pack pack;
+    pack_make(HD_STAGE(7, HD_FLOOR));
+    CHECK(!pack_open(&pack, file, file_size));
+    begin(7);
+    set(0x212C, 0x01);
+    set2(0x211B, 0x80);
+    set2(0x211E, 0x100);
+    hd_w8(&machine, G_MODE, 1);
+    shown.stage = 7;
+    draw(NICE, &pack);
+    unsigned changes = 0, others = 0;
+    for (unsigned x = 1; x < CANVAS_WIDTH; x++) {
+        changes += BIG(x, 300) != BIG(x - 1, 300);
+        others += BIG(x, 300) != 0xFF0000 && BIG(x, 300) != 0x0000FF;
+    }
+    CHECK(!others && changes >= 126 && changes <= 128);         /* 128 points de carte, un changement par point */
+    hd_w8(&machine, G_MODE, 0);
 }
 
 /* Octets changés au hasard : refusé, ou lu sans sortir du fichier (à vérifier aussi avec -fsanitize=address). */
@@ -379,6 +437,8 @@ int main(void)
     test_windows_are_smoothed();
     test_floor_has_more_detail();
     test_drawing_replaces_its_sprites();
+    test_stage_drawing();
+    test_floor_drawing();
     test_damaged_packs();
     test_wide_picture();
     test_wide_picture_stops_at_the_edge();
