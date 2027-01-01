@@ -24,6 +24,8 @@ from .decomp import FIGHTS, JOBS, REPO, hd_check
 # Parties essayées, d'après le fichier : la première ligne qui convient.
 COMBATS = ("sol_0_1_techniques", "suite_6", "vol_8_9_techniques", "sol_4_5_ko", "vol_2_3_ko")
 SESSIONS = tuple((re.compile(files), sessions) for files, sessions in (
+    (r"test_menu\.c", ("essai_1", "essai_2", "essai_3", "menus_1")),
+    (r"zoom\.c", ("essai_1", COMBATS[0])),
     (r"tournament\.c", ("tournoi_1", "tournoi_3", "mesen_tournoi", "suivi_tournoi_7")),
     (r"(story|dialogue|quote)\.c", ("histoire_1_gagne", "histoire_6_perdu", "histoire_13_gagne", "histoire_0_gagne", "histoire_9_gagne",
                                    "histoire_14_gagne", "replique_1", "replique_2", "fin")),

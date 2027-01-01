@@ -3,8 +3,8 @@
 Reconstruction progressive du moteur de *Dragon Ball Z: Hyper Dimension* (Super Famicom, 1996), en vue d'un
 portage natif Android avec un mode Classic fidèle et un mode HD Pixel Art.
 
-**État : phase 4 (décompilation), en cours.** 1 335 routines du jeu sont écrites en C et comparées à l'original : le
-démarrage, les menus, le combat, le tournoi, l'histoire, les fins et le générique, soit 92 % du code. Il n'y a pas encore de jeu jouable.
+**État : phase 4 (décompilation), à valider.** Tout le code connu du jeu est écrit en C et comparé à l'original : 1 367 routines des deux processeurs, soit
+99,9 % des instructions, et le pilote du processeur sonore. Il n'y a pas encore de jeu jouable : le moteur natif est l'objet de la phase 5.
 Ce dépôt ne contient ni ROM, ni graphismes, ni sons, ni désassemblage du jeu : vous devez fournir votre propre ROM.
 
 ## Démarrage (Ubuntu 24.04)
@@ -45,6 +45,7 @@ Pour comparer le code C à l'original (après `cmake --build build` et `scripts/
 
 ```bash
 PYTHONPATH=tools python3 -m verification.decomp           # 5 à 6 minutes ; 8 la première fois. reports/decompilation.md
+PYTHONPATH=tools python3 -m verification.driver           # pilote sonore, 30 secondes. reports/pilote_sonore.md
 PYTHONPATH=tools python3 -m verification.decomp tour      # 175 combats de plus, techniques de chaque personnage
 PYTHONPATH=tools python3 -m verification.mutate 36 5      # le contrôle voit-il des fautes glissées dans le C ? 1 à 4 minutes
 ```
@@ -66,10 +67,12 @@ indiquée par `--rom` ou par la variable `HDHD_ROM`. Sans ROM, tout compile et l
 
 | Code C comparé à l'original | |
 |---|---:|
-| Routines reconstruites | 1 335 |
-| Appels réels comparés, sans écart | 22 502 178 |
-| Variantes de ces appels, sans écart | 14 400 374 |
-| Trames identiques avec le code C | 287 097 en combat, dans les menus et les autres modes, puis 437 500 dans le tour des techniques |
+| Routines comparées, S-CPU et SA-1 | 1 367 |
+| Instructions couvertes par ces comparaisons | 57 860 sur 57 923 |
+| Appels réels comparés, sans écart | 22 717 255 |
+| Variantes de ces appels, sans écart | 14 996 646 |
+| Trames identiques avec le code C | 297 125 en combat, dans les menus et les autres modes, puis 437 500 dans le tour des techniques |
+| Pilote sonore : tours identiques, appels et variantes sans écart | 800 000 ; 852 289 ; 1 438 120 |
 
 Détails : [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
 [architecture.md](docs/architecture.md) (rôle des deux processeurs, commandes du SA-1),

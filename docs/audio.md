@@ -32,7 +32,7 @@ console, un tour dure 2 à 7 périodes ; le pilote les rattrape, et la musique g
 |---|---|---|
 | Interpréteur et Mesen | le programme `spc_check` exécute le pilote d'origine, durées des instructions comprises ; 20 morceaux avec un effet chacun, 4 relevés par morceau | 80 relevés sur 80 retrouvés exactement, mémoire et registres, jusqu'à 1,87 million d'instructions après le départ |
 | Parties | C et original côte à côte, comparés à chaque tour : 20 morceaux, effets, voix, pauses, fondus et envois tirés au hasard | 40 parties, 800 000 tours identiques |
-| Appels et variantes | 39 routines seules, depuis des états relevés puis modifiés | @APPELS@ appels et @VARIANTES@ variantes, 0 écart |
+| Appels et variantes | 39 routines seules et un tour entier, depuis des états relevés puis modifiés | 852 289 appels et 1 438 120 variantes, 0 écart |
 
 À chaque fois sont comparées toute la mémoire et la suite des écritures dans les registres et les ports, dans l'ordre. Sont ignorés : la pile, les
 temporaires `$00-$07`, `$0E`, `$0F`, `$1C` et `$1D`, et, face à Mesen, le tampon d'écho et les niveaux que la puce écrit elle-même.
@@ -40,6 +40,9 @@ temporaires `$00-$07`, `$0E`, `$0F`, `$1C` et `$1D`, et, face à Mesen, le tampo
 1 943 des 1 945 instructions ont été exécutées pendant ces comparaisons. Les deux autres (`$0DCE`, `$0DD1`) ne peuvent pas l'être : voir la montée du
 volume, ci-dessous. Le générateur de son lui-même (échantillons, enveloppes, mélange, écho) n'est pas reconstruit : c'est un composant de la console, pas
 du code du jeu.
+
+97 fautes glissées dans le C (`verification.mutate`) : 90 signalées, 5 sans effet, 2 manquées. Ces deux-là touchaient le tour de la boucle, comparé depuis
+avec ses propres variantes ; elles sont maintenant signalées.
 
 ### Particularités de l'original, conservées
 
@@ -59,6 +62,7 @@ du code du jeu.
 <!-- registre -->
 | Adresse | Fonction | Fichier |
 |---|---|---|
+| `$0893` | `driver_turn` | `decomp/audio/driver.c` |
 | `$09B7` | `track_play` | `decomp/audio/tracks.c` |
 | `$09F2` | `track_steps` | `decomp/audio/tracks.c` |
 | `$0A31` | `track_read` | `decomp/audio/tracks.c` |

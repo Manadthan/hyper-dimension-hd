@@ -1,7 +1,11 @@
 # Décompilation : état des fonctions
 
-**La décompilation n'est pas terminée.** 1 335 routines sont écrites en C et vérifiées ; elles représentent 53 376 des
-57 923 instructions trouvées dans le jeu, soit 92 %. Elles remplacent 98,8 % des instructions exécutées pendant nos parties de contrôle ; le reste est le saut
+Tout le code connu du jeu a son équivalent en C. 1 367 routines des deux processeurs sont au registre et comparées à l'original ; avec celles qu'elles
+atteignent, elles couvrent 57 860 des 57 923 instructions trouvées, soit 99,9 %. Les 1 945 instructions du pilote sonore s'y ajoutent. **Ce n'est pas encore un
+jeu** : il manque le moteur qui affichera les images, produira le son et donnera le rythme (phase 5). Ce code est équivalent à l'original dans tous nos
+contrôles ; [ce que ces contrôles ne prouvent pas](#ce-que-ces-contrôles-ne-prouvent-pas) est listé plus bas.
+
+Le C remplace 98,8 % des instructions exécutées pendant nos parties de contrôle ; le reste est le saut
 du vecteur d'interruption (`$00:FF01`) et la boucle où le SA-1 attend ses commandes (`$00:8083`). Les noms
 sont des noms de travail, pas des symboles d'origine.
 
@@ -43,9 +47,9 @@ ni durée. Elle part de la mise sous tension, ou d'un état relevé en combat. E
 | Contrôle | Ce qui est comparé | Résultat |
 |---|---|---|
 | Console et Mesen | mémoire après chaque trame, 4 combats et 9 sessions de menus, de tournoi et d'histoire joués dans Mesen 2 | 43 500 trames identiques |
-| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 22 502 178 appels, 0 écart |
-| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 14 400 374 variantes, 0 écart |
-| Remplacement | 42 combats et 59 autres sessions entières jouées avec le C à la place de l'original | 287 097 trames identiques |
+| Appels réels | chaque appel d'une routine, original puis C, depuis le même état | 22 717 255 appels, 0 écart |
+| Variantes | états relevés ou fabriqués, valeurs au hasard ou visées | 14 996 646 variantes, 0 écart |
+| Remplacement | 42 combats et 63 autres sessions entières jouées avec le C à la place de l'original | 297 125 trames identiques |
 | Tour des techniques | 175 combats où les manettes font les manipulations de chaque personnage, dont un par suite de décors | 437 500 trames identiques |
 
 Les 42 combats font jouer les 10 personnages, au sol et en vol, par des manettes tirées au hasard ou par l'ordinateur ; dix
@@ -97,16 +101,19 @@ console à la mise sous tension, et ces fautes sont signalées.
 Pour le tournoi, l'histoire et ce qui la suit : 184 fautes, dont 170 signalées, 11 sans effet et 3 manquées au premier essai. Une session de générique s'arrêtait trop tôt,
 aucun champion n'occupait une place impaire de l'écran de sélection, et l'essai des fautes ne jouait pas la fin pour les dialogues. Les sessions ont été complétées et ces trois fautes sont signalées.
 
+Pour le menu d'essai et la commande 9 : 42 fautes, dont 38 signalées, 3 sans effet et 1 hors de portée (la limite `$1680` de la commande 9 : les pas voisins liraient
+hors de l'image et sont exclus). Pour le pilote sonore, voir [audio.md](audio.md#le-pilote-reconstruit-en-c).
+
 ### Ce que ces contrôles ne prouvent pas
 
-- Une branche jamais exécutée n'est vérifiée que par la lecture : 187 instructions sur 53 376, dans 49 routines. Une partie
+- Une branche jamais exécutée n'est vérifiée que par la lecture : 357 instructions sur 57 860, dans 46 routines. Une partie
   est du code mort (un saut derrière une condition toujours vraie).
 - **Tout n'a pas été vu en jeu.** 383 des 431 routines d'état et 115 des 151 routines d'objet ont été jouées dans le tour. Si l'on
   ajoute les autres parties, 27 états et 31 objets ne l'ont été nulle part (une douzaine d'entre eux ne fait rien) : ils sont
   seulement comparés sur des entrées fabriquées. La liste est dans le rapport du tour.
 - 102 des 207 actions de l'ordinateur n'ont pas été choisies dans ces parties. Elles ont le même code que les autres ; seule
   change leur suite d'étapes, et chaque étape a été comparée.
-- Hors du tour, qui ne compte pas les appels, 45 outils et étapes n'ont été appelés dans aucune partie, dont `sa1_command_07_lzss`, `sa1_command_11_rle`, et les réglages du niveau et de la
+- Hors du tour, qui ne compte pas les appels, 51 outils et étapes n'ont été appelés dans aucune partie, dont `sa1_command_07_lzss`, `sa1_command_09_bitmap`, `sa1_command_11_rle`, et les réglages du niveau et de la
   musique avant un combat (`$02:B844`, `$02:B883`) : ils sont comparés sur des entrées fabriquées. Les 18 décors
   ont été joués dans le tour, et toutes les étapes sauf 24, 30 et 33.
 - **Le processeur sonore est simulé** : il répond toujours, tout de suite. Le cas où il ne répond plus n'est essayé que pour les voix,
@@ -124,12 +131,13 @@ aucun champion n'occupait une place impaire de l'écran de sélection, et l'essa
 
 ### Ce qui n'est pas contrôlé
 
-Le C n'appelle plus l'original, ni pour le S-CPU, ni pour le SA-1, ni pour le processeur sonore. 64 instructions, sur les 57 924 connues des deux
+Le C n'appelle plus l'original, ni pour le S-CPU, ni pour le SA-1, ni pour le processeur sonore. 63 instructions, sur les 57 923 connues des deux
 premiers, ne sont comparées par aucun contrôle :
 
 | Adresse | Nature | Pourquoi |
 |---|---|---|
 | `$00:FF01` à `$00:FF11`, `$00:FFF0` | sauts des vecteurs d'interruption | sans équivalent en C : la boucle du moteur appellera directement l'interruption d'image |
+| `$00:91F0` | boucle sans fin, vecteur d'une interruption que la console n'utilise pas | arrêt volontaire |
 | `$00:94AD` à `$00:94F3` | interruption IRQ du S-CPU | jamais autorisée par le jeu |
 | `$00:94D0`, `$00:94F3` | interruption IRQ du SA-1 | même remarque |
 | `$00:80BF`, `$00:8865`, `$00:8AFE` | commandes 0, 6 et 8 du SA-1 | vides |

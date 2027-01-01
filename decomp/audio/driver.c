@@ -35,7 +35,7 @@ void driver_start(hd_apu *a)
     a->ram[D_ECHO_BUFFER] = 0xFF;
 }
 
-/* $0893 — SPC700. */
+/* $0893 — SPC700. Un tour de la boucle. */
 void driver_turn(hd_apu *a)
 {
     uint8_t ticks = apu_in(a, APU_TICKS);

@@ -279,7 +279,7 @@ typedef struct {
 #define ON_A(name) RUN(name) { name(a, r->a); }
 #define MOVES(name) RUN(name) { r->x = name(a, r->x); }
 
-PLAIN(answers_write) PLAIN(orders_read) PLAIN(blocks_receive) PLAIN(speech_check) PLAIN(song_stop) PLAIN(effects_stop) PLAIN(effect_stop)
+PLAIN(driver_turn) PLAIN(answers_write) PLAIN(orders_read) PLAIN(blocks_receive) PLAIN(speech_check) PLAIN(song_stop) PLAIN(effects_stop) PLAIN(effect_stop)
 PLAIN(general_step) PLAIN(general_glides) PLAIN(fade_step) PLAIN(voices_send) PLAIN(echo_voices_send) PLAIN(echo_off)
 ON_A(song_start) ON_A(effect_start) ON_A(echo_prepare) ON_A(order_run)
 ON_X(music_defaults) ON_X(track_defaults) ON_X(track_glides) ON_X(track_waves) ON_X(track_glide_between) ON_X(track_noise) ON_X(track_marks)
@@ -300,6 +300,7 @@ RUN(part_of) { answer_word(r, part_of((uint16_t)(r->y << 8 | r->a), a->ram[T_PHA
 
 #define ROUTINE(address, name, outputs) { address, #name, run_##name, outputs }
 static const routine ROUTINES[] = {
+    ROUTINE(LOOP, driver_turn, ""),                /* un tour entier, jusqu'au retour en tête de boucle */
     ROUTINE(0x09B7, track_play, "x"), ROUTINE(0x09F2, track_steps, "x"), ROUTINE(0x0A31, track_read, "x"), ROUTINE(0x0C12, track_glides, ""),
     ROUTINE(0x0CA1, track_waves, ""), ROUTINE(0x0D42, track_glide_between, ""), ROUTINE(0x0D66, general_step, ""),
     ROUTINE(0x0D85, general_glides, ""), ROUTINE(0x0DBB, fade_step, ""), ROUTINE(0x0DF2, track_noise, ""), ROUTINE(0x0E05, voices_send, ""),
@@ -347,7 +348,7 @@ static int compare(const routine *r, const state *from, uint64_t limit, bool rec
     spc_push(&cpu, SENTINEL & 0xFF);
     cpu.pc = r->address;
     cpu.on_access = recording ? record : on_access;
-    bool ended = run_until(&original, SENTINEL, limit);
+    bool ended = run_until(&original, r->address == LOOP ? LOOP : SENTINEL, limit);
     cpu.on_access = on_access;
     if (!ended || original.strange)
         return -1;
@@ -398,12 +399,31 @@ static bool possible(const routine *r, const state *s)
     return r->address != 0x181F || (s->r.a >= 0x80 && (s->r.a & 0x7F) < 0x18);
 }
 
+/* Les effets du jeu n'emploient que quelques pistes : en voici un sur une autre. */
+static void track_copy(hd_apu *a, uint8_t from, uint8_t to)
+{
+    for (unsigned at = T_BUSY; at <= T_WAVE; at += TRACKS)
+        a->ram[at + to] = a->ram[at + from];
+    for (unsigned at = T_STATE; at <= T_DIRECT; at += TRACKS)
+        a->ram[at + to] = a->ram[at + from];
+}
+
 static void vary_arguments(uint16_t address, state *now)
 {
     uint8_t byte = (uint8_t)next_random(), *in = now->m.in;
     switch (address) {
+    case LOOP:
+        now->m.ticks = 1 + byte % 12;
+        now->m.dsp[0x6C] = (uint8_t)next_random();
+        now->m.apu.ram[D_ECHO_WAIT] = (uint8_t)(next_random() % 12);
+        now->m.apu.ram[D_ECHO_START] = (uint8_t)(next_random() % 12);
+        track_copy(&now->m.apu, (uint8_t)(next_random() % TRACKS), (uint8_t)(next_random() % TRACKS));
+        break;
     case 0x117A: now->r.a = byte | 0xE0; break;
-    case 0x181F: now->r.a = 0x80 | (byte & 31); break;
+    case 0x181F:
+        now->r.a = 0x80 | (byte & 31);
+        now->m.apu.ram[D_PORTS + 2] = (uint8_t)(next_random() % 20);
+        break;
     case 0x0FBE:
     case 0x0FE5:
     case 0x1492:
@@ -601,6 +621,8 @@ static void calls(int turns, int variants, const char *only)
                 continue;
             now.m = m;
             now.r = (registers){ cpu.a, cpu.x, cpu.y };
+            if (cpu.pc == LOOP)
+                now.m.ticks = (uint8_t)(1 + next_random() % 7);
             int slot = out->kept_count < KEPT ? out->kept_count++ : (int)(next_random() % (uint32_t)(rank + 1));
             if (slot < KEPT) {
                 if (!out->kept[slot])

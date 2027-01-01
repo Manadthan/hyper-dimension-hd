@@ -147,7 +147,7 @@ dire que chacune de ses branches est comprise.
 
 ## Prochaines analyses
 
-1. Phase 4, en cours : reconstruire les routines en C et les comparer au jeu ([decompilation.md](decompilation.md)).
-   États, projectiles et ordinateur sont faits ; suivent les décors et le son.
+1. Phase 5 : faire tourner le code reconstruit ([decompilation.md](decompilation.md)) dans un moteur natif, et comparer l'image, le son et le rythme
+   à ceux de Mesen.
 2. Voir en jeu les états et objets que le tour des techniques n'atteint pas, avec des scénarios ciblés.
 3. Sprites composés des menus, texte du générique, zones jamais lues.
