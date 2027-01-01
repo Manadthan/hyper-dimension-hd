@@ -23,6 +23,9 @@ dans `hd_engine`, sans variable globale.
 
 ## Images
 
+Une commande du SA-1 est faite d'un coup, sauf le tracé des rayons : le S-CPU déplace la caméra juste après l'avoir demandé, et l'original lit déjà la nouvelle
+position. Il attend donc le prochain accès à un registre.
+
 Chaque ligne est calculée à part, parce que le jeu change des registres entre deux lignes (HDMA : dégradés, fenêtres, perspective du sol).
 
 Employé par le jeu dans les parties comparées : modes 1, 2 et 7, décalage vertical par colonne, sprites de 8 et 16 points, limite de
@@ -39,7 +42,7 @@ La luminosité suit la formule de Mesen, `composante × luminosité / 15`. Elle 
 
 ## Son
 
-Le son a sa propre horloge : 32 040 échantillons par seconde (la valeur de Mesen, proche de ce que donnent les consoles ; 32 000 sur le papier), 32 cycles par échantillon.
+Le son a sa propre horloge : 32 000 échantillons par seconde, valeur nominale de la puce et valeur relevée dans Mesen, 32 cycles par échantillon.
 
 **Générateur.** Il fait un échantillon en 32 pas, et lit chaque registre au pas où la puce le lit. La table d'interpolation est calculée par une formule,
 pas recopiée. Alimenté par les écritures relevées dans Mesen, il rend le même son, bit pour bit (voir plus bas). Dans ces parties, le jeu ne se sert ni du bruit,
@@ -63,28 +66,33 @@ Le moteur fait d'un coup le travail d'une trame, alors que la console y passe un
 
 Cette durée est **estimée, pas reproduite** : le code C compte les octets qu'il lit et écrit (`accesses`, dans `machine.h`), et des poids
 ajustés par moindres carrés sur des trames mesurées dans Mesen en tirent une durée. Deux jeux de poids : trames ordinaires, ajustées
-surtout sur les combats, et préparations. Les envois à la puce sonore, qui sont des boucles serrées, se comptent à part. Conséquences :
+surtout sur les combats, et préparations. Décompresser un décor en plein combat
+prend plus de temps que ses octets ne le disent : `hd_toil` l'ajoute, sans autre effet. Les envois à la puce sonore, qui sont des boucles serrées, se comptent à part. Conséquences :
 
-- en combat, 94 % des ralentissements tombent sur la même image que dans Mesen ;
-- les attentes de la puce sonore sont retrouvées : aux options, 70 ralentissements sur 70 ; au tournoi, 98 sur 121 ;
+- en combat, 99 % des ralentissements de Mesen tombent sur la même image ; 91 % quand les techniques s'enchaînent ;
+- les attentes de la puce sonore sont retrouvées : aux options, 70 ralentissements sur 70 ; au tournoi, 121 sur 121 ;
 - hors combat l'estimation est plus grossière : aux menus, 4 ralentissements sur 9 ;
-- les chargements ont la bonne longueur à 15 % près, ou à 4 images près pour les plus courts ;
+- les chargements ont la bonne longueur à 4 images près, un changement de décor en plein combat à 2 images près ;
+- pendant ce changement, l'écran reste allumé et le travail, déjà fait ici, ne l'est pas sur la console : l'interruption garde les transferts par ligne
+  de l'ancien décor jusqu'à la fin estimée ;
 - la suite du hasard est de même nature que l'originale, mais pas identique : une partie jouée sur le moteur et la même sur la console divergent.
 
 ## Comparaison avec Mesen
 
-`PYTHONPATH=tools python3 -m verification.engine` joue 16 parties dans Mesen et dans le moteur, de la mise sous tension à la fin, et compare
+`PYTHONPATH=tools python3 -m verification.engine` joue 22 parties dans Mesen et dans le moteur, de la mise sous tension à la fin, et compare
 chaque ligne de chaque image. Le rythme et la graine du hasard sont alors ceux de Mesen ; tout le reste vient du moteur. Certaines parties
-modifient la mémoire pour atteindre la fin, le générique, un K.-O. ou les 18 décors ; la même modification est faite des deux côtés.
+modifient la mémoire pour atteindre la fin, le générique, un K.-O., les 18 décors ou les techniques qui demandent peu de ki ; la même modification est faite des
+deux côtés. Les six parties `techniques_…` sont des appuis enregistrés (`parties/`) : le moteur les a joués une fois, en lisant dans la ROM la manipulation de
+chaque technique (`engine_check techniques`). Le bilan complet est dans [fidelity.md](fidelity.md).
 
 | | |
 |---|---:|
-| Images comparées | 73 810 |
-| Identiques, point par point | 73 633 |
-| Différentes | 177 |
+| Images comparées | 115 810 |
+| Identiques, point par point | 115 626 |
+| Différentes | 184 |
 | Modes vus | 13 sur 13 |
 
-Les 177 différences ont une même origine : le jeu modifie l'affichage pendant que l'écran le montre. La console affiche alors le haut de
+Les 184 différences ont une même origine : le jeu modifie l'affichage pendant que l'écran le montre. La console affiche alors le haut de
 l'image avant la modification et le bas après ; le moteur montre tout dans l'état final. Le contrôle le vérifie ligne par ligne, en dessinant
 aussi l'image d'avant la trame :
 
@@ -92,6 +100,7 @@ aussi l'image d'avant la trame :
 |---:|---|---|
 | 158 | dernier écran, dont la table d'ondulation est réécrite pendant l'affichage | 1 148 montrent l'état d'avant ; 15 ni l'un ni l'autre, une par image |
 | 17 | combat en vol, fenêtre d'un faisceau | 1 084, toutes dans l'état d'avant |
+| 7 | rideau d'un changement de décor ; bas de l'image, quand le sol en perspective tourne | 1 à 3 par image, 19 une fois |
 | 2 | fin de combat et fin d'un écran d'histoire, qui s'éteignent pendant que l'image s'affiche | 37 et 17, dans un état intermédiaire |
 
 Les 15 lignes isolées sont sans doute celles de la coupure, où la table n'est qu'à moitié réécrite (hypothèse, non vérifiée). Pour le combat,
@@ -108,20 +117,20 @@ Une image peut être regardée : `PYTHONPATH=tools python3 -m verification.engin
 
 ### Son
 
-`PYTHONPATH=tools python3 -m verification.sound` reprend les 16 mêmes parties et fait deux comparaisons. `verification.sound sol_0_3` écrit
+`PYTHONPATH=tools python3 -m verification.sound` reprend les mêmes parties et fait deux comparaisons. `verification.sound sol_0_3` écrit
 `reports/engine/sol_0_3/son.wav`, le son du moteur, qui reste sur votre machine.
 
 | | |
 |---|---:|
-| **Générateur seul**, avec les écritures de Mesen : échantillons comparés | 39 298 390 (20 minutes) |
+| **Générateur seul**, avec les écritures de Mesen : échantillons comparés | 61 660 500 (32 minutes) |
 | Différents | 0 |
-| **Chaîne entière**, le moteur seul : notes jouées dans Mesen | 21 802 |
-| Retrouvées, même voix et même échantillon, à 0,15 s près | 21 426, soit 98,3 % |
-| Dont hauteur et volumes identiques | 20 768, soit 95,3 % |
+| **Chaîne entière**, le moteur seul : notes jouées dans Mesen | 36 177 |
+| Retrouvées, même voix et même échantillon, à 50 ms près | 36 113, soit 99,8 % |
+| Dont hauteur et volumes identiques | 35 993, soit 99,5 % |
 
-Les autres notes sont absentes, en trop, ou décalées de plus de 0,15 s : elles n'ont pas été départagées une par une. Le décalage habituel est de 10 à 80 ms selon
-la partie. Partie la moins bonne : le tournoi, 89 %. Sa musique traverse les chargements et prend un retard
-qui s'accumule ; après deux minutes, il dépasse 0,15 s. À l'écran d'écoute des musiques, les 579 notes sont toutes identiques.
+Le décalage médian est de 5 ms au plus dans chaque partie, et 99 % des notes sont à moins de 28 ms. Les 64 autres sont surtout dans les combats, quand un bruitage
+prend la voix d'une note à quelques millisecondes près, et aux changements d'écran ; elles n'ont pas été départagées une par une. À l'écran d'écoute des musiques,
+les 579 notes sont toutes identiques.
 
 Le son final du moteur n'est donc pas identique à celui de Mesen échantillon par échantillon : presque toutes les notes y sont, à un instant légèrement différent. Rien n'a été comparé à une console.
 

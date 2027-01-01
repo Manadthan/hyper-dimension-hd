@@ -40,6 +40,12 @@ void hd_spend(hd_machine *m, uint32_t reads)
         m->accesses[0] += reads;
 }
 
+void hd_toil(hd_machine *m, uint32_t clocks)
+{
+    if (m->accesses)
+        m->accesses[2] += clocks;
+}
+
 uint8_t hd_r8(const hd_machine *m, uint32_t address)
 {
     count(m, false);

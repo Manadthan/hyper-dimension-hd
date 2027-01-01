@@ -253,6 +253,8 @@ static void upload(hd_machine *m, uint32_t source, const uint16_t *to)
             port_write(m, 1, hd_r8(m, source + at++));
             port_write(m, 0, counter);
             port_wait(m, 0, counter);
+            if (to && counter % 3)                 /* durée seulement : $00:D9E6 relit le port trois fois par essai, et manque un tour du pilote 2 fois sur 3 */
+                hd_spend(m, 1);
         }
         counter = (uint8_t)(counter + 2);
         if (!counter)

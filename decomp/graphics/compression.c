@@ -46,6 +46,7 @@ void lzss_decode(hd_machine *m, uint32_t source)
         while (count--)
             hd_w8(m, G_DECODED + to++, hd_r8(m, G_DECODED + (uint32_t)copy++));
     } while (to < size);
+    hd_toil(m, size * 35u);
 }
 
 /* $00:8A68 — SA-1, commande 7. Même format que $00:D7C8, vers la BW-RAM en $6C00 + décalage. */

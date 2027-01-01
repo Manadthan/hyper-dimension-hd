@@ -38,8 +38,22 @@ static void sprite_command(hd_machine *m, void (*draw)(hd_machine *, const hd_sp
     draw(m, &sprite);
 }
 
+/* Une commande est faite d'un coup, parce que le S-CPU en attend d'ordinaire la fin. Il n'attend pas les rayons : il publie aussitôt la caméra
+ * ($00:BF6D), et le SA-1, qui commence par vider ses tables, lit déjà la nouvelle. Ils se font donc à l'accès suivant à un registre. */
+static void beams_finish(hd_engine *e)
+{
+    if (!e->beams_wait)
+        return;
+    e->beams_wait = false;
+    uint32_t *accesses = e->m.accesses;
+    e->m.accesses = e->work.sa1[14];
+    sa1_command_14_beams(&e->m);
+    e->m.accesses = accesses;
+}
+
 static void hardware_sa1(hd_machine *m, uint8_t command)
 {
+    beams_finish((hd_engine *)m);
     engine_work *work = &((hd_engine *)m)->work;
     m->accesses = work->sa1[command & 15];
     switch (command) {
@@ -53,7 +67,7 @@ static void hardware_sa1(hd_machine *m, uint8_t command)
     case 11: sa1_command_11_rle(m); break;
     case 12: sa1_command_12_matrix_single(m); break;
     case 13: sa1_command_13_lz16(m); break;
-    case 14: sa1_command_14_beams(m); break;
+    case 14: ((hd_engine *)m)->beams_wait = true; break;
     case 15: sprite_command(m, sa1_sprite_composite_top); break;
     default: break;
     }
@@ -103,6 +117,7 @@ static void work_follows(hd_engine *e)
 static void hardware_write(hd_machine *m, uint16_t reg, uint8_t value)
 {
     hd_engine *e = (hd_engine *)m;
+    beams_finish(e);
     if (reg < 0x2140) {
         ppu_write(&e->ppu, reg, value);
     } else if (reg < 0x2144) {
@@ -124,6 +139,7 @@ static void hardware_write(hd_machine *m, uint16_t reg, uint8_t value)
 static uint8_t hardware_read(hd_machine *m, uint16_t reg)
 {
     hd_engine *e = (hd_engine *)m;
+    beams_finish(e);
     if (reg >= 0x2140 && reg < 0x2144) {
         ++*(processor_receives(&e->sound) ? &e->work.upload_reads : &e->work.port_reads);
         uint8_t value = processor_read(&e->sound, sound_now(e), reg & 3);
@@ -181,7 +197,7 @@ static void work_end(hd_engine *e)
 
 static void work_begin(hd_engine *e)
 {
-    e->work = (engine_work){ 0 };
+    e->work = (engine_work){ .transfers = e->hdma != 0 };
     e->m.accesses = e->work.main;
     e->loading = false;
     e->reached = e->clock;
@@ -204,7 +220,14 @@ void engine_frame(hd_engine *e, uint16_t pad_1, uint16_t pad_2, bool late)
     e->pads[1] = pad_2;
     work_begin(e);
     hd_w8(&e->m, G_FRAME_BUSY, late ? 0xFF : 0);
+    /* Le travail interrompu est déjà fait ici, mais pas sur la console : changer de décor lui prend jusqu'à quarante images, et il ne règle les
+     * transferts par ligne du nouveau qu'à la fin. D'ici là, l'interruption renvoie ceux de l'ancien. */
+    uint8_t sent = hd_r8(&e->m, P_HDMA_SENT);
+    if (late)
+        hd_w8(&e->m, P_HDMA_SENT, e->hdma);
     frame_interrupt(&e->m);
+    if (late)
+        hd_w8(&e->m, P_HDMA_SENT, sent);
     hd_w8(&e->m, G_FRAME_BUSY, 0);
     work_end(e);
 }

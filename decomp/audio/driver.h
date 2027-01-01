@@ -84,7 +84,7 @@ void memory_clear(hd_apu *a);
 /* Réceptions. _begin annonce, puis _step fait un essai ; faux quand tout est reçu. _wait : sans l'annonce, pour le programme de démarrage. */
 void blocks_receive(hd_apu *a);
 void blocks_wait(hd_apu *a);
-bool blocks_step(hd_apu *a);
+bool blocks_step(hd_apu *a, uint32_t pause);
 bool blocks_expected(const hd_apu *a);     /* un envoi est en cours, ou annoncé */
 bool speech_expected(const hd_apu *a);     /* de même pour une voix */
 void speech_receive(hd_apu *a, bool stop); /* un morceau de voix */

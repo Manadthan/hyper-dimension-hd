@@ -3,6 +3,8 @@
  *   engine_check replay ROM PARTIE EMPREINTES   rejoue une partie relevée dans Mesen et compare les images ligne par ligne
  *   engine_check run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]   laisse le moteur aller à son rythme
  *   engine_check dsp JOURNAL ÉCHANTILLONS          donne au générateur de son ce qu'il a reçu dans Mesen, et compare le son produit
+ *   engine_check techniques ROM PARTIE DERNIÈRE GRAINE   joue les menus de PARTIE, puis un combat où les deux joueurs essaient toutes leurs
+ *                                                  techniques ; écrit leurs appuis comme des lignes de scénario de hd_trace
  *
  * PARTIE : texte, une ligne par événement, dans l'ordre des images. « t IMAGE GRAINE M1 M2 » : interruption d'affichage, avec la
  * graine aléatoire que Mesen avait alors et l'état des manettes. « r … » : la même pendant que la trame précédente n'est pas
@@ -18,6 +20,7 @@
  */
 #include "engine.h"
 #include "game.h"
+#include "player.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -221,6 +224,56 @@ static void run(hd_engine *e, FILE *play, unsigned last, unsigned step, const ch
     }
 }
 
+static void pad_print(int port, unsigned from, unsigned to, uint16_t pad)
+{
+    static const char *const NAMES[16] = { [4] = "R", "L", "X", "A", "Right", "Left", "Down", "Up", "Start", "Select", "Y", "B" };
+    if (!pad)
+        return;
+    printf("pad %d %u %u ", port, from, to);
+    for (int i = 4, more = 0; i < 16; i++)
+        if (pad >> i & 1)
+            printf("%s%s", more++ ? "+" : "", NAMES[i]);
+    printf("\n");
+}
+
+/* Le ki remonte au plus haut toutes les dix secondes, et descend entre-temps à 80 : certaines techniques l'exigent. Hors du combat,
+ * le joueur 1 appuie sur A de temps en temps. */
+static void techniques(hd_engine *e, FILE *play, unsigned last, uint32_t seed)
+{
+    enum { CYCLE = 600, LOW_FROM = 420, LOW_KI = 80 };
+    static player players[2];
+    unsigned menu[3], since[2] = { 1, 1 };
+    uint16_t pads[2] = { 0, 0 }, held[2] = { 0, 0 };
+    bool more = fscanf(play, " m %u %u %u", &menu[0], &menu[1], &menu[2]) == 3, fought = false;
+    random_state ^= (uint64_t)seed * 0x9E3779B97F4A7C15u;
+    for (unsigned image = 1; image <= last + 1; image++) {
+        for (; more && menu[0] <= image; more = fscanf(play, " m %u %u %u", &menu[0], &menu[1], &menu[2]) == 3) {
+            pads[0] = (uint16_t)menu[1];
+            pads[1] = (uint16_t)menu[2];
+        }
+        bool fighting = hd_r8(&e->m, G_MODE) == 1;
+        fought |= fighting;
+        for (int k = 0; k < 2 && fought; k++) {
+            uint16_t fighter = k ? PLAYER_2 : PLAYER_1;
+            players[k].favorite = seed * 4 + image / 300 + (uint32_t)k * 9;
+            pads[k] = fighting ? player_pad(&e->m, fighter, &players[k]) : !k && image % 64 < 6 ? PAD_A : 0;
+            if (fighting && (image % CYCLE == 0 || image % CYCLE == LOW_FROM)) {
+                uint16_t ki = image % CYCLE ? LOW_KI : hd_r16(&e->m, fighter + FT_KI_MAX);
+                hd_w16(&e->m, fighter + FT_KI, ki);
+                printf("poke %u %04X %02X\npoke %u %04X %02X\n", image, fighter + FT_KI, ki & 0xFF, image, fighter + FT_KI + 1, ki >> 8);
+            }
+        }
+        for (int k = 0; k < 2; k++) {
+            if (pads[k] != held[k] || image > last) {
+                pad_print(k + 1, since[k], image - 1, held[k]);
+                held[k] = pads[k];
+                since[k] = image;
+            }
+        }
+        engine_step(e, pads[0], pads[1]);
+    }
+}
+
 /* Journal sound.bin et sortie samples.bin de hd_trace. Écrit : échantillons comparés, différents, rang du premier. */
 static void dsp_replay(const uint8_t *log, size_t log_size, const uint8_t *samples, size_t size)
 {
@@ -263,11 +316,11 @@ int main(int argc, char **argv)
         free(samples);
         return 0;
     }
-    bool running = argc > 1 && !strcmp(argv[1], "run");
-    FILE *play = argc == 5 || (running && argc == 7) ? fopen(argv[3], "r") : NULL;
+    bool running = argc > 1 && !strcmp(argv[1], "run"), trying = argc == 6 && !strcmp(argv[1], "techniques");
+    FILE *play = argc == 5 || trying || (running && argc == 7) ? fopen(argv[3], "r") : NULL;
     if (!play) {
         fprintf(stderr, "usage : engine_check replay ROM PARTIE EMPREINTES | run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]"
-                        " | dsp JOURNAL ÉCHANTILLONS\n");
+                        " | dsp JOURNAL ÉCHANTILLONS | techniques ROM PARTIE DERNIÈRE GRAINE\n");
         return 2;
     }
     size_t size;
@@ -275,7 +328,9 @@ int main(int argc, char **argv)
     hd_engine *e = engine_start(rom, size);
     if (getenv("ENGINE_SOUND"))
         sound_tap(e, getenv("ENGINE_SOUND"));
-    if (running) {
+    if (trying) {
+        techniques(e, play, (unsigned)strtoul(argv[4], NULL, 10), (uint32_t)strtoul(argv[5], NULL, 10));
+    } else if (running) {
         unsigned step = argc == 7 ? (unsigned)strtoul(argv[5], NULL, 10) : 0;
         run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, argc == 7 ? argv[6] : NULL);
     } else {

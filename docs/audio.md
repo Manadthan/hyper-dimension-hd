@@ -26,6 +26,7 @@ programme du SPC700. Ils forment une bibliothèque à part, `hd_sound_driver`, q
 **Étapes.** L'original attend les ports dans des boucles : accusé de réception, octet suivant d'une voix ou d'un envoi. Le C s'arrête à ces endroits et rend la main
 (`driver_step`) ; la routine reprend là où elle en était. `driver_turn`, `blocks_receive` et `speech_receive` enchaînent ces étapes et gardent
 les noms et les effets de l'original : ce sont elles que les contrôles ci-dessous comparent. `apu_spend` compte le temps estimé de chaque partie.
+Avant de lire l'adresse d'un bloc, le pilote tourne 256 fois à vide (`$18F3`, 1,5 ms) ; le programme de démarrage de la puce ne le fait pas.
 
 **Un tour.** Le pilote lit le minuteur (périodes de 2 ms), avance les seize pistes, envoie les changements au générateur, puis lit les ports. Sur la
 console, un tour dure 2 à 7 périodes ; le pilote les rattrape, et la musique garde son tempo.

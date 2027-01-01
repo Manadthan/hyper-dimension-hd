@@ -9,12 +9,13 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from tracing.__main__ import HD_TRACE, REPO
 from tracing.scenarios import SCENARIOS, Script, defeat, ending, epilogue, flight, intro, stage_viewer, tournament_computer, versus
@@ -38,6 +39,37 @@ def knockout() -> Script:
     return s
 
 
+PARTIES = Path(__file__).parent / "parties"
+# Les dix personnages ; le dernier combat passe d'un décor en perspective à un décor à plans, une barre de vie toujours affichée.
+PAIRS = ((0, 1, 3), (2, 3, 3), (4, 5, 3), (6, 7, 3), (8, 9, 3), (0, 5, 13))
+TECHNIQUES = {f"techniques_{a}_{b}": (a, b, seed) for a, b, seed in PAIRS}
+
+
+def techniques(name: str) -> Callable[[], Script]:
+    """Combat où chaque joueur essaie toutes ses techniques. Les appuis ont été relevés une fois pour toutes : voir record."""
+    def build() -> Script:
+        s = Script(TECHNIQUES_END)
+        s.lines += (PARTIES / f"{name}.txt").read_text().splitlines()
+        return s
+    return build
+
+
+TECHNIQUES_END = 7000
+
+
+def record() -> None:
+    """Écrit les parties de techniques, jouées par le moteur : la manipulation à faire dépend de la situation."""
+    for name, (a, b, seed) in TECHNIQUES.items():
+        menus = versus(a, b, 0, 0)()
+        menus.lines = [line for line in menus.lines if not line.startswith("end")]
+        pads = _pads(menus, TECHNIQUES_END)
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+            f.write("".join(f"m {i} {pads[i][0]} {pads[i][1]}\n" for i in range(1, TECHNIQUES_END) if pads[i] != pads[i - 1]))
+            f.flush()
+            PARTIES.mkdir(exist_ok=True)
+            (PARTIES / f"{name}.txt").write_text(_call("techniques", ROM, f.name, TECHNIQUES_END, seed))
+
+
 # Partie : (scénario, dernière image). Toutes commencent à la mise sous tension.
 GAMES = {
     "sol_0_3": (versus(0, 3, 0, 4200), 4200), "sol_7_8": (versus(7, 8, 1, 4200), 4200), "sol_1_2": (versus(1, 2, 2, 4200), 4200),
@@ -45,6 +77,7 @@ GAMES = {
     "menus": (SCENARIOS["versus_cpu"], 2400), "options": (SCENARIOS["options"], 2600), "essai": (SCENARIOS["practice"], 2400),
     "intro": (intro, 6700), "tournoi": (tournament_computer, 10200), "histoire": (SCENARIOS["story"], 5000),
     "fin": (ending, 7000), "dernier": (epilogue, 5500), "continuer": (defeat, 3500), "decors": (stage_viewer, 2310),
+    **{name: (techniques(name), TECHNIQUES_END) for name in TECHNIQUES},
 }
 
 
@@ -72,6 +105,7 @@ class Result:
     pictures: list[Picture]
     lates: tuple[int, int, int]                   # images en retard : dans Mesen, prévues, communes
     loads: list[tuple[int, int, float]]           # (image, durée dans Mesen, durée prévue), en images
+    changes: list[tuple[int, int, float]]         # de même, pour les changements de décor en plein combat
     places: list[tuple[int, bool, int]]           # moteur laissé à son rythme : (mode, chargement, images)
     places_expected: list[tuple[int, bool, int]]  # les mêmes dans Mesen
 
@@ -142,7 +176,7 @@ def play(name: str) -> Result:
         pictures.append(Picture(int(words[0]), words[1], *map(int, words[2:])))
     if [p.number for p in pictures] != list(range(1, end + 1)):
         raise EngineError(f"{name} : {len(pictures)} images au lieu de {end}")
-    expected, predicted, common, loads = 0, 0, 0, []
+    expected, predicted, common, loads, changes = 0, 0, 0, [], []
     i = 0
     while i < end:
         start, clocks, lates, guessed, waiting = i, pictures[i].clocks, 0, 0, 0
@@ -159,10 +193,12 @@ def play(name: str) -> Result:
         if waiting > 2:
             loads.append((pictures[start].number, i - start, clocks / PICTURE_CLOCKS))
         else:
+            if pictures[start].mode == 1 and pictures[start].step & 0x3F in (7, 14) and lates > 3:
+                changes.append((pictures[start].number, i - start, clocks / PICTURE_CLOCKS))
             expected, common = expected + lates, common + guessed
             predicted += guessed if lates else clocks > PICTURE_CLOCKS
     free = [(int(w[2]), w[1] == "-") for w in map(str.split, _call("run", ROM, folder / "pads.txt", end).splitlines())]
-    return Result(name, pictures, (expected, predicted, common), loads, _places(free), _places([(p.mode, p.kind == "-") for p in pictures]))
+    return Result(name, pictures, (expected, predicted, common), loads, changes, _places(free), _places([(p.mode, p.kind == "-") for p in pictures]))
 
 
 def play_all(names=tuple(GAMES)) -> list[Result]:
@@ -203,6 +239,8 @@ def report(results: list[Result]) -> str:
         lines.append(f"| {MODES[mode]} | {len(mine)} | {sum(p.wrong > 0 for p in mine)} |")
     lines += ["", "## Chargements, en images", "", "| Partie | Image | Mesen | Prévu |", "|---|---:|---:|---:|"]
     lines += [f"| {r.name} | {at} | {real} | {guess:.0f} |" for r in results for at, real, guess in r.loads]
+    lines += ["", "## Changements de décor en plein combat, en images", "", "| Partie | Image | Mesen | Prévu |", "|---|---:|---:|---:|"]
+    lines += [f"| {r.name} | {at} | {real} | {guess:.0f} |" for r in results for at, real, guess in r.changes]
     lines += ["", "## Images différentes", ""]
     lines += [f"- {r.name} {p.number}, {MODES[p.mode]} : {p.wrong} lignes, de {p.first} à {p.last}" for r in results for p in r.pictures if p.wrong]
     return "\n".join(lines) + "\n"

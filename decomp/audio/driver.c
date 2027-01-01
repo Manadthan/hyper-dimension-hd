@@ -213,7 +213,7 @@ static uint8_t orders_begin(hd_apu *a)
 static bool order_receives(hd_apu *a, uint8_t stage)
 {
     if (stage == STAGE_BLOCKS) {
-        if (blocks_step(a))
+        if (blocks_step(a, COST_SETTLE))
             return true;
         apu_out(a, APU_PORT_3, 1);
         ports_clear(a);
@@ -305,8 +305,9 @@ void blocks_wait(hd_apu *a)
     a->transfer = BLOCKS_READY;
 }
 
-static bool block_address(hd_apu *a)
+static bool block_address(hd_apu *a, uint32_t pause)
 {
+    apu_spend(a, pause);
     a->to = apu_in(a, APU_PORT_2);
     a->to |= (uint16_t)(apu_in(a, APU_PORT_3) << 8);
     uint8_t number = apu_in(a, APU_PORT_0), more = apu_in(a, APU_PORT_1);
@@ -316,13 +317,14 @@ static bool block_address(hd_apu *a)
     return more;
 }
 
-bool blocks_step(hd_apu *a)
+/* `pause` : le pilote laisse passer 256 tours à vide, en $18F3, avant de lire une adresse. Le programme de démarrage ne le fait pas. */
+bool blocks_step(hd_apu *a, uint32_t pause)
 {
     uint8_t asked = apu_in(a, APU_PORT_0);
     switch (a->transfer) {
     case BLOCKS_READY:
         apu_spend(a, COST_RECEIVE);
-        return asked == 0xCC ? block_address(a) : true;
+        return asked == 0xCC ? block_address(a, pause) : true;
     case BLOCK_START:
         apu_spend(a, COST_RECEIVE);
         if (asked)
@@ -338,9 +340,9 @@ bool blocks_step(hd_apu *a)
         a->ram[a->to++] = value;
         apu_spend(a, COST_STORE);
     } else if ((uint8_t)(a->number - apu_in(a, APU_PORT_0)) & 0x80) {
-        return block_address(a);
+        return block_address(a, pause);
     } else {
-        apu_spend(a, COST_RECEIVE);
+        apu_spend(a, COST_IDLE);
     }
     return true;
 }
@@ -351,7 +353,7 @@ bool speech_expected(const hd_apu *a) { return a->transfer == SPEECH_BYTES; }
 void blocks_receive(hd_apu *a)
 {
     blocks_begin(a);
-    while (blocks_step(a)) {
+    while (blocks_step(a, COST_SETTLE)) {
     }
 }
 

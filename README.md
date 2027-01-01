@@ -3,7 +3,7 @@
 Reconstruction progressive du moteur de *Dragon Ball Z: Hyper Dimension* (Super Famicom, 1996), en vue d'un
 portage natif Android avec un mode Classic fidèle et un mode HD Pixel Art.
 
-**État : phase 5 (moteur original) en cours, troisième jalon.** Tout le code connu du jeu est écrit en C et comparé à l'original (phase 4). Un moteur
+**État : phase 5 (moteur original), quatrième et dernier jalon, à valider.** Tout le code connu du jeu est écrit en C et comparé à l'original (phase 4). Un moteur
 natif le fait tourner et dessine ses images, identiques à celles d'un émulateur de référence, et calcule le son. **On peut y jouer sur ordinateur**, seul ou à
 deux, au clavier ou à la manette.
 Ce dépôt ne contient ni ROM, ni graphismes, ni sons, ni désassemblage du jeu : vous devez fournir votre propre ROM.
@@ -95,11 +95,11 @@ indiquée par `--rom` ou par la variable `HDHD_ROM`. Sans ROM, tout compile et l
 | Variantes de ces appels, sans écart | 14 996 646 |
 | Trames identiques avec le code C | 297 125 en combat, dans les menus et les autres modes, puis 437 500 dans le tour des techniques |
 | Pilote sonore : tours identiques, appels et variantes sans écart | 800 000 ; 852 289 ; 1 438 120 |
-| Images du moteur comparées à Mesen | 73 810, dont 177 différentes, toutes expliquées |
-| Générateur de son comparé à Mesen : échantillons | 39 298 390, aucun différent |
-| Notes du moteur retrouvées à 0,15 s près | 21 426 sur 21 802 |
+| Images du moteur comparées à Mesen | 115 810, dont 184 différentes : l'écran y change pendant qu'il s'affiche |
+| Générateur de son comparé à Mesen : échantillons | 61 660 500, aucun différent |
+| Notes du moteur retrouvées à 50 ms près | 36 113 sur 36 177 |
 
-Détails : [desktop.md](docs/desktop.md) (jouer, réglages), [engine.md](docs/engine.md) (moteur, images, son, rythme), [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
+Détails : [fidelity.md](docs/fidelity.md) (bilan des écarts avec l'original), [desktop.md](docs/desktop.md) (jouer, réglages), [engine.md](docs/engine.md) (moteur, images, son, rythme), [decompilation.md](docs/decompilation.md) (code reconstruit, contrôles, trous), [reverse_engineering.md](docs/reverse_engineering.md) (méthode, résultats, limites),
 [architecture.md](docs/architecture.md) (rôle des deux processeurs, commandes du SA-1),
 [memory_map.md](docs/memory_map.md), [gameplay.md](docs/gameplay.md) (combattants, états, dégâts, décors),
 [graphics_pipeline.md](docs/graphics_pipeline.md), [audio.md](docs/audio.md),

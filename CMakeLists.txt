@@ -75,12 +75,12 @@ else()
   message(STATUS "SDL 3.4 absent : pas de version de bureau (scripts/bootstrap_sdl.sh)")
 endif()
 
-add_executable(engine_check tools/verification/engine_check.c)
+add_executable(engine_check tools/verification/engine_check.c tools/verification/player.c)
 target_link_libraries(engine_check PRIVATE hd_engine hd_warnings)
 
 # Outil de comparaison avec l'original : il connaît le code reconstruit, jamais l'inverse.
 add_executable(hd_check tools/verification/hd_check.c tools/verification/console.c tools/verification/cpu65816.c
-                        tools/verification/routines.c)
+                        tools/verification/player.c tools/verification/routines.c)
 target_compile_definitions(hd_check PRIVATE _POSIX_C_SOURCE=200809L)
 target_link_libraries(hd_check PRIVATE hd_decomp hd_warnings)
 

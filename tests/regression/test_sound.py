@@ -6,8 +6,6 @@ from verification.engine import GAMES, ROM
 from verification.sound import RATE, compare_all, engine_sound
 
 pytestmark = pytest.mark.skipif(not ROM.exists() or not HD_TRACE.exists(), reason="ROM ou hd_trace absent")
-# Dans le tournoi, la musique traverse les chargements et y perd chaque fois un peu de temps : au bout de deux minutes, 0,15 s d'écart.
-LEAST = {"tournoi": 0.85}
 
 
 @pytest.fixture(scope="module")
@@ -18,14 +16,14 @@ def results():
 def test_generator_gives_the_same_samples(results):
     assert set(results) == set(GAMES)
     assert [(r.name, r.wrong) for r in results.values() if r.wrong] == []
-    assert sum(r.samples for r in results.values()) > 39_000_000
+    assert sum(r.samples for r in results.values()) > 61_000_000
 
 
 def test_same_notes(results):
     for r in results.values():
-        assert r.common >= LEAST.get(r.name, 0.985) * r.notes, (r.name, r.notes, r.common)
+        assert r.common >= 0.99 * r.notes, (r.name, r.notes, r.common)
         assert abs(r.played - r.notes) <= 0.01 * r.notes, (r.name, r.notes, r.played)
-    assert sum(r.exact for r in results.values()) > 0.94 * sum(r.notes for r in results.values())
+    assert sum(r.exact for r in results.values()) > 0.99 * sum(r.notes for r in results.values())
 
 
 def test_options_music_is_exact(results):

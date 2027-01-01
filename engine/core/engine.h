@@ -35,6 +35,7 @@ typedef struct {
     bool loading;              /* l'interruption d'affichage a été coupée pendant le travail en cours */
     uint64_t clock;            /* début de l'image en cours, en impulsions depuis la mise sous tension */
     uint64_t busy;             /* fin du travail en cours */
+    bool beams_wait;           /* les rayons (commande 14) sont demandés, pas encore calculés */
     engine_work work;
     uint64_t reached;          /* instant où en est ce travail : ne recule jamais */
     hd_processor sound;

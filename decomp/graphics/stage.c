@@ -49,6 +49,7 @@ void floor_tiles_unpack(hd_machine *m)
         }
     }
     hd_w16(m, G_DECODED_SIZE, size * 2);
+    hd_toil(m, (uint32_t)size * 384);              /* quatre plans par point, 48 impulsions chacun */
 }
 
 /* $00:9F7B — S-CPU. Carte de 64 × 64 cases, rangée par quarts de 32 : une case par octet en $7E, répétée pour faire 128

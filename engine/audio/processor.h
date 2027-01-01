@@ -14,7 +14,7 @@
 
 enum {
     SOUND_CYCLES_PER_SAMPLE = DSP_STEPS,
-    SOUND_RATE = 32040,        /* échantillons par seconde : mesuré sur des consoles, et valeur de Mesen ; la théorie dit 32 000 */
+    SOUND_RATE = 32000,        /* échantillons par seconde : valeur nominale, et celle de nos relevés dans Mesen */
     SOUND_QUEUE = 1 << 18      /* échantillons gardés, huit secondes : un chargement se calcule d'un coup, et dure deux secondes */
 };
 

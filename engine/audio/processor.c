@@ -104,7 +104,7 @@ static void work(hd_processor *s)
 {
     s->apu.cycles = 0;
     if (s->starting) {
-        if (!blocks_step(&s->apu)) {
+        if (!blocks_step(&s->apu, 0)) {
             s->starting = false;
             driver_start(&s->apu);
         }

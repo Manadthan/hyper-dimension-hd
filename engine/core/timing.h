@@ -16,20 +16,21 @@ enum {
     RANDOM_CLOCKS = 415        /* un tour de la boucle qui tire des nombres en attendant l'image suivante */
 };
 
-/* Travail fait pendant une trame. Octets lus, puis écrits. */
+/* Travail fait pendant une trame. Octets lus, octets écrits, puis impulsions ajoutées par hd_toil. */
 typedef struct {
-    uint32_t main[2];          /* par le S-CPU */
-    uint32_t sa1[16][2];       /* par le SA-1, pour chaque commande */
-    uint32_t dma[2];           /* par les transferts */
+    uint32_t main[3];          /* par le S-CPU */
+    uint32_t sa1[16][3];       /* par le SA-1, pour chaque commande */
+    uint32_t dma[3];           /* par les transferts */
     /* Par le S-CPU encore, pendant un envoi de sons ou de partition, et pendant celui d'une voix : ce sont des boucles serrées. */
-    uint32_t upload[2], voice[2];
+    uint32_t upload[3], voice[3];
     uint32_t port_reads, upload_reads, port_writes; /* ports du processeur sonore ; les attentes y sont faites de lectures */
+    bool transfers;            /* des transferts par ligne (HDMA) sont en cours : l'écran est allumé */
 } engine_work;
 
 /* `loading` : l'interruption d'affichage a été coupée, le jeu prépare un autre écran. */
 int32_t work_clocks(const engine_work *work, bool loading);
 
-/* Impulsions de la console en cycles du processeur sonore, qui a sa propre horloge : 32 040 × 32 par seconde. */
+/* Impulsions de la console en cycles du processeur sonore, qui a sa propre horloge : 32 000 × 32 par seconde. */
 uint64_t sound_cycles(uint64_t clocks);
 
 /* Vrai pour les modes dont la boucle principale tire des nombres ; les autres attendent sans rien faire. */

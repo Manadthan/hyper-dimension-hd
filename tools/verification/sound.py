@@ -23,8 +23,8 @@ from tracing.__main__ import REPO
 from verification.engine import GAMES, ROM, _call, trace
 
 REPORT = REPO / "reports/son.md"
-CYCLES, RATE = 1025280, 32040       # par seconde
-NEAR = 0.15                         # secondes : écart au-delà duquel deux notes ne sont plus la même
+CYCLES, RATE = 1024000, 32000       # par seconde
+NEAR = 0.05                         # secondes : écart au-delà duquel deux notes ne sont plus la même
 
 
 class Note(NamedTuple):
