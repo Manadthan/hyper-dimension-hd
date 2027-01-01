@@ -83,9 +83,13 @@ Version 0.2, même émulateur : choix des boutons avec une gâchette progressive
 touché à l'écran ; commandes tactiles cachées à l'arrivée d'une manette et rendues à son départ ; mise à jour complète depuis un serveur local, et refus d'un téléchargement
 dont l'empreinte est fausse. Sans appareil : `desktop_unit` (choix, gâchettes, tactile) et huit tests Kotlin (place des commandes sur quatre écrans, directions, versions).
 
+Version 0.3, même émulateur : installée par-dessus la 0.2, ROM et réglages gardés ; Classic au départ ; HD choisi à l'accueil puis pendant la pause, image HD vue en jeu, choix
+retenu après fermeture. Le mode HD y fait moins d'une image par seconde : ses calculs vectoriels, trois fois plus rapides sur un vrai processeur, y sont imités un par un. Moteur
+ARM64 : quatre parties en Classic et quatre images HD identiques à celles du PC.
+
 Retroid Pocket 6, version 0.1 : « le jeu fonctionne bien », d'après l'auteur du projet. Pas de mesures relevées.
 
-**Pas encore essayé sur un appareil réel** : ce qu'ajoute la version 0.2, plusieurs doigts à la fois, les manettes Bluetooth et USB, l'autonomie.
+**Pas encore essayé sur un appareil réel** : ce qu'ajoutent les versions 0.2 et 0.3, surtout la vitesse du mode HD, plusieurs doigts à la fois, les manettes Bluetooth et USB, l'autonomie.
 
 ## Limites
 

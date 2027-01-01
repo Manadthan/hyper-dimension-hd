@@ -22,6 +22,7 @@
  * agrandie, et écrit pour chaque image : numéro, mode, points de la console différents, images HD montrées, et durée du dessin en microsecondes.
  * Avec DOSSIER, il y écrit les images du mode HD ordinaire, en mots XRGB. Si la variable ENGINE_SOUND nomme un dossier, le son du moteur y est écrit aussi.
  */
+#define _POSIX_C_SOURCE 199309L
 #include "canvas.h"
 #include "engine.h"
 #include "game.h"
@@ -235,7 +236,7 @@ static void run(hd_engine *e, FILE *play, unsigned last, unsigned step, const ch
 static long micros(void)
 {
     struct timespec now;
-    timespec_get(&now, TIME_UTC);
+    clock_gettime(CLOCK_MONOTONIC, &now);
     return (long)(now.tv_sec % 1000000) * 1000000 + now.tv_nsec / 1000;
 }
 
