@@ -204,9 +204,10 @@ unsigned ppu_mosaic(const hd_ppu *p, unsigned plane)
 /* Mosaïque : chaque bloc prend le point de son coin. */
 static void mosaic_apply(const hd_ppu *p, unsigned plane, ppu_view view, layer_line *l)
 {
-    unsigned size = ppu_mosaic(p, plane), start = (unsigned)(view.from + 256 * 16 * 15);      /* multiple de toutes les tailles utiles, et positif */
+    unsigned size = ppu_mosaic(p, plane);
+    int start = view.from % (int)size + (int)size;                     /* les carrés partent du bord de l'écran de la console */
     for (unsigned x = 0; size > 1 && x < view.width; x++) {
-        unsigned back = (start + x) % size;
+        unsigned back = ((unsigned)start + x) % size;
         l->index[x] = l->index[back < x ? x - back : 0];
         l->depth[x] = l->depth[back < x ? x - back : 0];
     }

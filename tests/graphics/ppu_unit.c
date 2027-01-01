@@ -314,6 +314,19 @@ static void test_mosaic(void)
     set(0x2106, 0x21);                             /* blocs de 3 × 3 */
     draw(0);
     CHECK(POINT(0, 0) == 1 && POINT(1, 0) == 1 && POINT(2, 2) == 1 && POINT(3, 0) == 0 && POINT(5, 1) == 0 && POINT(6, 2) == 1);
+    /* Toutes les tailles : chaque carré montre le premier point de sa ligne, compté depuis le bord gauche de l'écran. */
+    uint16_t plain[PPU_WIDTH];
+    for (unsigned size = 1; size <= 16; size++) {
+        bool good = true;
+        set(0x2106, 0);
+        draw(0);
+        memcpy(plain, picture, sizeof plain);
+        set(0x2106, (int)((size - 1) << 4 | 1));
+        draw(0);
+        for (unsigned x = 0; x < PPU_WIDTH; x++)
+            good &= picture[x] == plain[x - x % size];
+        CHECK(good);
+    }
 }
 
 static void test_mode_0_and_3(void)

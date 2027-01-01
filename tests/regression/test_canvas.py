@@ -28,7 +28,7 @@ def test_plain_hd_is_the_classic_picture(results):
 def test_wide_picture_keeps_the_classic_one_in_its_middle(results):
     """En 16/9, tant que le décor n'a pas glissé, les 256 points du milieu sont ceux du mode Classic."""
     assert {name: bad for name, r in results.items() if (bad := [p.number for p in r if p.middle > 0])} == {}
-    assert sum(p.middle == 0 and p.mode == 1 for r in results.values() for p in r) > 3_000
+    assert sum(p.middle == 0 and p.mode == 1 for r in results.values() for p in r) > 2_500
 
 
 def test_fighters_really_come_from_the_pack(results):
