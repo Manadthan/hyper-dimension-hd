@@ -54,7 +54,7 @@ PYTHONPATH=tools python3 -m verification.mutate 36 5      # le contrôle voit-il
 Pour comparer le moteur à Mesen, ou regarder une de ses images :
 
 ```bash
-PYTHONPATH=tools python3 -m verification.engine               # 30 secondes ; 3 minutes la première fois. reports/engine.md
+PYTHONPATH=tools python3 -m verification.engine               # 1 minute ; 3 à 4 la première fois. reports/engine.md
 PYTHONPATH=tools python3 -m verification.engine sol_0_3 3000  # écrit une image PNG dans reports/engine
 ```
 
