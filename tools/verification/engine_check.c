@@ -2,6 +2,7 @@
  *
  *   engine_check replay ROM PARTIE EMPREINTES   rejoue une partie relevée dans Mesen et compare les images ligne par ligne
  *   engine_check run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]   laisse le moteur aller à son rythme
+ *   engine_check formes ROM PARTIE DERNIÈRE PAQUET   comme run, avec les transformations du paquet ; écrit en plus, pour chaque joueur, transformé ou non, ki, bonus
  *   engine_check dsp JOURNAL ÉCHANTILLONS          donne au générateur de son ce qu'il a reçu dans Mesen, et compare le son produit
  *   engine_check techniques ROM PARTIE DERNIÈRE GRAINE   joue les menus de PARTIE, puis un combat où les deux joueurs essaient toutes leurs
  *                                                  techniques ; écrit leurs appuis comme des lignes de scénario de hd_trace
@@ -212,8 +213,10 @@ static void picture_save(const hd_engine *e, const char *folder, unsigned image)
     fclose(f);
 }
 
-static void run(hd_engine *e, FILE *play, unsigned last, unsigned step, const char *folder)
+static void run(hd_engine *e, FILE *play, unsigned last, unsigned step, const char *folder, const hd_pack *pack)
 {
+    if (pack)
+        forms_set(&e->forms, pack->forms, pack->form_count);
     unsigned pads[2] = { 0, 0 }, next[3];
     bool more = fscanf(play, " m %u %u %u", &next[0], &next[1], &next[2]) == 3;
     for (unsigned image = 1; image <= last; image++) {
@@ -227,7 +230,12 @@ static void run(hd_engine *e, FILE *play, unsigned last, unsigned step, const ch
         for (int y = 0; y < PPU_HEIGHT; y++)
             hash = hash * 31 + fingerprint(e->picture + y * PPU_WIDTH);
         place_print(e, image, "tr-"[kind]);
-        printf(" %08X %u\n", (unsigned)hash, e->ppu.unsupported);
+        printf(" %08X %u", (unsigned)hash, e->ppu.unsupported);
+        for (unsigned i = 0; pack && i < 2; i++) {
+            uint32_t fighter = i ? PLAYER_2 : PLAYER_1;
+            printf(" %d %d %d %d", e->forms.players[i].active, hd_r16(&e->m, fighter + FT_KI), hd_r8(&e->m, fighter + FT_ATTACK_BONUS), hd_r8(&e->m, fighter + FT_DEFENSE_BONUS));
+        }
+        putchar('\n');
         if (folder && image % step == 0)
             picture_save(e, folder, image);
     }
@@ -406,12 +414,12 @@ int main(int argc, char **argv)
         free(samples);
         return 0;
     }
-    bool running = argc > 1 && !strcmp(argv[1], "run"), trying = argc == 6 && !strcmp(argv[1], "techniques");
+    bool running = argc > 1 && !strcmp(argv[1], "run"), trying = argc == 6 && !strcmp(argv[1], "techniques"), forming = argc == 6 && !strcmp(argv[1], "formes");
     bool painting = (argc == 7 || argc == 8) && (!strcmp(argv[1], "canvas") || (argc == 8 && !strcmp(argv[1], "large")));
-    FILE *play = argc == 5 || painting || trying || (running && argc == 7) ? fopen(argv[3], "r") : NULL;
+    FILE *play = argc == 5 || painting || trying || forming || (running && argc == 7) ? fopen(argv[3], "r") : NULL;
     if (!play) {
         fprintf(stderr, "usage : engine_check replay ROM PARTIE EMPREINTES | run ROM PARTIE DERNIÈRE [IMAGES DOSSIER]"
-                        " | dsp JOURNAL ÉCHANTILLONS | techniques ROM PARTIE DERNIÈRE GRAINE"
+                        " | formes ROM PARTIE DERNIÈRE PAQUET | dsp JOURNAL ÉCHANTILLONS | techniques ROM PARTIE DERNIÈRE GRAINE"
                         " | canvas ROM PARTIE DERNIÈRE PAS PAQUET [DOSSIER] | large ROM PARTIE DERNIÈRE PAS PAQUET DOSSIER\n");
         return 2;
     }
@@ -422,20 +430,24 @@ int main(int argc, char **argv)
         sound_tap(e, getenv("ENGINE_SOUND"));
     if (trying) {
         techniques(e, play, (unsigned)strtoul(argv[4], NULL, 10), (uint32_t)strtoul(argv[5], NULL, 10));
-    } else if (painting) {
-        hd_pack pack;
-        uint8_t *data = strcmp(argv[6], "-") ? file_read(argv[6], &pack_size) : NULL;
+    } else if (painting || forming) {
+        static hd_pack pack;
+        const char *path = argv[forming ? 5 : 6];
+        uint8_t *data = strcmp(path, "-") ? file_read(path, &pack_size) : NULL;
         const char *problem = data ? pack_open(&pack, data, pack_size) : NULL;
         if (problem) {
-            fprintf(stderr, "%s : %s\n", argv[6], problem);
+            fprintf(stderr, "%s : %s\n", path, problem);
             return 2;
         }
         unsigned step = (unsigned)strtoul(argv[5], NULL, 10);
-        canvas_run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, data ? &pack : NULL, argc == 8 ? argv[7] : NULL, !strcmp(argv[1], "large"));
+        if (forming)
+            run(e, play, (unsigned)strtoul(argv[4], NULL, 10), 1, NULL, &pack);
+        else
+            canvas_run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, data ? &pack : NULL, argc == 8 ? argv[7] : NULL, !strcmp(argv[1], "large"));
         free(data);
     } else if (running) {
         unsigned step = argc == 7 ? (unsigned)strtoul(argv[5], NULL, 10) : 0;
-        run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, argc == 7 ? argv[6] : NULL);
+        run(e, play, (unsigned)strtoul(argv[4], NULL, 10), step ? step : 1, argc == 7 ? argv[6] : NULL, NULL);
     } else {
         uint8_t *pictures = file_read(argv[4], &size);
         replay(e, play, pictures, size);

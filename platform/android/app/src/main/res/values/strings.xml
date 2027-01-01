@@ -13,6 +13,8 @@
     <string name="graphismes_hd_carre">Graphismes : HD, points carrés</string>
     <string name="format_origine">Format : 4/3, comme l\'original</string>
     <string name="format_large">Format : 16/9 en combat (mode HD)</string>
+    <string name="transformations_oui">Transformations : oui, L et R ensemble (mode HD)</string>
+    <string name="transformations_non">Transformations : non, combat d\'origine</string>
     <string name="image_tele">Image : proportions d\'un téléviseur</string>
     <string name="image_carre">Image : points carrés</string>
     <string name="volume">Volume : %1$d %%</string>

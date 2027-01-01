@@ -110,13 +110,20 @@ static void band_paint(void *owner, int band)
     canvas_paint(s->canvas, (unsigned)band * PPU_HEIGHT / BANDS, (unsigned)(band + 1) * PPU_HEIGHT / BANDS, s->big);
 }
 
+static void forms_attach(session *s)
+{
+    bool open = s->forms && s->graphics != GRAPHICS_CLASSIC;
+    forms_set(&s->engine->forms, open ? s->pack.forms : NULL, open ? s->pack.form_count : 0);
+}
+
 static void canvas_attach(session *s)
 {
     bool hd = s->graphics != GRAPHICS_CLASSIC;
+    forms_attach(s);
     s->engine->painter = hd ? canvas_take : NULL;
     s->engine->painter_owner = s->canvas;
     if (hd)
-        canvas_init(s->canvas, &s->engine->m, &s->engine->shown, s->pack.count ? &s->pack : NULL,
+        canvas_init(s->canvas, &s->engine->m, &s->engine->shown, s->pack.count || s->pack.form_count ? &s->pack : NULL,
                     (canvas_options){ .smooth = s->graphics == GRAPHICS_HD, .fine = true, .wide = s->wide });
 }
 
@@ -166,6 +173,12 @@ bool session_wide(session *s, bool wide)
     s->wide = last;
     session_graphics(s, s->graphics);
     return false;
+}
+
+void session_forms(session *s, bool forms)
+{
+    s->forms = forms;
+    forms_attach(s);
 }
 
 /* --- Marche */

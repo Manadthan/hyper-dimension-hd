@@ -28,6 +28,10 @@ class Settings(context: Context) {
     var wide: Boolean
         get() = saved.getBoolean("large", false)
         set(value) { saved.edit().putBoolean("large", value).commit() }
+    /** Transformations ; sans effet en Classic. */
+    var forms: Boolean
+        get() = saved.getBoolean("transformations", true)
+        set(value) { saved.edit().putBoolean("transformations", value).commit() }
     var square: Boolean
         get() = saved.getBoolean("carre", false)
         set(value) { saved.edit().putBoolean("carre", value).commit() }
@@ -58,6 +62,10 @@ class Settings(context: Context) {
             row({ context.getString(if (wide) R.string.format_large else R.string.format_origine) }) {
                 wide = !wide
                 ask(Native.WIDE, if (wide) 1 else 0)
+            },
+            row({ context.getString(if (forms) R.string.transformations_oui else R.string.transformations_non) }) {
+                forms = !forms
+                ask(Native.FORMS, if (forms) 1 else 0)
             },
             row({ context.getString(if (square) R.string.image_carre else R.string.image_tele) }) {
                 square = !square

@@ -44,6 +44,7 @@ typedef struct {
     hd_pack pack;
     picture_shape shape;
     bool wide;                 /* 16/9 en combat ; n'agit qu'en mode HD */
+    bool forms;                /* transformations ; n'agit qu'en mode HD */
     controls *controls;
     speaker speaker;
     pace pace;
@@ -68,6 +69,7 @@ const char *session_pack(session *s, const char *path);
 /* Après session_window. En cas d'échec, reste au mode précédent. */
 bool session_graphics(session *s, graphics_mode mode);
 bool session_wide(session *s, bool wide);
+void session_forms(session *s, bool forms);
 /* Largeur montrée, en points de la console : 256, ou 348 en 16/9. */
 int session_width(const session *s);
 void session_pause(session *s, bool paused);

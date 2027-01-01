@@ -7,6 +7,7 @@
 #ifndef HD_ENGINE_H
 #define HD_ENGINE_H
 
+#include "forms.h"
 #include "machine.h"
 #include "ppu_lines.h"
 #include "processor.h"
@@ -46,6 +47,7 @@ typedef struct {
     ppu_line *painter;
     void *painter_owner;
     hd_drawing prepared, shown;
+    hd_forms forms;            /* transformations : aucune tant que forms_set n'en donne pas, et jamais en mode Classic */
 } hd_engine;
 
 /* Vrai pour la seule version étudiée, sans en-tête. */

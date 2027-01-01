@@ -1,6 +1,6 @@
 # Mode HD
 
-Le jeu reste celui du mode Classic, sans une instruction de différence ; seul l'affichage change. **24 images de Goku sur 169 sont
+Le jeu reste celui du mode Classic : tant que personne ne se transforme ([transformations.md](transformations.md), un ajout que l'on peut couper), seul l'affichage change. **24 images de Goku sur 169 sont
 redessinées** (garde, pas, saut, roulade, accroupi, gardes, premiers coups : 000 à 016, 021, 022, 056, 070, 071, 074 et 189), dans `assets/hd/combattants/goku` ; aucune autre ne l'est encore.
 
 ## Ce que l'on voit aujourd'hui
@@ -119,11 +119,12 @@ Un seul fichier, lu sans copie. Entiers petit-boutistes.
 
 | Place | Contenu |
 |---|---|
-| 0 | `HDPACK2` et un saut de ligne, puis le nombre d'images sur 4 octets |
-| 12 | une entrée de 24 octets par image, dans l'ordre des noms : nom (4), échelle (1), nombre de couleurs (1), largeur, hauteur, ancre x, ancre y, palette d'origine (2 chacun), place des couleurs (4), place des lignes (4) |
+| 0 | `HDPACK3` et un saut de ligne, puis le nombre d'images et le nombre de transformations, sur 4 octets chacun |
+| 16 | 36 octets par transformation : personnage, attaque, défense, un octet vide, trames à tenir, trames par point de ki, ki minimum (2 chacun), couleur propre aux cheveux, à la peau, cinq teintes (couleur du jeu, puis rouge, vert, bleu), images et hauteur du sommet (3), un octet vide |
+| ensuite | une entrée de 24 octets par image, dans l'ordre des noms : nom (4), échelle (1), nombre de couleurs (1), largeur, hauteur, ancre x, ancre y, palette d'origine (2 chacun), place des couleurs (4), place des lignes (4) |
 | ensuite | couleurs : rouge, vert, bleu, couleur d'origine suivie (0 : la plus proche) ; lignes : (points vides, points peints, leurs indices)…, finies par 0, 0 |
 
-Nom d'un combattant : `0x10000000 | personnage << 16 | image`. D'un objet : `HD_OBJECT` dans `machine.h`. D'un plan de décor : `HD_STAGE` dans `pack.h`. Un paquet de la version 1 est à construire de nouveau. Un fichier abîmé est refusé à l'ouverture, et le jeu continue sans lui.
+Nom d'un combattant : `0x10000000 | personnage << 16 | image`. D'un objet : `HD_OBJECT` dans `machine.h`. D'un plan de décor : `HD_STAGE` dans `pack.h`. D'un combattant transformé : le même, plus `0x01000000`. Un paquet des versions 1 et 2 est à construire de nouveau. Un fichier abîmé est refusé à l'ouverture, et le jeu continue sans lui.
 
 ## Comment ça marche
 

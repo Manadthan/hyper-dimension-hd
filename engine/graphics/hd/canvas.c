@@ -7,7 +7,7 @@
 #include <string.h>
 
 enum { S = CANVAS_SCALE, W = CANVAS_WIDE, FULL = 248 };   /* une composante va de 0 à 248 : cinq bits de la console, et trois de plus */
-enum { LUT_DIRECT = 1, LUT_IMAGES = 2, LUT_PLANES = LUT_IMAGES + CANVAS_IMAGES, LUTS = LUT_PLANES + CANVAS_PLANES };
+enum { LUT_DIRECT = 1, LUT_TINTS = 2, LUT_IMAGES = 3, LUT_PLANES = LUT_IMAGES + CANVAS_IMAGES, LUTS = LUT_PLANES + CANVAS_PLANES };
 
 #define REG(l, address) PPU_REG((l)->registers, address)
 
@@ -32,6 +32,15 @@ static uint8_t image_rank(const hd_drawing *shown, unsigned i)
     return shown->items[i].count ? shown->items[i].first : (uint8_t)(PPU_SPRITE_COUNT + i);
 }
 
+/* Joueur à qui est cette image, d'après sa palette ($01:8004) ; -1 pour un objet. */
+static int player_of(const hd_drawn *d) { return d->name >> 28 == 1 ? d->flags >> 1 & 1 : -1; }
+
+static bool image_find(const hd_canvas *c, const hd_drawn *d, pack_image *out)
+{
+    int player = player_of(d);
+    return (player >= 0 && c->shown->formed[player] && pack_find(c->pack, HD_FORMED(d->name), out)) || pack_find(c->pack, d->name, out);
+}
+
 static void images_find(hd_canvas *c)
 {
     c->image_count = 0;
@@ -39,12 +48,26 @@ static void images_find(hd_canvas *c)
     for (unsigned i = 0; c->pack && i < c->shown->count && c->image_count < CANVAS_IMAGES; i++) {
         canvas_image *image = &c->images[c->image_count];
         image->drawn = c->shown->items[i];
-        if (!image->drawn.name || !pack_find(c->pack, image->drawn.name, &image->image))
+        if (!image->drawn.name || !image_find(c, &image->drawn, &image->image))
             continue;
         image->drawn.first = image_rank(c->shown, i);
         c->image_count++;
         for (unsigned k = 0; k < image->drawn.count && image->drawn.first + k < PPU_SPRITE_COUNT; k++)
             c->replaced[image->drawn.first + k] = true;
+    }
+}
+
+/* Ce que porte, sur les images d'origine, un combattant transformé qui n'a pas tous ses dessins. */
+static void forms_find(hd_canvas *c)
+{
+    c->forms[0] = c->forms[1] = NULL;
+    for (unsigned i = 0; c->pack && i < c->shown->count; i++) {
+        int player = player_of(&c->shown->items[i]);
+        if (player < 0 || !c->shown->formed[player])
+            continue;
+        const hd_form *form = form_of(c->pack->forms, c->pack->form_count, c->shown->items[i].name >> 16 & 0xFF);
+        if (form && form->hair)
+            c->forms[player] = form;
     }
 }
 
@@ -106,9 +129,9 @@ static void scene_read(hd_canvas *c)
     c->more_count = 0;
     for (unsigned i = 0; c->fight && i < c->shown->beyond_count; i++) {
         const hd_beyond *b = &c->shown->beyond[i];
-        uint32_t name = c->shown->items[b->item].name;
+        const hd_drawn *d = &c->shown->items[b->item];
         pack_image unused;
-        if (!c->pack || !name || !pack_find(c->pack, name, &unused))
+        if (!c->pack || !d->name || !image_find(c, d, &unused))
             c->more[c->more_count++] = (ppu_sprite){ b->x, b->y, b->number, b->flags, image_rank(c->shown, b->item), b->large };
     }
 }
@@ -165,6 +188,59 @@ static void margins_clear(layer_line *l)
     memset(l->depth + RIGHT, 0, PPU_MARGIN);
 }
 
+/* Une couleur partagée est aux cheveux si, de proche en proche, elle touche ceux-ci avant la peau. Ces points reçoivent un numéro au-dessous de 128, que les sprites
+ * n'emploient pas : palette << 4, et rang de la teinte à partir de 1. */
+static void hair_tint(hd_canvas *c)
+{
+    enum { POINTS = PPU_HEIGHT * PPU_WIDE, UNKNOWN = 1, SKIN, HAIR };
+    static const int STEPS[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    uint8_t *kind = c->hair;
+    unsigned first = 0, end = 0;
+    memset(kind, 0, POINTS);
+    const hd_drawn *mine[256] = { NULL };          /* par rang de sprite, l'image à teindre */
+    for (unsigned i = 0; i < c->shown->count; i++) {
+        int player = player_of(&c->shown->items[i]);
+        for (unsigned k = 0; player >= 0 && c->forms[player] && (k < c->shown->items[i].count || !k); k++)
+            mine[(image_rank(c->shown, i) + k) & 255] = &c->shown->items[i];
+    }
+    for (unsigned at = 0; at < POINTS; at++) {
+        unsigned y = at / PPU_WIDE, x = at % PPU_WIDE, index = c->used[PPU_SPRITES][y] && x < c->width ? c->layers[PPU_SPRITES][y].index[x] : 0;
+        const hd_drawn *image = index ? mine[c->owners[y][x]] : NULL;
+        if (!image)
+            continue;
+        const hd_form *form = c->forms[player_of(image)];
+        unsigned number = image->name & 0xFFFF;
+        bool crown = form->crown_height && number >= form->crown_first && number <= form->crown_last && image->y - (int)y > form->crown_height;
+        index &= 15;
+        for (unsigned t = 0; t < FORM_TINTS; t++) {
+            if (form->tints[t].index == index)
+                kind[at] = UNKNOWN;
+        }
+        if (index == form->hair || (index == form->skin && !crown) || (crown && kind[at])) {
+            kind[at] = index == form->skin && !crown ? SKIN : HAIR;
+            c->queue[end++] = at;
+        }
+    }
+    while (first < end) {
+        unsigned at = c->queue[first++], y = at / PPU_WIDE, x = at % PPU_WIDE;
+        for (unsigned k = 0; k < 4; k++) {
+            unsigned nx = x + (unsigned)STEPS[k][0], ny = y + (unsigned)STEPS[k][1], next = ny * PPU_WIDE + nx;
+            if (nx >= PPU_WIDE || ny >= PPU_HEIGHT || kind[next] != UNKNOWN || (c->layers[PPU_SPRITES][ny].index[nx] ^ c->layers[PPU_SPRITES][y].index[x]) & 0xF0)
+                continue;
+            kind[next] = kind[at];
+            c->queue[end++] = next;
+        }
+        uint8_t *index = &c->layers[PPU_SPRITES][y].index[x];
+        const hd_form *form = c->forms[*index >> 4 & 1];
+        for (unsigned t = 0; kind[at] == HAIR && t < FORM_TINTS; t++) {
+            if (form->tints[t].index == (*index & 15)) {
+                *index = (uint8_t)((*index & 0x70) | (t + 1));
+                break;
+            }
+        }
+    }
+}
+
 void canvas_take(hd_ppu *p, unsigned y, void *canvas)
 {
     hd_canvas *c = canvas;
@@ -174,6 +250,7 @@ void canvas_take(hd_ppu *p, unsigned y, void *canvas)
         c->ppu = p;
         c->palette_count = 0;
         images_find(c);
+        forms_find(c);
         scene_read(c);
         stage_take(c);
     }
@@ -224,6 +301,8 @@ void canvas_take(hd_ppu *p, unsigned y, void *canvas)
                     &c->layers[PPU_SPRITES][row], c->owners[row]);
         c->used[PPU_SPRITES][row] = line_used(c, &c->layers[PPU_SPRITES][row]);
     }
+    if (row == PPU_HEIGHT - 1 && (c->forms[0] || c->forms[1]))
+        hair_tint(c);
 }
 
 /* --- Agrandissement : Scale2x, deux fois. Un point prend la couleur de deux voisins égaux qui se touchent dans son coin. Il ne crée aucune couleur. */
@@ -597,6 +676,22 @@ static void image_colors(const hd_canvas *c, const canvas_image *image, const ui
     }
 }
 
+/* Les teintes de hair_tint, qui suivent le jeu comme les couleurs d'un dessin. */
+static void tint_colors(const hd_canvas *c, const hd_form *form, unsigned player, const uint8_t *cgram, uint32_t lut[PACK_COLORS])
+{
+    enum { FIGHTER_PALETTES = 64 };                /* seize par personnage ; la première est celle de plein jour */
+    uint16_t words[16] = { 0 };
+    bool known = reference_palette(c->machine, FIGHTER_PALETTES + 16u * form->character, words, 16);
+    for (unsigned t = 0; t < FORM_TINTS; t++) {
+        const form_tint *tint = &form->tints[t];
+        rgb_color art = { { (float)to_full(tint->color[0]), (float)to_full(tint->color[1]), (float)to_full(tint->color[2]) } };
+        for (unsigned palette = player; palette < 8; palette += 2) {
+            rgb_color reference = word_rgb(words[tint->index]), now = word_rgb(cgram_word(cgram, 128 | palette << 4 | tint->index));
+            lut[palette << 4 | (t + 1)] = known ? follow(&art, &reference, &now) : follow(&art, &art, &art);
+        }
+    }
+}
+
 /* --- Dessins du décor */
 
 enum { STAGE_COLORS = 128 };
@@ -712,6 +807,11 @@ static void luts_make(const hd_canvas *c, brush *b, unsigned palette)
         b->luts[0][i] = word_color(cgram_word(cgram, i));
         b->luts[LUT_DIRECT][i] = word_color((i & 7) << 2 | (i & 0x38) << 4 | (i & 0xC0) << 7);
     }
+    memcpy(b->luts[LUT_TINTS], b->luts[0], sizeof b->luts[0]);
+    for (unsigned player = 0; player < 2; player++) {
+        if (c->forms[player])
+            tint_colors(c, c->forms[player], player, cgram, b->luts[LUT_TINTS]);
+    }
     for (unsigned i = 0; i < c->image_count; i++)
         image_colors(c, &c->images[i], cgram, b->luts[LUT_IMAGES + i]);
     for (unsigned i = 0; c->stage >= 0 && i < CANVAS_PLANES; i++) {
@@ -753,7 +853,7 @@ static bool sprites_paint(const hd_canvas *c, unsigned row, brush *b)
         return false;
     if (!any)
         memset(b->layer.key, 0, sizeof b->layer.key);
-    memset(b->lut, 0, sizeof b->lut);
+    memset(b->lut, LUT_TINTS, sizeof b->lut);
     const canvas_line *l = &c->lines[row];
     uint8_t depths[256];
     memset(depths, 0, sizeof depths);
@@ -765,13 +865,13 @@ static bool sprites_paint(const hd_canvas *c, unsigned row, brush *b)
         uint8_t *key = b->layer.key[j], *value = b->layer.value[j];
         for (unsigned i = c->image_count; i-- > 0;)
             image_row(c, i, (int)(row * S + j), key, value, b->lut[j]);
-        bool math[LUTS] = { false };
+        bool math[LUTS] = { false };               /* quatre dernières palettes : mélangées */
         for (unsigned i = 0; i < c->image_count; i++)
-            math[LUT_IMAGES + i] = c->images[i].drawn.flags & 8;       /* quatre dernières palettes : mélangées */
+            math[LUT_IMAGES + i] = c->images[i].drawn.flags & 8;
         for (unsigned x = 0; x < S * c->width; x++) {
             if (!key[x])
                 continue;
-            b->math[j][x] = b->lut[j][x] ? math[b->lut[j][x]] : key[x] >= 192;
+            b->math[j][x] = b->lut[j][x] == LUT_TINTS ? key[x] >> 6 & 1 : math[b->lut[j][x]];
             value[x] = depths[value[x]];
         }
     }

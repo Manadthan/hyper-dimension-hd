@@ -130,10 +130,10 @@ trame rend le numéro du mode à lancer, ou `NO_MODE`, et c'est `frame_interrupt
 
 ## Modules réservés
 
-`platform/android`, `mods/`, `assets/`, les dossiers de `engine/` autres que `core`, `graphics/classic`, `graphics/hd` et `audio`, et les autres dossiers de
+`mods/characters` contient les [transformations](transformations.md). Les autres dossiers de `mods/`, ceux de `engine/` autres que `core`, `characters`, `graphics/classic`, `graphics/hd` et `audio`, et les autres dossiers de
 `tools/` sont vides à dessein.
 
-Règle : `engine/` ne connaît ni Android ni les outils ([engine.md](engine.md)) ; `platform/` dépend de `engine/`, jamais l'inverse ([desktop.md](desktop.md)) ; le mode HD lit les états du moteur Classic sans les modifier ([hd_mode.md](hd_mode.md)), et le mode Classic ne dépend pas de lui.
+Règle : `engine/` ne connaît ni Android ni les outils ([engine.md](engine.md)) ; `platform/` dépend de `engine/`, jamais l'inverse ([desktop.md](desktop.md)) ; le mode HD lit les états du moteur Classic sans les modifier ([hd_mode.md](hd_mode.md)), sauf les transformations, entre deux trames et seulement s'il y en a ([transformations.md](transformations.md)), et le mode Classic ne dépend pas de lui.
 
 ## Tests
 

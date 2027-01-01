@@ -48,6 +48,7 @@ static bool window_open(app *a)
     if (problem)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Images HD refusées : %s", problem);
     a->game.wide = a->settings.wide;
+    a->game.forms = a->settings.forms;
     if (!session_graphics(&a->game, a->settings.graphics))
         return fail(a, SDL_GetError());
     a->game.controls = &a->settings.controls;

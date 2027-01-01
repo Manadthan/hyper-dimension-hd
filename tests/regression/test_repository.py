@@ -22,6 +22,11 @@ def git(*args: str) -> str:
     return done.stdout
 
 
+def is_drawing(path: Path) -> bool:
+    """Un dessin du mode HD, à l'une des deux places prévues."""
+    return path.suffix == ".png" and (path.parents[2] == REPO / "assets/hd" or path.parents[1] == REPO / "mods/characters")
+
+
 def tracked() -> list[Path]:
     names = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
     return [REPO / n for n in names if n and (REPO / n).is_file()]
@@ -29,7 +34,7 @@ def tracked() -> list[Path]:
 
 def test_no_rom_or_large_file():
     for path in tracked():
-        drawing = path.parent.parent.parent == REPO / "assets/hd" and path.suffix == ".png"
+        drawing = is_drawing(path)
         assert drawing or path.suffix.lower() not in ROM_EXTENSIONS + (".spc", ".srm", ".wav", ".png"), path
         stage = drawing and path.parent.parent.name == "decors"
         assert path.stat().st_size <= (MAX_STAGE_SIZE if stage else MAX_SIZE), path
@@ -51,8 +56,10 @@ def same_points(old, new, scale: int, left: int, top: int) -> float:
 def originals():
     """(dessin, image d'origine, échelle, place de son premier point) pour chaque dessin du dépôt."""
     classic, drawings = REPO / "assets/classic", REPO / "assets/hd"
-    for path in sorted(drawings.glob("*/*/*.png")):
+    for path in sorted([*drawings.glob("*/*/*.png"), *(REPO / "mods/characters").glob("*/*.png")]):
         group, owner = path.parent.parent.name, path.parent.name
+        if group == "characters":
+            group, owner = "combattants", json.loads((path.parent / "forme.json").read_text(encoding="utf-8"))["personnage"]
         notes = json.loads((path.parent / "dessins.json").read_text(encoding="utf-8"))
         if group == "decors":
             yield path, classic / f"decors/{owner}_{path.name}", notes["echelle"], (0, 0)

@@ -5,6 +5,8 @@
 #ifndef HD_PACK_H
 #define HD_PACK_H
 
+#include "forms.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -12,6 +14,9 @@
 /* Un plan de décor : 1 ou 2 pour les plans de la console, HD_FLOOR pour le sol en perspective. Dessin entier, ancre en 0, 0. */
 #define HD_STAGE(stage, plane) (0x30000000u | (uint32_t)(stage) << 16 | (uint32_t)(plane))
 enum { HD_FLOOR = 3 };
+
+/* La même image d'un combattant, transformé. */
+#define HD_FORMED(name) ((name) | 0x01000000u)
 
 enum { PACK_COLORS = 256, PACK_SIDE_MAX = 4096, PACK_SCALE_MAX = 16 };
 
@@ -30,6 +35,9 @@ typedef struct {
     const uint8_t *data;
     size_t size;
     unsigned count;
+    size_t entries;            /* place de la table des images */
+    hd_form forms[FORMS_MAX];
+    unsigned form_count;
 } hd_pack;
 
 /* Rend NULL, ou ce qui ne va pas. `data` reste à l'appelant et doit durer autant que le paquet. */

@@ -83,6 +83,7 @@ static void drawing_publish(hd_engine *e)
     uint8_t places[HD_DRAWN_MAX];
     e->shown.count = e->shown.beyond_count = 0;
     e->shown.stage = e->m.wram[G_STAGE];
+    forms_show(&e->forms, &e->shown);
     for (unsigned i = 0; i < e->prepared.count; i++) {
         const hd_drawn *d = &e->prepared.items[i];
         const uint8_t *o = &e->ppu.oam[4 * d->first];
@@ -250,8 +251,8 @@ void engine_at(hd_engine *e, uint32_t image) { e->clock = (uint64_t)image * PICT
 
 void engine_frame(hd_engine *e, uint16_t pad_1, uint16_t pad_2, bool late)
 {
-    e->pads[0] = pad_1;
-    e->pads[1] = pad_2;
+    e->pads[0] = late ? pad_1 : forms_pad(&e->forms, &e->m, 0, pad_1);
+    e->pads[1] = late ? pad_2 : forms_pad(&e->forms, &e->m, 1, pad_2);
     work_begin(e);
     hd_w8(&e->m, G_FRAME_BUSY, late ? 0xFF : 0);
     /* Le travail interrompu est déjà fait ici, mais pas sur la console : changer de décor lui prend jusqu'à quarante images, et il ne règle les
@@ -259,9 +260,13 @@ void engine_frame(hd_engine *e, uint16_t pad_1, uint16_t pad_2, bool late)
     uint8_t sent = hd_r8(&e->m, P_HDMA_SENT);
     if (late)
         hd_w8(&e->m, P_HDMA_SENT, e->hdma);
+    else
+        forms_before(&e->forms, &e->m);
     frame_interrupt(&e->m);
     if (late)
         hd_w8(&e->m, P_HDMA_SENT, sent);
+    else
+        forms_after(&e->forms, &e->m);
     hd_w8(&e->m, G_FRAME_BUSY, 0);
     work_end(e);
 }

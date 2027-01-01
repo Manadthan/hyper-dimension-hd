@@ -9,6 +9,7 @@ typedef struct {
     picture_shape shape;
     graphics_mode graphics;
     bool wide;                 /* 16/9 en combat, en mode HD */
+    bool forms;                /* transformations, en mode HD */
     char pack[1024];           /* images HD ; vide : aucune */
     bool fullscreen;
     bool vsync;

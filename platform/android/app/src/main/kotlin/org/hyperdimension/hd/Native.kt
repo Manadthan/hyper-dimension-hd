@@ -14,6 +14,7 @@ object Native {
     const val DEFAULT = 8
     const val GRAPHICS = 9
     const val WIDE = 10
+    const val FORMS = 11
 
     init {
         System.loadLibrary("SDL3")

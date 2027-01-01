@@ -104,12 +104,14 @@ def _read_notes(folder: Path, scale_max: int) -> dict:
     return notes
 
 
-def _sprites(folder: Path, shape: str, expected: str, place: Callable[[str, dict], tuple[int, int]]) -> tuple[list[Art], list[Problem]]:
-    """Images posées sur une ancre. `place` donne, pour un nom de fichier, le nom de l'image dans le paquet et sa palette."""
+def _sprites(folder: Path, shape: str, expected: str, place: Callable[[str, dict], tuple[int, int]],
+             change: Callable[[Picture], Picture] = lambda p: p, more: dict[tuple[int, int, int], int] = {}) -> tuple[list[Art], list[Problem]]:
+    """Images posées sur une ancre. `place` donne, pour un nom de fichier, le nom de l'image dans le paquet et sa palette ; `change` retouche le dessin, et `more` donne
+    les couleurs d'origine que suivent ses nouvelles couleurs."""
     images, problems = [], []
     try:
         notes = _read_notes(folder, MAX_SCALE)
-        scale, anchors, follows = notes["echelle"], notes["ancres"], _colors(notes, 1, 16)
+        scale, anchors, follows = notes["echelle"], notes["ancres"], _colors(notes, 1, 16) | more
         shadows, copies = dict(notes.get("ombres", {})), dict(notes.get("copies", {}))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         return [], [Problem(folder / "dessins.json", f"illisible : {error}")]
@@ -118,7 +120,7 @@ def _sprites(folder: Path, shape: str, expected: str, place: Callable[[str, dict
             if not re.fullmatch(shape, path.stem):
                 raise ValueError(f"nom attendu : {expected}")
             x, y = anchors[path.stem]
-            drawing = read_png(path.read_bytes())
+            drawing = change(read_png(path.read_bytes()))
             for name in (path.stem, *(n for n, source in copies.items() if source == path.stem and not (folder / f"{n}.png").exists())):
                 if not re.fullmatch(shape, name):
                     raise ValueError(f"copie mal nommée : {name}")
@@ -137,13 +139,17 @@ def _folders(root: Path, names: tuple[str, ...], what: str) -> tuple[list[Path],
     return ([p for p in folders if p.name in names], [Problem(p, f"{what} inconnu ; attendu : {', '.join(names)}") for p in folders if p.name not in names])
 
 
+def load_fighter(folder: Path, number: int, change: Callable[[Picture], Picture] = lambda p: p,
+                 more: dict[tuple[int, int, int], int] = {}) -> tuple[list[Art], list[Problem]]:
+    return _sprites(folder, r"\d{3}", "trois chiffres, le numéro de l'image", lambda name, _: (fighter_name(number, int(name)), _FIGHTER_PALETTES + 16 * number),
+                    change, more)
+
+
 def load_fighters(root: Path) -> tuple[list[Art], list[Problem]]:
     folders, problems = _folders(root, FIGHTERS, "personnage")
     images = []
     for folder in folders:
-        number = FIGHTERS.index(folder.name)
-        found, bad = _sprites(folder, r"\d{3}", "trois chiffres, le numéro de l'image",
-                              lambda name, _, n=number: (fighter_name(n, int(name)), _FIGHTER_PALETTES + 16 * n))
+        found, bad = load_fighter(folder, FIGHTERS.index(folder.name))
         images += found
         problems += bad
     return images, problems

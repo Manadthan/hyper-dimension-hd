@@ -47,6 +47,7 @@ typedef struct {
     hd_beyond beyond[HD_BEYOND_MAX];
     unsigned beyond_count;
     uint8_t stage;        /* décor à l'écran : le jeu change de numéro une trame avant que l'image ne suive */
+    bool formed[2];       /* transformations du mode HD (engine/characters/forms.h), par joueur */
     bool finished;        /* la trame est assemblée : la prochaine image en commence une autre */
 } hd_drawing;
 

@@ -1,7 +1,7 @@
 /* Hyper Dimension HD sur Android : la partie, lancée par GameActivity, et ce que son menu lui demande.
  *
  * Arguments, dans l'ordre : ROM, image (tele ou carre), volume, boutons (ce qu'écrit controls_write, `echange`, ou rien), graphismes
- * (GRAPHICS_NAMES), format (large ou 4/3).
+ * (GRAPHICS_NAMES), format (large ou 4/3), transformations (oui ou non).
  */
 #include "session.h"
 
@@ -11,7 +11,7 @@
 #include <string.h>
 
 /* Demandes du menu, dans l'ordre de GameActivity.kt. Le menu est dans un autre fil : elles passent par la file d'événements. */
-enum { ASK_PAUSE, ASK_RESTART, ASK_SHAPE, ASK_VOLUME, ASK_SWAP, ASK_QUIT, ASK_TOUCH, ASK_CAPTURE, ASK_DEFAULT, ASK_GRAPHICS, ASK_WIDE };
+enum { ASK_PAUSE, ASK_RESTART, ASK_SHAPE, ASK_VOLUME, ASK_SWAP, ASK_QUIT, ASK_TOUCH, ASK_CAPTURE, ASK_DEFAULT, ASK_GRAPHICS, ASK_WIDE, ASK_FORMS };
 
 typedef struct {
     session game;
@@ -75,6 +75,7 @@ static void ask_handle(app *a, int what, int value)
     case ASK_DEFAULT: controls_default(&a->controls); buttons_tell(a, false); break;
     case ASK_GRAPHICS: session_graphics(&a->game, (graphics_mode)value); break;
     case ASK_WIDE: session_wide(&a->game, value); break;
+    case ASK_FORMS: session_forms(&a->game, value); break;
     case ASK_QUIT: a->game.quit = true; break;
     default: break;
     }
@@ -142,6 +143,7 @@ static const char *start(app *a, char **argv)
     if (problem)
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Dessins HD refusés : %s", problem);
     a->game.wide = !strcmp(argv[6], "large");
+    a->game.forms = !strcmp(argv[7], "oui");
     graphics_mode graphics = graphics_named(argv[5]);
     if (graphics != GRAPHICS_COUNT && !session_graphics(&a->game, graphics))
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Pas de mode HD : %s", SDL_GetError());
@@ -158,7 +160,7 @@ int main(int argc, char **argv)
     /* La manette est aussi lue pendant que le menu est devant : un bouton relâché là ne doit pas rester appuyé dans le jeu. */
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    if (argc != 7 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
+    if (argc != 8 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         return 1;
     if (!report_lock)
         report_lock = SDL_CreateMutex();

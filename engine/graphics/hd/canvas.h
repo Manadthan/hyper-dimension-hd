@@ -61,6 +61,7 @@ typedef struct {
     bool parked;               /* avant la traversée, le jeu gare les combattants juste hors de son écran : l'image large ne doit pas les montrer */
     bool slid;                 /* quelque chose a glissé dans la dernière image reçue */
     canvas_beam beams[2];
+    const hd_form *forms[2];   /* transformation à peindre sur les images d'origine de chaque joueur ; NULL : aucune */
     ppu_sprite more[HD_BEYOND_MAX];
     unsigned more_count;
     const hd_machine *machine; /* pour les couleurs de référence, dans la ROM */
@@ -77,6 +78,8 @@ typedef struct {
     canvas_plane planes[CANVAS_PLANES];
     ppu_places places[2][PPU_HEIGHT];
     uint8_t owners[PPU_HEIGHT][PPU_WIDE];
+    uint8_t hair[PPU_HEIGHT * PPU_WIDE];           /* pour teindre les cheveux */
+    unsigned queue[PPU_HEIGHT * PPU_WIDE];
     uint8_t palettes[PPU_HEIGHT][0x200];
     unsigned palette_count;
 } hd_canvas;

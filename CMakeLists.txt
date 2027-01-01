@@ -57,9 +57,9 @@ target_include_directories(hd_sound_driver PUBLIC decomp/audio)
 target_link_libraries(hd_sound_driver PRIVATE hd_warnings)
 
 # Moteur : fait tourner le code reconstruit. Il ne connaît ni la plateforme ni les outils.
-add_library(hd_engine STATIC engine/core/engine.c engine/core/timing.c engine/audio/dsp.c engine/audio/processor.c
+add_library(hd_engine STATIC engine/characters/forms.c engine/core/engine.c engine/core/timing.c engine/audio/dsp.c engine/audio/processor.c
             engine/graphics/classic/ppu.c engine/graphics/hd/canvas.c engine/graphics/hd/pack.c)
-target_include_directories(hd_engine PUBLIC engine/core engine/audio engine/graphics/classic engine/graphics/hd)
+target_include_directories(hd_engine PUBLIC engine/characters engine/core engine/audio engine/graphics/classic engine/graphics/hd)
 target_link_libraries(hd_engine PUBLIC hd_decomp hd_sound_driver PRIVATE hd_warnings m)
 
 # L'APK a son propre projet, platform/android/jni, qui reprend ces bibliothèques ; ni bureau, ni outils, ni essais.
@@ -111,6 +111,9 @@ target_link_libraries(canvas_unit PRIVATE hd_engine hd_warnings)
 add_executable(dsp_unit tests/audio/dsp_unit.c)
 target_link_libraries(dsp_unit PRIVATE hd_engine hd_warnings)
 
+add_executable(forms_unit tests/gameplay/forms_unit.c)
+target_link_libraries(forms_unit PRIVATE hd_engine hd_warnings)
+
 add_executable(engine_unit tests/gameplay/engine_unit.c)
 target_link_libraries(engine_unit PRIVATE hd_engine hd_warnings)
 
@@ -131,7 +134,7 @@ foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus cpu/test_tracing cpu/tes
              sa1/test_compression gameplay/test_facts graphics/test_formats graphics/test_assets graphics/test_drawings
              regression/test_repository regression/test_local_rom regression/test_execution regression/test_rendering
              regression/test_decomp regression/test_tour
-             regression/test_sound_driver regression/test_engine regression/test_canvas regression/test_sound regression/test_desktop)
+             regression/test_sound_driver regression/test_engine regression/test_canvas regression/test_forms regression/test_sound regression/test_desktop)
   add_test(NAME ${name} COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m pytest -q -rs tests/${name}.py
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
@@ -143,6 +146,7 @@ add_test(NAME audio/driver_unit COMMAND driver_unit)
 add_test(NAME audio/dsp_unit COMMAND dsp_unit)
 add_test(NAME graphics/ppu_unit COMMAND ppu_unit)
 add_test(NAME graphics/canvas_unit COMMAND canvas_unit)
+add_test(NAME gameplay/forms_unit COMMAND forms_unit)
 add_test(NAME gameplay/engine_unit COMMAND engine_unit)
 if(SDL3_FOUND)
   add_test(NAME platform/desktop_unit COMMAND desktop_unit)

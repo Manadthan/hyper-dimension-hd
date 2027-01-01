@@ -254,11 +254,12 @@ static void test_settings(const char *path)
     strcpy(made.pack, "/dossier/a b.hdpack");
     made.controls.keys[0][4] = SDL_SCANCODE_SPACE;
     made.controls.buttons[4] = SDL_GAMEPAD_BUTTON_NORTH;
+    made.forms = false;                            /* oui sans réglage */
     CHECK(settings_load(&made, path) == 0);        /* absent : écrit */
     settings_init(&read);
     CHECK(settings_load(&read, path) == 0);
     CHECK(!strcmp(read.rom, made.rom) && read.volume == 40 && read.shape == SHAPE_SQUARE && !read.fullscreen && read.vsync);
-    CHECK(read.graphics == GRAPHICS_HD_SHARP && read.wide && !strcmp(read.pack, made.pack));
+    CHECK(read.graphics == GRAPHICS_HD_SHARP && read.wide && !read.forms && !strcmp(read.pack, made.pack));
     CHECK(!memcmp(read.controls.keys, made.controls.keys, sizeof made.controls.keys));
     CHECK(!memcmp(read.controls.buttons, made.controls.buttons, sizeof made.controls.buttons));
 
@@ -266,7 +267,7 @@ static void test_settings(const char *path)
                    "plein_ecran = oui\r\nclavier2.start = F1\n");
     settings_init(&read);
     CHECK(settings_load(&read, path) == 7);
-    CHECK(read.volume == 7 && read.fullscreen && read.shape == SHAPE_TV && read.controls.keys[1][10] == SDL_SCANCODE_F1);
+    CHECK(read.volume == 7 && read.fullscreen && read.shape == SHAPE_TV && read.forms && read.controls.keys[1][10] == SDL_SCANCODE_F1);
     CHECK(read.controls.keys[0][4] == SDL_SCANCODE_D);
     remove(path);
     CHECK(settings_load(&read, "/dossier/absent/reglages.txt") == -1);

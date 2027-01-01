@@ -94,7 +94,7 @@ def test_a_drawing_fades_with_the_game(tmp_path):
 
 def test_a_damaged_pack_is_refused(tmp_path):
     good = canvas.witness()
-    for number, bad in enumerate((b"", good[:200], good[:-9000], b"X" + good[1:], good[:12 + 4] + b"\0" + good[12 + 5:])):
+    for number, bad in enumerate((b"", good[:200], good[:-9000], b"X" + good[1:], good[:16 + 4] + b"\0" + good[16 + 5:])):
         path = tmp_path / f"{number}.hdpack"
         path.write_bytes(bad)
         with pytest.raises(engine.EngineError, match="paquet"):

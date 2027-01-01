@@ -208,22 +208,22 @@ static void put(size_t at, uint32_t value, unsigned bytes)
 static void pack_make(uint32_t name)
 {
     memset(file, 0, sizeof file);
-    memcpy(file, "HDPACK2\n", 8);
+    memcpy(file, "HDPACK3\n", 8);
     put(8, 1, 4);
-    put(12, name, 4);
-    file[16] = 4;
-    file[17] = 2;
-    put(18, 8, 2);
-    put(20, 4, 2);
-    put(22, 4, 2);
+    put(16, name, 4);
+    file[20] = 4;
+    file[21] = 2;
+    put(22, 8, 2);
     put(24, 4, 2);
-    put(28, 36, 4);
-    put(32, 44, 4);
-    memcpy(file + 36, (uint8_t[]){ 255, 0, 0, 0, 0, 0, 255, 0 }, 8);
+    put(26, 4, 2);
+    put(28, 4, 2);
+    put(32, 40, 4);
+    put(36, 48, 4);
+    memcpy(file + 40, (uint8_t[]){ 255, 0, 0, 0, 0, 0, 255, 0 }, 8);
     for (unsigned y = 0; y < 4; y++)
-        put(44 + 4 * y, 60, 4);
-    memcpy(file + 60, (uint8_t[]){ 0, 8, 1, 1, 1, 1, 2, 2, 2, 2, 0, 0 }, 12);
-    file_size = 72;
+        put(48 + 4 * y, 64, 4);
+    memcpy(file + 64, (uint8_t[]){ 0, 8, 1, 1, 1, 1, 2, 2, 2, 2, 0, 0 }, 12);
+    file_size = 76;
 }
 
 static void test_drawing_replaces_its_sprites(void)
@@ -253,6 +253,59 @@ static void test_drawing_replaces_its_sprites(void)
     shown.items[0].name++;
     draw(PLAIN, &pack);
     CHECK(same());                                 /* image absente du paquet : rien n'est remplacé */
+}
+
+/* Combattant transformé. Sans dessin à lui, la couleur partagée est teinte du côté des cheveux, pas du côté de la peau ; sinon, son dessin. */
+static void test_formed(void)
+{
+    enum { HAIR = 3, SKIN = 2, SHARED = 4, NEW = 0xFF0000 };
+    static hd_pack pack;
+    static const uint8_t ROWS[8] = { HAIR, SHARED, SHARED, SHARED, 1, SHARED, SHARED, SKIN };   /* de gauche à droite ; 1 sépare */
+    uint32_t name = HD_FIGHTER(0, 3);
+    pack_make(HD_FORMED(name));
+    CHECK(!pack_open(&pack, file, file_size));
+    pack.form_count = 1;
+    pack.forms[0] = (hd_form){ .character = 0, .hold = 30, .low_ki = 80, .hair = HAIR, .skin = SKIN, .tints = { { SHARED, { 255, 0, 0 } } } };
+    for (unsigned player = 0; player < 2; player++) {
+        unsigned palette = 0xC0 + 16 * player;
+        begin(1);
+        set(0x212C, 0x10);
+        color(palette + 1, 0x7FFF);
+        color(palette + SKIN, GREEN);
+        color(palette + HAIR, BLUE);
+        color(palette + SHARED, 0x1234);
+        for (unsigned y = 0; y < 8; y++) {
+            for (unsigned x = 0; x < 8; x++) {
+                for (unsigned bit = 0; bit < 4; bit++)
+                    p.vram[32 + 2 * y + (bit & 1) + 8 * (bit & 2)] |= (uint8_t)((ROWS[x] >> bit & 1) << (7 - x));
+            }
+        }
+        memcpy(p.oam, (uint8_t[]){ 124, 100, 1, (uint8_t)(0x28 | player << 1) }, 4);
+        shown = (hd_drawing){ .count = 1, .items = { { .name = HD_FIGHTER(0, 4), .x = 128, .y = 108, .flags = (uint8_t)(0x28 | player << 1), .first = 0, .count = 1 } } };
+        draw(PLAIN, &pack);
+        CHECK(same());                             /* pas transformé */
+        shown.formed[!player] = true;
+        draw(PLAIN, &pack);
+        CHECK(same());                             /* c'est l'autre qui l'est */
+        shown.formed[player] = true;
+        for (unsigned large = 0; large < 2; large++) {
+            draw((canvas_options){ .limited = true, .wide = large }, &pack);
+            const uint32_t *row = big + 4 * 103 * (large ? CANVAS_WIDE : CANVAS_WIDTH) + 4 * (124 + (large ? PPU_MARGIN : 0));
+            CHECK((row[4 * 0] & 0xFFFFFF) == wide(BLUE) && (row[4 * 1] & 0xFFFFFF) == NEW && (row[4 * 3] & 0xFFFFFF) == NEW);
+            CHECK((row[4 * 5] & 0xFFFFFF) == wide(0x1234) && (row[4 * 6] & 0xFFFFFF) == wide(0x1234) && (row[4 * 7] & 0xFFFFFF) == wide(GREEN));
+        }
+        pack.forms[0].crown_first = pack.forms[0].crown_last = 4;
+        pack.forms[0].crown_height = 4;            /* au-dessus, tout est aux cheveux */
+        draw(PLAIN, &pack);
+        CHECK(BIG(4 * 129, 4 * 103) == NEW && BIG(4 * 129, 4 * 107) == wide(0x1234));
+        pack.forms[0].crown_height = 0;
+        shown.items[0].name = name;
+        draw(PLAIN, &pack);
+        CHECK(BIG(4 * 128 - 2, 4 * 108 - 2) == 0xFF0000);
+        shown.formed[player] = false;
+        draw(PLAIN, &pack);
+        CHECK(same());
+    }
 }
 
 /* Un plan de décor montre son dessin, qui défile comme lui et garde, tuile par tuile, la priorité de l'original ; hors d'un combat, rien ne change. */
@@ -432,11 +485,15 @@ static void test_wide_picture_shows_sprites_beyond(void)
 
 int main(void)
 {
+    static const uint8_t ROM[0x8000];              /* vide : les palettes de référence s'y cherchent et n'y sont pas */
+    machine.rom = ROM;
+    machine.rom_size = sizeof ROM;
     test_plain_equals_classic();
     test_edges_are_smoothed();
     test_windows_are_smoothed();
     test_floor_has_more_detail();
     test_drawing_replaces_its_sprites();
+    test_formed();
     test_stage_drawing();
     test_floor_drawing();
     test_damaged_packs();

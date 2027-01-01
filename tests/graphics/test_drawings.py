@@ -6,9 +6,10 @@ import zlib
 import pytest
 
 from sprite_converter.art import FIGHTERS, SHADOW, load_drawings, load_fighters, load_objects, load_stages, to_art
-from sprite_converter.pack import MAGIC, Art, build, encode_row, fighter_name, object_name, stage_name
+from sprite_converter.forms import load_forms, recolor
+from sprite_converter.pack import MAGIC, Art, build, encode_row, fighter_name, formed_name, object_name, stage_name
 from sprite_converter.png import Picture, PngError, read_png, write_png
-from sprite_converter.templates import ANCHOR, MARGIN, write_object_templates, write_stage_templates, write_templates
+from sprite_converter.templates import ANCHOR, FORM_MARGIN, MARGIN, write_form_templates, write_object_templates, write_stage_templates, write_templates
 
 RED, BLUE, NONE = (250, 20, 10, 255), (10, 30, 240, 255), (0, 0, 0, 0)
 
@@ -110,8 +111,8 @@ def test_bad_drawings_are_named(tmp_path):
 def test_pack_is_sorted_and_shares_its_palettes():
     images = [Art(fighter_name(c, 1), 4, (0, 0), [(1, 2, 3, 0)], [b"\1\0\1"]) for c in (5, 2)]
     data = build(images)
-    assert data.startswith(MAGIC + struct.pack("<I", 2))
-    first, second = (struct.unpack_from("<IBBHHhhHII", data, 12 + 24 * i) for i in range(2))
+    assert data.startswith(MAGIC + struct.pack("<II", 2, 0))
+    first, second = (struct.unpack_from("<IBBHHhhHII", data, 16 + 24 * i) for i in range(2))
     assert first[0] < second[0] and first[8:] == second[8:]
     with pytest.raises(ValueError):
         build(images + images[:1])
@@ -222,3 +223,79 @@ def test_order_of_fighters_is_the_game_s():
     from asset_extractor.export import slug
     from gamedata.tables import CHARACTERS
     assert FIGHTERS == tuple(map(slug, CHARACTERS))
+
+
+FORM = {"nom": "Essai", "personnage": "gohan", "attaque": 10, "defense": 5, "trames_a_tenir": 30, "ki_par_seconde": 5, "ki_minimum": 80,
+        "originaux": {"cheveux": 3, "peau": 2, "teintes": {"4": "#0000ff"}, "sommet": [1, 2, 3]}, "dessins": {"#ff0000": ["#0000ff", 5]}}
+
+
+def form_folder(root, name, **changes):
+    folder = root / name
+    folder.mkdir(parents=True)
+    (folder / "forme.json").write_text(json.dumps({k: v for k, v in (FORM | changes).items() if v != "absent"}))
+    return folder
+
+
+def test_a_form_and_its_drawings_go_into_the_pack(tmp_path):
+    folder = form_folder(tmp_path, "essai")
+    (folder / "004.png").write_bytes(write_png(picture((RED, BLUE))))
+    (folder / "dessins.json").write_text(json.dumps({"echelle": 4, "ancres": {"004": [1, 1]}}))
+    mods, images, problems = load_forms(tmp_path, tmp_path / "hd")
+    assert not problems and [a.name for a in images] == [formed_name(fighter_name(2, 4))]
+    data = build(images, [m.form for m in mods])
+    assert data.startswith(MAGIC + struct.pack("<II", 1, 1))
+    assert struct.unpack_from("<BBBxHHHBB", data, 16) == (2, 10, 5, 30, 12, 80, 3, 2)
+    assert data[28:52] == b"\4\0\0\xff".ljust(20, b"\0") + b"\1\2\3\0" and struct.unpack_from("<I", data, 52)[0] == images[0].name
+
+
+@pytest.mark.parametrize("changes, text", [({"personnage": "krilin"}, "personnage inconnu"), ({"attaque": 101}, "de 0 à 100"), ({"attaque": True}, "de 0 à 100"),
+                                           ({"ki_minimum": 0}, "de 1 à 999"), ({"originaux": {"cheveux": 3}}, "une à 5 teintes"), ({"dessins": {"bleu": ["#ffffff", 1]}}, "couleur mal notée"),
+                                           ({"dessins": {"#ffffff": ["#ffffff", 16]}}, "de 1 à 15"),
+                                           ({"vitesse": 2}, "inconnu : vitesse"), ({"defense": "absent"}, "absent : defense")])
+def test_bad_forms_are_named(tmp_path, changes, text):
+    form_folder(tmp_path, "essai", **changes)
+    mods, _, problems = load_forms(tmp_path, tmp_path / "hd")
+    assert not mods and len(problems) == 1 and text in problems[0].text
+
+
+def test_only_the_hair_changes_color(tmp_path):
+    """Le plus grand ensemble, et ce qu'il entoure ; la même couleur ailleurs ne change pas. Un dessin fait pour la transformation passe avant."""
+    drawing, other = picture((RED, RED, NONE, NONE), (RED, BLUE, NONE, NONE), (NONE, NONE, NONE, RED)), (0, 255, 0, 255)
+    assert recolor(drawing, {RED[:3]: (other[:3], 5)}).pixels == picture((other, other, NONE, NONE), (other, BLUE, NONE, NONE), (NONE, NONE, NONE, RED)).pixels
+    assert recolor(drawing, {other[:3]: (RED[:3], 5)}).pixels == drawing.pixels
+    own = tmp_path / "hd/combattants/gohan"
+    own.mkdir(parents=True)
+    for name in ("003", "004"):
+        (own / f"{name}.png").write_bytes(write_png(drawing))
+    notes = json.dumps({"echelle": 4, "ancres": {"003": [1, 1], "004": [1, 1]}})
+    (own / "dessins.json").write_text(notes)
+    folder = form_folder(tmp_path / "mods", "essai", dessins={"#" + bytes(RED[:3]).hex(): ["#00ff00", 5]})
+    (folder / "004.png").write_bytes(write_png(picture((BLUE,))))
+    (folder / "dessins.json").write_text(notes)
+    _, images, problems = load_forms(tmp_path / "mods", tmp_path / "hd")
+    assert not problems and {a.name & 0xFF: a.colors for a in images} == {3: [(0, 255, 0, 5), (*BLUE[:3], 0), (*RED[:3], 0)], 4: [(*BLUE[:3], 0)]}
+
+
+def test_one_form_for_each_fighter(tmp_path):
+    form_folder(tmp_path, "a")
+    form_folder(tmp_path, "b")
+    mods, _, problems = load_forms(tmp_path, tmp_path / "hd")
+    assert len(mods) == 1 and "déjà une transformation" in problems[0].text
+
+
+def test_form_templates_start_from_the_drawings(tmp_path):
+    """La base est le dessin lui-même, sans un point de l'original, dans un cadre plus grand ; son ancre et celle du guide sont la même."""
+    classic, own, out = tmp_path / "classic/combattants/goku", tmp_path / "hd/combattants/goku", tmp_path / "out"
+    (classic / "images").mkdir(parents=True)
+    own.mkdir(parents=True)
+    for name in ("003", "004"):
+        (classic / f"images/{name}.png").write_bytes(write_png(picture((RED,))))
+    (classic / "combattant.json").write_text(json.dumps({"images": [{"numero": n, "fichier": f"{n:03}.png", "ancre": [0, 1]} for n in (3, 4)]}))
+    (own / "003.png").write_bytes(write_png(picture((NONE, BLUE), (BLUE, NONE))))
+    (own / "dessins.json").write_text(json.dumps({"echelle": 4, "ancres": {"003": [1, 1]}, "copies": {"005": "003"}, "ombres": {"005": [-1, -1, 1, 1]}}))
+    assert write_form_templates(tmp_path / "classic", tmp_path / "hd", "goku", out) == 1
+    notes, base = json.loads((out / "dessins.json").read_text()), read_png((out / "bases/003.png").read_bytes())
+    x, y = notes["ancres"]["003"]
+    assert x == FORM_MARGIN * 4 and notes["copies"] == {"005": "003"} and notes["ombres"] == {"005": [-1, -1, 1, 1]}
+    points = {(i % base.width - x, i // base.width - y) for i in range(base.width * base.height) if base.pixels[4 * i + 3]}
+    assert points == {(0, -1), (-1, 0)}

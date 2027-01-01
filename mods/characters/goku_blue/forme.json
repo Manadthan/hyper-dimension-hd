@@ -1,0 +1,25 @@
+{
+ "nom": "Super Saiyan Blue",
+ "personnage": "goku",
+ "attaque": 10,
+ "defense": 5,
+ "trames_a_tenir": 30,
+ "ki_par_seconde": 5,
+ "ki_minimum": 80,
+ "originaux": {"cheveux": 3, "peau": 2, "sommet": [18, 20, 71],
+               "teintes": {"2": "#c8f8ff", "3": "#8ceaff", "4": "#44b8f4", "5": "#1e84d4", "6": "#1454a0"}},
+ "dessins": {
+  "#fffde0": ["#e8ffff", 1],
+  "#fff498": ["#a8f4ff", 3],
+  "#fce898": ["#8ceaff", 2],
+  "#ffd668": ["#5cd0fc", 3],
+  "#f2c22e": ["#3cb0f0", 8],
+  "#eec65c": ["#44b8f4", 4],
+  "#d2921a": ["#1c78c8", 5],
+  "#ca9434": ["#1e84d4", 5],
+  "#94601a": ["#1454a0", 6],
+  "#52d4c0": ["#8cdcff", 13],
+  "#1c9e8e": ["#2c9cf0", 14],
+  "#0e5452": ["#14508c", 14]
+ }
+}
