@@ -18,10 +18,15 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var play: Button
     private lateinit var choose: Button
+    private lateinit var update: Button
+    private val updater = Updater(this, ::updateShow)
+    private var state: Updater.State? = null       // gardé quand l'écran est refait
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         settings = Settings(this)
+        updater.open()
+        updater.search()
     }
 
     /* Les réglages ont pu changer pendant la partie : l'écran est refait à chaque retour. */
@@ -29,6 +34,12 @@ class MainActivity : Activity() {
         super.onResume()
         setContentView(build())
         show(if (settings.rom.exists()) R.string.avec_rom else R.string.sans_rom)
+        (state as? Updater.State.Permission)?.let { updater.resume(it.release) }
+    }
+
+    override fun onDestroy() {
+        updater.close()
+        super.onDestroy()
     }
 
     private fun build(): View {
@@ -47,7 +58,10 @@ class MainActivity : Activity() {
         choose = button(R.string.choisir) { chooseRom() }
         add(play)
         add(choose)
-        settings.buttons { _, _ -> }.forEach(::add)
+        update = button(R.string.maj_recherche) { updateAct() }
+        settings.rows(this, { _, _ -> }, { }).forEach(::add)
+        add(update)
+        state?.let(::updateShow)
         return ScrollView(this).apply { isFillViewport = true; addView(column) }
     }
 
@@ -64,6 +78,31 @@ class MainActivity : Activity() {
     }
 
     private fun start() = startActivity(Intent(this, GameActivity::class.java))
+
+    /* --- Mise à jour : cherchée à l'ouverture, installée seulement si on le demande */
+
+    private fun updateAct() = when (val now = state) {
+        is Updater.State.Available -> updater.install(now.release)
+        is Updater.State.Searching, is Updater.State.Permission, is Updater.State.Downloading, is Updater.State.Installing -> Unit
+        else -> {
+            updateShow(Updater.State.Searching)
+            updater.search()
+        }
+    }
+
+    private fun updateShow(now: Updater.State) {
+        state = now
+        if (!::update.isInitialized) return
+        update.text = when (now) {
+            is Updater.State.Searching -> getString(R.string.maj_recherche)
+            is Updater.State.Latest -> getString(R.string.maj_a_jour, BuildConfig.VERSION_NAME)
+            is Updater.State.Available -> getString(R.string.maj_installer, now.release.version)
+            is Updater.State.Permission -> getString(R.string.maj_autoriser)
+            is Updater.State.Downloading -> getString(R.string.maj_telechargement, now.percent)
+            is Updater.State.Installing -> getString(R.string.maj_installation)
+            is Updater.State.Failed -> getString(now.reason)
+        }
+    }
 
     /* --- ROM */
 

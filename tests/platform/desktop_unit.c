@@ -154,6 +154,68 @@ static void test_pads(void)
     controls_close(&c);
 }
 
+/* Gâchettes sans course, choix des boutons et boutons à l'écran. */
+static void test_choice(void)
+{
+    enum { A = 4, B, X, Y, L, R };
+    controls c;
+    char origin[96], text[96];
+    SDL_Joystick *pad;
+    controls_init(&c);
+    controls_android(&c);
+    SDL_JoystickID id = pad_attach(&pad);
+    events_pass(&c);
+    controls_read(&c, 0);
+    controls_write(&c, origin, sizeof origin);
+
+    SDL_Event raw = { .jbutton = { .type = SDL_EVENT_JOYSTICK_BUTTON_DOWN, .which = id, .button = 15 } };
+    CHECK(controls_input(&c, &raw) == INPUT_TRIGGER);
+    controls_event(&c, &raw);                      /* L2 sans course, appui plus court qu'une image */
+    CHECK(controls_read(&c, 0) == PAD_L && !controls_read(&c, 0));
+    SDL_SetJoystickVirtualButton(pad, 16, true);   /* R2 sans course, tenu */
+    events_pass(&c);
+    controls_read(&c, 0);
+    CHECK(controls_read(&c, 0) == PAD_R);
+    SDL_SetJoystickVirtualButton(pad, 16, false);
+    events_pass(&c);
+    CHECK(!controls_read(&c, 0));
+
+    controls_assign(&c, A, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);              /* L1 devient A, et L prend le bouton de droite */
+    controls_assign(&c, X, INPUT_TRIGGER + 1);                             /* R2 devient X ; R garde R1 */
+    CHECK(c.buttons[A] == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && c.buttons[L] == SDL_GAMEPAD_BUTTON_EAST);
+    SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+    events_pass(&c);
+    CHECK(controls_read(&c, 0) == (PAD_A | PAD_X));
+    controls_write(&c, text, sizeof text);
+    controls_default(&c);
+    CHECK(controls_read(&c, 0) == (PAD_L | PAD_R));
+    CHECK(controls_restore(&c, text) && c.buttons[A] == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && c.triggers[1] == X);
+    CHECK(!controls_restore(&c, "") && !controls_restore(&c, "1,2,3") && !controls_restore(&c, "99,1,2,3,4,5,6,7,8,9,10,11,8,9"));
+    CHECK(!controls_restore(&c, "0,1,2,3,4,5,6,7,8,9,10,11,8,12") && !controls_restore(&c, "0,1,2,3,4,5,6,7,8,9,10,11,8,9,1"));
+    CHECK(c.buttons[A] == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    controls_assign(&c, A, SDL_GAMEPAD_BUTTON_LEFT_STICK);                 /* un bouton libre : rien à échanger */
+    CHECK(c.buttons[A] == SDL_GAMEPAD_BUTTON_LEFT_STICK && c.buttons[L] == SDL_GAMEPAD_BUTTON_EAST);
+    CHECK(controls_restore(&c, origin));
+    SDL_CloseJoystick(pad);
+    SDL_DetachVirtualJoystick(id);
+    events_pass(&c);
+    controls_read(&c, 0);
+
+    controls_touch(&c, PAD_B | PAD_LEFT);
+    CHECK(controls_read(&c, 0) == (PAD_B | PAD_LEFT) && controls_read(&c, 0) == (PAD_B | PAD_LEFT) && !controls_read(&c, 1));
+    controls_touch(&c, 0);
+    CHECK(!controls_read(&c, 0));
+    controls_touch(&c, PAD_START);                 /* touché et relâché dans la même image */
+    controls_touch(&c, 0);
+    CHECK(controls_read(&c, 0) == PAD_START && !controls_read(&c, 0));
+    controls_touch(&c, PAD_START);
+    controls_touch(&c, 0);
+    controls_forget(&c);
+    CHECK(!controls_read(&c, 0));
+    controls_close(&c);
+}
+
 static void test_short_key(void)
 {
     controls c;
@@ -217,6 +279,7 @@ int main(void)
     test_pace();
     test_stall();
     test_pads();
+    test_choice();
     test_short_key();
     test_settings("desktop_unit_reglages.txt");
     SDL_Quit();

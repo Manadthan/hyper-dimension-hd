@@ -2,7 +2,7 @@
 <resources>
     <string name="nom">Hyper Dimension HD</string>
     <string name="sans_rom">Il faut d\'abord votre ROM japonaise du jeu : un fichier .sfc ou .smc, ou un .zip qui la contient. Elle est copiée dans l\'application et n\'en sort pas.</string>
-    <string name="avec_rom">ROM reconnue. Pendant la partie, le bouton retour d\'Android ouvre le menu.</string>
+    <string name="avec_rom">ROM reconnue. Pendant la partie, le bouton retour d\'Android ouvre le menu : réglages, choix des boutons, mesures.</string>
     <string name="lecture">Lecture du fichier…</string>
     <string name="refusee">Ce fichier n\'est pas la version japonaise attendue. Rien n\'a été changé.</string>
     <string name="illisible">Ce fichier n\'a pas pu être lu. Rien n\'a été changé.</string>
@@ -11,10 +11,27 @@
     <string name="image_tele">Image : proportions d\'un téléviseur</string>
     <string name="image_carre">Image : points carrés</string>
     <string name="volume">Volume : %1$d %%</string>
-    <string name="boutons_origine">Boutons : A à droite, B en bas</string>
-    <string name="boutons_echange">Boutons : A en bas, B à droite</string>
+    <string name="tactile_auto">Commandes tactiles : sans manette</string>
+    <string name="tactile_toujours">Commandes tactiles : toujours</string>
+    <string name="tactile_jamais">Commandes tactiles : jamais</string>
+    <string name="boutons">Choisir les boutons…</string>
+    <string name="boutons_attente">%1$s : appuyez sur un bouton…</string>
+    <string name="boutons_echanger">Échanger A et B, X et Y</string>
+    <string name="boutons_origine">Revenir aux boutons d\'origine</string>
+    <string name="fermer">Fermer</string>
     <string name="reprendre">Reprendre</string>
     <string name="recommencer">Redémarrer le jeu</string>
     <string name="quitter">Quitter la partie</string>
     <string name="mesures">Mesures : affichées après cinq secondes de jeu.</string>
+    <string name="maj_recherche">Recherche…</string>
+    <string name="maj_a_jour">Version %1$s, à jour</string>
+    <string name="maj_installer">Installer la version %1$s</string>
+    <string name="maj_autoriser">Autorisez l\'installation dans les réglages</string>
+    <string name="maj_telechargement">Téléchargement : %1$d %%</string>
+    <string name="maj_installation">Installation…</string>
+    <string name="maj_reseau">Mise à jour : GitHub est injoignable. Réessayer</string>
+    <string name="maj_aucune">Mise à jour : aucune version publiée. Réessayer</string>
+    <string name="maj_abimee">Mise à jour : téléchargement abîmé. Réessayer</string>
+    <string name="maj_annulee">Mise à jour annulée. Réessayer</string>
+    <string name="maj_refusee">Mise à jour refusée par Android. Réessayer</string>
 </resources>

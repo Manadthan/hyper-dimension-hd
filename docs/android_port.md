@@ -1,7 +1,7 @@
 # Version Android
 
-Mode Classic, premier jalon : installer, choisir sa ROM, jouer à la manette. `platform/android/` construit un APK pour ARM64, Android 8 ou plus récent,
-visé d'abord sur la Retroid Pocket 6. L'APK ne contient rien du jeu et ne demande aucune autorisation, pas même le réseau.
+Mode Classic : installer, choisir sa ROM, jouer à la manette ou au doigt, mettre à jour. `platform/android/` construit un APK pour ARM64, Android 8 ou plus récent,
+visé d'abord sur la Retroid Pocket 6. L'APK ne contient rien de la ROM. Le jeu se passe de réseau ; seule la mise à jour s'en sert.
 
 ## Construire
 
@@ -16,7 +16,7 @@ public** : elle permet de mettre à jour une installation sans la défaire, et n
 
 ## Employer
 
-1. Copier l'APK et la ROM sur la console, ouvrir l'APK, accepter l'installation depuis cette source.
+1. Ouvrir la [dernière version](https://github.com/Manadthan/hyper-dimension-hd/releases/latest) dans le navigateur de la console, prendre l'APK, accepter l'installation depuis cette source.
 2. « Choisir la ROM » : un `.sfc`, un `.smc` avec ou sans en-tête de copieur, ou un `.zip` qui la contient. Toute autre version du jeu est refusée.
 3. « Jouer ». Le bouton retour d'Android met en pause et ouvre le menu : reprendre, image, volume, boutons, redémarrer, quitter.
 
@@ -24,13 +24,30 @@ public** : elle permet de mettre à jour une installation sans la défaire, et n
 |---|---|
 | croix | croix ou stick gauche |
 | Y, X, A, B | boutons de gauche, haut, droite, bas, selon leur place |
-| L, R | L1 ou L2, R1 ou R2 |
+| L, R | L1 ou L2, R1 ou R2 ; une gâchette agit à partir de la moitié de sa course |
 | Start, Select | Start, Select |
 
-Certaines consoles portables annoncent A et B, X et Y à l'envers : le réglage « Boutons » les échange. La première manette est au joueur 1, la deuxième au
+**Choisir les boutons** : menu de la partie, « Choisir les boutons… », toucher une commande, puis appuyer sur le bouton voulu. Un bouton déjà pris est échangé ; une gâchette
+s'ajoute au bouton de la commande. La croix ne se choisit pas. Un choix vaut pour les deux joueurs. Une ligne échange d'un coup A et B, X et Y, que certaines consoles annoncent à l'envers.
+
+**Commandes tactiles** : sans manette (par défaut), toujours, ou jamais. Un doigt posé entre deux boutons appuie sur les deux ; un doigt posé sur la croix peut glisser
+au-delà sans la lâcher. « ≡ » ouvre le menu. Pas de réglage de leur taille ni de leur place.
+
+La première manette est au joueur 1, la deuxième au
 joueur 2. Une manette qui n'a que « retour » pour Select le garde pour le jeu.
 
 Le menu affiche les mesures des cinq dernières secondes de jeu : images par seconde, images répétées ou sautées, temps du moteur, coupures du son, écran, manettes.
+
+## Mises à jour
+
+À l'ouverture, l'accueil demande à GitHub la dernière version publiée, sans rien envoyer d'autre que cette demande. S'il y en a une plus récente, un bouton propose de l'installer.
+L'application télécharge l'APK, compare son empreinte SHA-256 à celle que donne GitHub, puis Android demande confirmation. La première fois, Android fait aussi autoriser
+l'installation par cette application. La ROM et les réglages restent. Sans réseau, rien ne change pour le jeu.
+
+Publier : augmenter `versionCode` et la version dans `app/build.gradle.kts`, pousser sur `main`, puis `scripts/publish_release.sh notes.md`.
+
+La clé d'essai étant publique, n'importe qui peut signer un APK qu'Android acceptera comme mise à jour : **n'installez que ce qui vient de ce dépôt.** Passer à une clé privée
+demandera de désinstaller une fois l'application, donc de choisir à nouveau la ROM.
 
 ## Construction interne
 
@@ -39,6 +56,9 @@ Le menu affiche les mesures des cinq dernières secondes de jeu : images par sec
 | `platform/sdl/` | fenêtre, rythme, son, manettes : commun avec la version de bureau |
 | `platform/android/jni/main.c` | la partie ; reçoit les demandes du menu par la file d'événements de SDL, car il est dans un autre fil |
 | `MainActivity.kt`, `GameActivity.kt` | accueil ; partie et menu |
+| `PadDialog.kt`, `ButtonsDialog.kt` | fenêtres du menu, où SDL continue de recevoir la manette ; choix des boutons, fait par `controls_assign` |
+| `TouchLayout.kt`, `TouchView.kt` | place des commandes tactiles et ce que touche un doigt, sans rien d'Android ; leur dessin |
+| `Release.kt`, `Updater.kt` | lecture des versions de GitHub ; téléchargement, vérification, installation |
 | `RomImport.kt` | copie de la ROM, reconnue par le moteur lui-même (`engine_knows`), sans jamais remplacer une bonne ROM par une copie incomplète |
 | `Settings.kt` | réglages gardés |
 
@@ -54,13 +74,18 @@ Application, dans l'émulateur Android 13 x86-64 et avec une manette simulée pa
 refusé, introduction et écran-titre, Start, menu de pause parcouru à la manette, forme de l'image, volume, redémarrage, passage par l'accueil d'Android, fin de partie et
 partie suivante. Mémoire : 58 Mo. L'émulateur, sans accélération, fait 5 à 20 images par seconde : **il ne dit rien de la fluidité, du son ni du délai**.
 
-APK : ni ROM ni morceau de ROM (75 261 blocs de 32 octets cherchés), aucune autorisation, bibliothèques alignées sur 16 Ko.
+APK : ni ROM ni morceau de ROM (75 261 blocs de 32 octets cherchés), pas d'accès aux fichiers, bibliothèques alignées sur 16 Ko.
 
-**Pas encore essayé sur un appareil réel**, donc pas sur la Retroid Pocket 6 : fluidité, son, délai, disposition de ses boutons, autonomie, manettes Bluetooth et USB. Un combat n'a
-pas été joué dans l'application elle-même, seulement par le moteur ARM64.
+Version 0.2, même émulateur : choix des boutons avec une gâchette progressive, une gâchette qui n'est qu'un bouton, et un échange ; reprise du réglage de la version 0.1 ; Start
+touché à l'écran ; commandes tactiles cachées à l'arrivée d'une manette et rendues à son départ ; mise à jour complète depuis un serveur local, et refus d'un téléchargement
+dont l'empreinte est fausse. Sans appareil : `desktop_unit` (choix, gâchettes, tactile) et huit tests Kotlin (place des commandes sur quatre écrans, directions, versions).
+
+Retroid Pocket 6, version 0.1 : « le jeu fonctionne bien », d'après l'auteur du projet. Pas de mesures relevées.
+
+**Pas encore essayé sur un appareil réel** : ce qu'ajoute la version 0.2, plusieurs doigts à la fois, les manettes Bluetooth et USB, l'autonomie.
 
 ## Limites
 
-- Pas de commandes tactiles ni de choix libre des boutons ; pas de mode HD ; pas de sauvegarde (la cartouche n'en a pas).
+- Pas de mode HD ; pas de sauvegarde (la cartouche n'en a pas).
 - Au premier lancement, Android peut afficher un message sur le plein écran. Il prend les appuis tant qu'on ne l'a pas fermé.
 - Maintenir la croix dans un menu fait défiler, comme partout dans Android.

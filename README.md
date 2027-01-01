@@ -3,9 +3,9 @@
 Reconstruction progressive du moteur de *Dragon Ball Z: Hyper Dimension* (Super Famicom, 1996), en vue d'un
 portage natif Android avec un mode Classic fidèle et un mode HD Pixel Art.
 
-**État : version Android Classic, premier jalon, à valider.** Elle passe avant le mode HD (phase 6), à la demande de l'auteur du projet. Tout le code connu du jeu est écrit en C et comparé à l'original (phase 4). Un moteur
+**État : version Android Classic, deuxième jalon, à valider.** Elle passe avant le mode HD (phase 6), à la demande de l'auteur du projet. Tout le code connu du jeu est écrit en C et comparé à l'original (phase 4). Un moteur
 natif le fait tourner et dessine ses images, identiques à celles d'un émulateur de référence, et calcule le son. **On peut y jouer sur ordinateur**, seul ou à
-deux, au clavier ou à la manette, **et sur Android** ([android_port.md](docs/android_port.md)).
+deux, au clavier ou à la manette, **et sur Android** : [télécharger l'APK](https://github.com/Manadthan/hyper-dimension-hd/releases/latest), [mode d'emploi](docs/android_port.md).
 Ce dépôt ne contient ni ROM, ni graphismes, ni sons, ni désassemblage du jeu : vous devez fournir votre propre ROM.
 
 ## Démarrage (Ubuntu 24.04)

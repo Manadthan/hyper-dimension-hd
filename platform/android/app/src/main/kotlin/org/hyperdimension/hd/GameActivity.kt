@@ -1,63 +1,79 @@
 package org.hyperdimension.hd
 
-import android.app.AlertDialog
+import android.hardware.input.InputManager
 import android.os.Bundle
-import android.view.InputDevice
 import android.view.KeyEvent
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import org.libsdl.app.SDLActivity
 
 /** La partie. SDL tient l'écran, le son et les manettes ; le bouton retour ouvre un menu, et met en pause. */
-class GameActivity : SDLActivity() {
+class GameActivity : SDLActivity(), InputManager.InputDeviceListener {
     private lateinit var settings: Settings
-    private var menu: AlertDialog? = null
+    private lateinit var touch: TouchView
+    private var menu: Menu? = null
 
     override fun onCreate(saved: Bundle?) {
         settings = Settings(this)
         super.onCreate(saved)
+        touch = TouchView(this, ::menuOpen)
+        addContentView(touch, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        touchShow()
+        getSystemService(InputManager::class.java).registerInputDeviceListener(this, null)
     }
 
     /* Ordre de jni/main.c. */
-    override fun getArguments() = arrayOf(
-        settings.rom.path, if (settings.square) "carre" else "tele", settings.volume.toString(), if (settings.swapped) "echange" else "origine")
+    override fun getArguments() = arrayOf(settings.rom.path, if (settings.square) "carre" else "tele", settings.volume.toString(), settings.buttons)
 
     /* SDL garde toutes les touches pour le jeu : le bouton retour est pris avant lui. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_BACK || isSelect(event.device)) return super.dispatchKeyEvent(event)
+        if (event.keyCode != KeyEvent.KEYCODE_BACK || Keys.isSelect(event.device)) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) menuOpen()
         return true
     }
 
-    /** Certaines manettes n'ont pas d'autre bouton Select que « retour » : il reste alors au jeu. */
-    private fun isSelect(device: InputDevice?) = device != null && device.supportsSource(InputDevice.SOURCE_GAMEPAD) &&
-        !device.hasKeys(KeyEvent.KEYCODE_BUTTON_SELECT)[0]
-
     override fun onDestroy() {
+        getSystemService(InputManager::class.java).unregisterInputDeviceListener(this)
         menu?.dismiss()
         super.onDestroy()
     }
 
+    /* --- Commandes tactiles */
+
+    override fun onInputDeviceAdded(id: Int) = touchShow()
+    override fun onInputDeviceRemoved(id: Int) = touchShow()
+    override fun onInputDeviceChanged(id: Int) = touchShow()
+
+    private fun touchShow() {
+        val wanted = when (settings.touch) {
+            TouchMode.AUTO -> !Keys.padPresent()
+            TouchMode.ALWAYS -> true
+            TouchMode.NEVER -> false
+        }
+        touch.visibility = if (wanted) View.VISIBLE else View.GONE
+    }
+
+    /* --- Menu */
+
     private fun menuOpen() {
         if (menu != null || isFinishing) return
+        touch.release()
         Native.ask(Native.PAUSE, 1)
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 16, 32, 16) }
-        fun entry(text: Int, action: () -> Unit) = column.addView(Button(this).apply {
-            setText(text)
-            isAllCaps = false
-            setOnClickListener { action(); menu?.dismiss() }
-        })
-        entry(R.string.reprendre) { }
-        settings.buttons(Native::ask).forEach(column::addView)
-        entry(R.string.recommencer) { Native.ask(Native.RESTART, 0) }
-        entry(R.string.quitter) { Native.ask(Native.QUIT, 0) }
-        column.addView(TextView(this).apply { text = Native.report().ifEmpty { getString(R.string.mesures) } })
-        menu = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(column) }).create().apply {
+        menu = Menu().apply {
             setOnDismissListener { menu = null; Native.ask(Native.PAUSE, 0) }
             show()
         }
-        column.getChildAt(0).requestFocus()
+    }
+
+    private inner class Menu : PadDialog(this@GameActivity) {
+        init {
+            row(context.getString(R.string.reprendre)) { dismiss() }
+            settings.rows(context, Native::ask, ::touchShow).forEach(::row)
+            row(context.getString(R.string.boutons)) { ButtonsDialog(context, settings).show() }
+            row(context.getString(R.string.recommencer)) { Native.ask(Native.RESTART, 0); dismiss() }
+            row(context.getString(R.string.quitter)) { Native.ask(Native.QUIT, 0); dismiss() }
+            row(TextView(context).apply { text = Native.report().ifEmpty { getString(R.string.mesures) } })
+        }
     }
 }
