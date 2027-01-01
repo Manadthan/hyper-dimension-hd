@@ -428,7 +428,7 @@ static void vary(int number, int count, const hd_console *start)
                 original.on_write = record_read;   /* un octet écrit sans être lu : l'oubli de cette écriture doit se voir */
                 bool ended = run_original(&original, r->cpu, r, limit);
                 if (!n)
-                    limit = ended ? original.steps * 4 + 2000 : 100000;
+                    limit = ended ? original.steps * 4 + 2000 : r->arguments ? 400000 : 100000;
             }
             copy_console(&original, state, full);
             change_bytes(&original);
@@ -788,6 +788,17 @@ static uint16_t menu_pad(const hd_machine *m, player *p, bool hurry)
         button = (uint16_t[]){ Y, Y, X, A, SELECT, A, X, mode == ENTRY && !(next_random() % 4) ? START : A }[next_random() % 8];
     if (mode >= ENTRY && button == B && next_random() % 4)
         button = A;
+    if (mode == 0) {                               /* menu d'essai : ne pas en partir trop vite, et jamais vers les modes 2 et 3 */
+        int action = hd_r16(m, 0x0687), step = hd_r8(m, 0x0689);
+        bool missing = action == 0xD10F || action == 0xD11E || action == 0xD12F || (action == 0xCDD6 && hd_r8(m, 0x068D) > 14);
+        bool leaves = action == 0xCCDD || action == 0xD0C5 || action == 0xCDD6;
+        button = (uint16_t[]){ A, A, A, 0x0800, 0x0400, 0x0400, 0x0200, 0x0100, 0x0100, 0x1100, Y, 0x0010 }[next_random() % 12];
+        if (button == A && (missing || (leaves && next_random() % 32)))
+            button = 0x0400;
+        if (step >= 2)
+            button = (uint16_t[]){ 0x0800, 0x0400, 0x0200, 0x0100, Y, Y, 0x0010, B }[next_random() % 8];
+        p->rest = next_random() % 4 ? (int)(next_random() % 3) : 40;
+    }
     if (mode == 5)
         button = hurry && !(next_random() % 8) ? (next_random() % 2 ? START : A) : 0;
     if (mode == TITLE && hd_r8(m, 0x1A04) >= 3 && hd_r8(m, 0x1A04) < 6 && hd_r8(m, G_GAME_TYPE) == HISTORY && button == A && hurry)

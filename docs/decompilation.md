@@ -13,16 +13,17 @@ sont des noms de travail, pas des symboles d'origine.
 | Lecture des animations, sprites du combat, tuiles, barres de ki | reconstruit |
 | États des combattants, communs et propres à chaque personnage | reconstruit : 431 routines |
 | Projectiles et effets | reconstruit : 151 routines, 190 sortes d'objets |
-| Musique, effets, voix : files et envoi au processeur sonore | reconstruit ; le pilote que celui-ci exécute ne l'est pas |
+| Musique, effets, voix : files et envoi au processeur sonore | reconstruit |
+| Pilote sonore (SPC700) | reconstruit : 39 routines comparées ; voir [audio.md](audio.md) |
 | Décors : chargement, défilement, animation, suites de décors | reconstruit |
 | Ordinateur | reconstruit : 39 outils et décisions, 207 actions, 104 étapes |
 | Préparation et étapes du combat | reconstruit : 32 étapes |
-| Commandes du SA-1 | 11 sur les 12 qui font un travail ; il reste la 9 |
+| Commandes du SA-1 | les 12 qui font un travail ; les 4 autres sont vides |
 | Démarrage, changement de mode, interruption d'image | reconstruit |
 | Introduction, titre, menu, options, choix des combattants, du décor et des réglages | reconstruit |
 | Tournoi, réplique du vainqueur | reconstruit |
 | Histoire, « continuer », fins, générique, dernier écran | reconstruit |
-| Menu d'essai, pilote SPC700 | rien |
+| Menu d'essai | reconstruit |
 
 ## Méthode
 
@@ -121,21 +122,42 @@ aucun champion n'occupait une place impaire de l'écran de sélection, et l'essa
   trame, comme les manettes.
 - Aucun registre du matériel n'est interprété : la suite des écritures est comparée, pas l'image ni le son.
 
-### Trous
+### Ce qui n'est pas contrôlé
 
-Le C n'appelle plus l'original, ni pour le S-CPU ni pour le SA-1, du démarrage au dernier écran. Il reste à écrire :
+Le C n'appelle plus l'original, ni pour le S-CPU, ni pour le SA-1, ni pour le processeur sonore. 64 instructions, sur les 57 924 connues des deux
+premiers, ne sont comparées par aucun contrôle :
 
-| Adresse | Rôle |
-|---|---|
-| `$00:CB4C` à `$00:D74B` | menu d'essai (mode 0) |
-| `$02:BE74`, `$02:C021` ; `$02:C08E`, `$02:C2C9` | modes 7 et 8 : inscription et tableau du tournoi |
-| `$02:A503`, `$02:A634` | mode 9 : phrase du vainqueur |
-| `$02:D720` à `$02:F90B` et leurs suites | modes 10 à 14 : histoire, suite, fin, crédits |
-| `$00:CB4C`, `$00:CC57` | mode 0 : menu d'essai, qu'aucun menu du jeu n'ouvre |
-| commande 9 du SA-1 | sans appel connu dans les modes reconstruits |
-| programme du processeur sonore | pilote SPC700 |
+| Adresse | Nature | Pourquoi |
+|---|---|---|
+| `$00:FF01` à `$00:FF11`, `$00:FFF0` | sauts des vecteurs d'interruption | sans équivalent en C : la boucle du moteur appellera directement l'interruption d'image |
+| `$00:94AD` à `$00:94F3` | interruption IRQ du S-CPU | jamais autorisée par le jeu |
+| `$00:94D0`, `$00:94F3` | interruption IRQ du SA-1 | même remarque |
+| `$00:80BF`, `$00:8865`, `$00:8AFE` | commandes 0, 6 et 8 du SA-1 | vides |
 
-`mode_known` (`decomp/main_cpu/modes.c`) dit quels modes le C sait lancer.
+Le moteur natif (phase 5) n'aura besoin d'aucune d'elles.
+
+**Changement de compte.** Jusqu'au jalon précédent, une instruction ne comptait que si sa routine était elle-même au registre. Une routine que l'original
+exécute pendant la comparaison d'une autre (par un appel, un saut ou une table) est tout autant comparée : elle est désormais comptée avec celle qui l'atteint.
+C'est ce qui fait passer le total de 92 % à 99,9 %, avec le menu d'essai et la commande 9, qui sont, eux, du code nouveau.
+
+### Menu d'essai (mode 0)
+
+`decomp/main_cpu/menus/test_menu.c`. Resté dans la ROM, il n'est ouvert par aucun menu du jeu. Il choisit décor, combattants, mode, ressource, palette, musique et
+bruitage, et affiche les ressources une à une. Il est comparé sur quatre sessions qui partent directement de ce mode.
+
+- Ses lignes pour les modes 2 et 3 font planter l'original : ces modes n'existent plus, et la table mène en `$00:0000`. Le C ne fait rien ; cas exclu.
+- Sa page 2 est vide : y chercher une ligne tourne sans fin, dans l'original comme dans le C. Cas exclu.
+- Ses deux réglages à deux valeurs (`$0693`, `$0694`) ne sont lus nulle part ailleurs.
+
+### Commande 9 du SA-1
+
+`decomp/sa1_cpu/zoom.c`. Elle dessine jusqu'à quatre images de 64 × 32 points, agrandies ou réduites, dans la BW-RAM vue comme une image. Rien ne l'appelle : c'est un reste d'une
+version antérieure. Les images qu'elle lirait en banque `$07` n'y sont plus, et la zone qu'elle remplit sert maintenant aux historiques des manettes. Sa première
+ligne part un point trop à gauche ; le C reproduit ce défaut. Elle n'est comparée que sur des entrées fabriquées.
+
+### Pilote sonore
+
+Un autre programme, pour un autre processeur, avec son propre contrôle : voir [audio.md](audio.md#le-pilote-reconstruit-en-c).
 
 ## Particularités de l'original, conservées
 
@@ -264,6 +286,7 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$00:9E20` | S-CPU | `sprite_draw` | `decomp/graphics/display.c` |
 | `$00:9EE4` | S-CPU | `sprites_finish` | `decomp/graphics/display.c` |
 | `$00:A21C` | S-CPU | `vram_queue_flush` | `decomp/graphics/display.c` |
+| `$00:A30E` | S-CPU | `upload_buffer_send` | `decomp/graphics/display.c` |
 | `$00:A35A` | S-CPU | `vram_upload_7e8000` | `decomp/graphics/display.c` |
 | `$00:A39D` | S-CPU | `map_upload` | `decomp/graphics/display.c` |
 | `$00:A3D0` | S-CPU | `windows_open_left` | `decomp/graphics/display.c` |
@@ -1129,6 +1152,36 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$02:E42E` | S-CPU | `story_continue_wait` | `decomp/main_cpu/menus/story.c` |
 | `$02:E4B2` | S-CPU | `story_portrait_keep` | `decomp/main_cpu/menus/story.c` |
 | `$02:E4BF` | S-CPU | `story_portrait_keep` | `decomp/main_cpu/menus/story.c` |
+| `$00:9784` | S-CPU | `direction_repeats` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:97BA` | S-CPU | `direction_repeats` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:97F0` | S-CPU | `direction_repeats` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:9826` | S-CPU | `direction_repeats` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:B288` | S-CPU | `resource_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:B451` | S-CPU | `hex_byte_draw` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:B468` | S-CPU | `hex_digit_draw` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:B58E` | S-CPU | `label_draw` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CB4C` | S-CPU | `test_setup` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CC57` | S-CPU | `test_frame` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CC9C` | S-CPU | `test_line_run` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CD06` | S-CPU | `test_stage_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CDB5` | S-CPU | `test_fighters_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CDEE` | S-CPU | `test_mode_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CE02` | S-CPU | `test_switch_1_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CE5E` | S-CPU | `test_resource_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:CFED` | S-CPU | `test_palette_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D0B8` | S-CPU | `test_switch_2_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D185` | S-CPU | `test_music_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D1FC` | S-CPU | `test_sound_show` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D25C` | S-CPU | `line_next` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D26E` | S-CPU | `line_find` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D27B` | S-CPU | `line_previous` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D386` | S-CPU | `line_light` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D3B2` | S-CPU | `line_light` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D3F2` | S-CPU | `test_page_values` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D456` | S-CPU | `test_tiles_map` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D6C2` | S-CPU | `switch_choose` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D6F9` | S-CPU | `value_choose` | `decomp/main_cpu/menus/test_menu.c` |
+| `$00:D74C` | S-CPU | `test_stage_scroll` | `decomp/main_cpu/menus/test_menu.c` |
 | `$02:8004` | S-CPU | `title_setup` | `decomp/main_cpu/menus/title.c` |
 | `$02:8191` | S-CPU | `title_frame` | `decomp/main_cpu/menus/title.c` |
 | `$02:8715` | S-CPU | `menu_line_show` | `decomp/main_cpu/menus/title.c` |
@@ -1544,4 +1597,5 @@ Table écrite par `PYTHONPATH=tools python3 -m verification.decomp table`, à pa
 | `$00:84C2` | SA-1 | `sa1_sprite_composite` | `decomp/sa1_cpu/sprites.c` |
 | `$00:8EFB` | SA-1 | `sa1_command_15_sprite_top` | `decomp/sa1_cpu/sprites.c` |
 | `$00:8F02` | SA-1 | `sa1_sprite_composite_top` | `decomp/sa1_cpu/sprites.c` |
+| `$00:8B03` | SA-1 | `sa1_command_09_bitmap` | `decomp/sa1_cpu/zoom.c` |
 <!-- fin -->

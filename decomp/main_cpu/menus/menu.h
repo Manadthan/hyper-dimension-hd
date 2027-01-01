@@ -40,7 +40,7 @@ enum {
 enum {
     O_LINE = 0x1B80,
     O_LINE_SHOWN = 0x1B81,
-    O_STEREO = 0x1B82,
+    O_MONO = 0x1B82,                   /* 0 : stéréo */
     O_STAGE_COLOR = 0x1B84,
     O_RUSH_BATTLE = 0x1B86,
     O_KNOCK_AWAY = 0x1B88,             /* 1 : interdit de changer de décor */

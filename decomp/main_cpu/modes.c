@@ -11,8 +11,9 @@ typedef struct {
     int (*frame)(hd_machine *);
 } mode_routines;
 
-/* Tables $00:9315 et $00:944E. Les modes 2 et 3 n'existent pas ; les autres absents ne sont pas encore reconstruits. */
+/* Tables $00:9315 et $00:944E. Les modes 2 et 3 n'existent pas : l'original saute alors en $00:0000. */
 static const mode_routines MODES[MODE_COUNT] = {
+    [MODE_TEST] = { test_setup, test_frame },
     [MODE_FIGHT] = { fight_start, fight_frame },
     [MODE_TITLE] = { title_setup, title_frame },
     [MODE_INTRO] = { intro_setup, intro_frame },

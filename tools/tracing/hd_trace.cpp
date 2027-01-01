@@ -321,6 +321,10 @@ class Tracer final : public IHdTrace, public INotificationListener, public IInpu
 	void Append(std::ofstream& out, MemoryType type, uint32_t size)
 	{
 		ConsoleMemoryInfo mem = _emu.GetMemory(type);
+		if(mem.Size == 0) {  // fichier .spc : ni SA-1, ni sauvegarde
+			out.write(string(size, '\0').c_str(), size);
+			return;
+		}
 		if(mem.Size < size) { Fail("mémoire absente"); }
 		out.write((const char*)mem.Memory, size);
 	}

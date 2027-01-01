@@ -209,12 +209,22 @@ def _tracks(memory: bytes, starts: set[int]) -> dict[int, list[Event]]:
     return dict(sorted(out.items()))
 
 
-def driver_source(memory: bytes) -> tuple[str, int]:
-    """Désassemblage du pilote en syntaxe asar, et nombre d'instructions. Les noms sont des noms de travail."""
+def _handler_names(memory: bytes) -> dict[int, str]:
     names = {DRIVER_START: "driver_start"}
     for prefix, first, (table, count) in zip(("order", "seq"), (0x80, 0xE0), reversed(HANDLERS)):
         for i in range(count):
             names.setdefault(word(memory, table + 2 * i), f"{prefix}_{first + i:02X}")
+    return names
+
+
+def driver_code(memory: bytes) -> dict:
+    """Instructions du pilote, par adresse."""
+    return spc700.trace(memory, _handler_names(memory), DRIVER_START, DRIVER_END)
+
+
+def driver_source(memory: bytes) -> tuple[str, int]:
+    """Désassemblage du pilote en syntaxe asar, et nombre d'instructions. Les noms sont des noms de travail."""
+    names = _handler_names(memory)
     code = spc700.trace(memory, names, DRIVER_START, DRIVER_END)
     return spc700.listing(memory, code, DRIVER_START, DRIVER_END, names), len(code)
 
@@ -222,17 +232,17 @@ def driver_source(memory: bytes) -> tuple[str, int]:
 _START_HOOK, _FREE = 0x088D, 0x19BC              # « call $13FA » de l'initialisation ; place libre après le pilote
 
 
-def spc_file(memory: bytes, title: str) -> bytes:
+def spc_file(memory: bytes, title: str, effect: int = 0) -> bytes:
     """Fichier .spc, lisible par les lecteurs de musique Super Famicom : pilote et données d'origine.
 
     Un lecteur n'a pas de 65C816 pour envoyer la commande « jouer le morceau 1 ». L'appel d'initialisation est donc
-    détourné vers treize octets, écrits dans une zone libre, qui donnent cet ordre au pilote.
+    détourné vers seize octets, écrits dans une zone libre, qui donnent cet ordre au pilote, et au besoin celui d'un effet.
     """
     ram = bytearray(memory)
-    if ram[_START_HOOK:_START_HOOK + 3] != b"\x3F\xFA\x13" or any(ram[_FREE:_FREE + 13]):
+    if ram[_START_HOOK:_START_HOOK + 3] != b"\x3F\xFA\x13" or any(ram[_FREE:_FREE + 16]):
         raise ValueError("pilote sonore inattendu")
     ram[_START_HOOK:_START_HOOK + 3] = b"\x3F" + _FREE.to_bytes(2, "little")
-    ram[_FREE:_FREE + 13] = bytes.fromhex("3FFA13 E801 C410 C414 3FDF14 6F")
+    ram[_FREE:_FREE + 16] = bytes.fromhex(f"3FFA13 E801 C410 C414 3FDF14 8F{effect:02X}18 6F")
     head = bytearray(b"SNES-SPC700 Sound File Data v0.30\x1A\x1A\x1A\x1E".ljust(0x100, b"\0"))
     head[0x25:0x2C] = bytes((0x00, 0x08, 0, 0, 0, 0, 0xEF))      # PC = $0800, registres à zéro
     head[0x2E:0x2E + 32] = title.encode("ascii", "replace")[:32].ljust(32, b"\0")

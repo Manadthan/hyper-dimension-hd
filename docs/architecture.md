@@ -31,7 +31,7 @@ structures des combattants et des objets, que les deux lisent et modifient. Aucu
 | 4 | `$00:85B1` | matrice de rotation et d'échelle | 0,06 ms / 0,06 ms |
 | 5 | `$00:80E1` | une image composite | 0,5 ms / 1,8 ms |
 | 7 | `$00:8A68` | décompression LZSS | jamais envoyée |
-| 9 | `$00:8B03` | rotation logicielle d'une image | jamais envoyée |
+| 9 | `$00:8B03` | jusqu'à quatre images agrandies ou réduites, en BW-RAM ; les images sources ne sont plus dans la ROM | jamais envoyée |
 | 10 | `$00:8DCC` | rectangles, contacts, coups et gardes | 1,0 ms / 1,9 ms |
 | 11, 12 | `$00:8E01`, `$00:8758` | décompression par répétition ; matrice pour un angle | jamais envoyées |
 | 13 | `$00:8E5A` | décompression LZ16 d'une image de combattant | 4,4 ms / 6,1 ms |
@@ -94,7 +94,9 @@ tools/decompiler        ébauche une fonction C à partir d'une routine ; relue 
                                                                                   -> disassembler, rom_analyzer, snes
 decomp/memory         mémoires du jeu et accès, bus SA-1, noms des variables  (C11, aucune dépendance)
 decomp/{main_cpu,sa1_cpu,interrupts,graphics,audio,data}   routines reconstruites -> decomp/memory et entre elles
+decomp/audio/{driver,tracks,channels}.c    pilote du processeur sonore, bibliothèque à part (aucune dépendance)
 tools/verification    hd_check : console de contrôle, registre et comparaison   -> decomp ; jamais l'inverse
+                      spc_check : interpréteur du SPC700, comparaison du pilote    -> decomp/audio
 decomp/annotations.json   entrées, tables et noms justifiés un par un
 ```
 
@@ -114,6 +116,9 @@ qui permet de comparer toute la mémoire octet par octet. Il ne connaît du mat�
 Limites de la console de `hd_check` : pas de durées, la commande du SA-1 est exécutée jusqu'au bout avant de rendre la main,
 une interruption n'en coupe jamais une autre, le SPC700 se réduit à ses accusés de réception. Elle ne joue pas le jeu ; elle
 sert à comparer. Voir [decompilation.md](decompilation.md).
+
+Le pilote sonore a sa propre mémoire (64 Kio) et son propre matériel (`hd_apu_hardware`, `decomp/audio/apu.h`) : lire ou écrire un des registres `$F0-$FF`.
+Les deux programmes ne se parlent que par les quatre ports, comme sur la console.
 
 ### Modes et interruption d'image
 

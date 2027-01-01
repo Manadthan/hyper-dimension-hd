@@ -17,6 +17,89 @@ Vérifié (E) :
   seconde : corrélation de 0,86 à 1,00 pour la plupart, au même décalage. Les extraits les plus faibles (0,63 à 0,80)
   s'expliquent sans doute par la phase des minuteries (hypothèse).
 
+## Le pilote, reconstruit en C
+
+`decomp/audio/driver.c` (départ, boucle, ordres, réceptions), `tracks.c` (partitions) et `channels.c` (hauteurs, volumes, écho) remplacent le
+programme du SPC700. Ils forment une bibliothèque à part, `hd_sound_driver`, qui ne connaît que 64 Kio de mémoire et seize registres
+(`apu.h`). Ils lisent les tables de notes, de forces et de filtres dans la mémoire envoyée par le jeu : aucune n'est recopiée dans le dépôt.
+
+**Un tour.** Le pilote lit le minuteur (périodes de 2 ms), avance les seize pistes, envoie les changements au générateur, puis lit les ports. Sur la
+console, un tour dure 2 à 7 périodes ; le pilote les rattrape, et la musique garde son tempo.
+
+**Contrôle** (`PYTHONPATH=tools python3 -m verification.driver`, environ 30 secondes) :
+
+| Contrôle | Ce qui est comparé | Résultat |
+|---|---|---|
+| Interpréteur et Mesen | le programme `spc_check` exécute le pilote d'origine, durées des instructions comprises ; 20 morceaux avec un effet chacun, 4 relevés par morceau | 80 relevés sur 80 retrouvés exactement, mémoire et registres, jusqu'à 1,87 million d'instructions après le départ |
+| Parties | C et original côte à côte, comparés à chaque tour : 20 morceaux, effets, voix, pauses, fondus et envois tirés au hasard | 40 parties, 800 000 tours identiques |
+| Appels et variantes | 39 routines seules, depuis des états relevés puis modifiés | @APPELS@ appels et @VARIANTES@ variantes, 0 écart |
+
+À chaque fois sont comparées toute la mémoire et la suite des écritures dans les registres et les ports, dans l'ordre. Sont ignorés : la pile, les
+temporaires `$00-$07`, `$0E`, `$0F`, `$1C` et `$1D`, et, face à Mesen, le tampon d'écho et les niveaux que la puce écrit elle-même.
+
+1 943 des 1 945 instructions ont été exécutées pendant ces comparaisons. Les deux autres (`$0DCE`, `$0DD1`) ne peuvent pas l'être : voir la montée du
+volume, ci-dessous. Le générateur de son lui-même (échantillons, enveloppes, mélange, écho) n'est pas reconstruit : c'est un composant de la console, pas
+du code du jeu.
+
+### Particularités de l'original, conservées
+
+- **Montée du volume sans effet.** Les ordres `$85` et `$20-$3F` règlent le fondu à 1, puis ajoutent 0 à chaque pas (`$0DC7`) : le fondu n'avance jamais et
+  la musique reste muette. Aucun appel connu du jeu ne les envoie.
+- **Recherche de la note suivante.** Dans un passage répété, `$0B70` prend l'adresse de l'autre cas : au dernier tour il regarde le début du passage, aux
+  autres la suite. Une note peut donc être relâchée un pas trop tôt ou trop tard.
+- **Silence.** Après un silence, la durée tenue dépend de ce qu'une autre piste a laissé en `$0D` : résultat d'une recherche, ou hauteur d'une voix (`$0BDE`).
+- **Fin du morceau.** La piste qui lit la fin laisse l'index à 8 : la suite de son tour agit sur la première piste des effets.
+- **Ordre `$93`.** Il partage la fin de la commande `$F5`, et lit donc un octet de la dernière piste, sans conséquence pour elle.
+- **Commande `$F8`.** Son dernier octet, sans doute le volume de l'autre côté, est lu puis ignoré.
+- **Ordres sans routine.** Au-delà de `$97`, `$98`, `$99` et `$F0` à `$FF` exceptés, l'original sauterait à une adresse quelconque. Le C ne fait rien ; ces
+  ordres sont exclus de la comparaison.
+
+### Routines comparées
+
+<!-- registre -->
+| Adresse | Fonction | Fichier |
+|---|---|---|
+| `$09B7` | `track_play` | `decomp/audio/tracks.c` |
+| `$09F2` | `track_steps` | `decomp/audio/tracks.c` |
+| `$0A31` | `track_read` | `decomp/audio/tracks.c` |
+| `$0C12` | `track_glides` | `decomp/audio/channels.c` |
+| `$0CA1` | `track_waves` | `decomp/audio/channels.c` |
+| `$0D42` | `track_glide_between` | `decomp/audio/channels.c` |
+| `$0D66` | `general_step` | `decomp/audio/channels.c` |
+| `$0D85` | `general_glides` | `decomp/audio/channels.c` |
+| `$0DBB` | `fade_step` | `decomp/audio/channels.c` |
+| `$0DF2` | `track_noise` | `decomp/audio/channels.c` |
+| `$0E05` | `voices_send` | `decomp/audio/channels.c` |
+| `$0ED1` | `track_marks` | `decomp/audio/channels.c` |
+| `$0FB7` | `track_byte` | `decomp/audio/tracks.c` |
+| `$0FBE` | `step_to` | `decomp/audio/tracks.c` |
+| `$0FE5` | `part_of` | `decomp/audio/channels.c` |
+| `$1019` | `pitch_compute` | `decomp/audio/channels.c` |
+| `$1086` | `volume_send` | `decomp/audio/channels.c` |
+| `$1117` | `echo_prepare` | `decomp/audio/channels.c` |
+| `$116A` | `echo_voices_send` | `decomp/audio/channels.c` |
+| `$117A` | `track_command` | `decomp/audio/tracks.c` |
+| `$11D9` | `instrument_set` | `decomp/audio/tracks.c` |
+| `$13FA` | `echo_off` | `decomp/audio/channels.c` |
+| `$1492` | `glide_to` | `decomp/audio/tracks.c` |
+| `$14DF` | `song_start` | `decomp/audio/tracks.c` |
+| `$14FB` | `pattern_next` | `decomp/audio/tracks.c` |
+| `$1558` | `song_stop` | `decomp/audio/tracks.c` |
+| `$1578` | `effect_start` | `decomp/audio/tracks.c` |
+| `$15BD` | `track_start` | `decomp/audio/tracks.c` |
+| `$15DC` | `music_defaults` | `decomp/audio/tracks.c` |
+| `$1601` | `track_defaults` | `decomp/audio/tracks.c` |
+| `$1675` | `speech_check` | `decomp/audio/driver.c` |
+| `$16A6` | `orders_read` | `decomp/audio/driver.c` |
+| `$172D` | `answers_write` | `decomp/audio/driver.c` |
+| `$17DF` | `effects_stop` | `decomp/audio/tracks.c` |
+| `$17F1` | `effect_stop` | `decomp/audio/tracks.c` |
+| `$181F` | `order_run` | `decomp/audio/driver.c` |
+| `$18C7` | `blocks_receive` | `decomp/audio/driver.c` |
+| `$1963` | `speech_receive` | `decomp/audio/driver.c` |
+| `$1996` | `speech_receive_stop` | `decomp/audio/driver.c` |
+<!-- fin -->
+
 ## Envois
 
 | Table (ROM) | Contenu |
@@ -59,11 +142,24 @@ Dans la liste des motifs, une valeur de `$01` à `$FE` répète un passage ce no
 | Ordre | Effet |
 |---|---|
 | `$01-$1F` | jouer un morceau |
-| `$20-$3F` | jouer un morceau avec fondu |
-| `$40-$7F` | décaler le tempo |
-| `$80-$97` | arrêt, pause, reprise, fondus, mono ou stéréo, volume réduit, écho : table `$182C` |
-| `$98`, `$99` | envoi d'une voix |
+| `$20-$3F` | jouer un morceau, avec une montée du volume qui n'avance pas |
+| `$40-$7F` | décaler le tempo de `ordre - $60` |
+| `$80` | arrêter la musique |
+| `$81`, `$82`, `$F0` | pause, reprise, l'une ou l'autre |
+| `$83`, `$84` | descente du volume, avec ou sans pause à la fin |
+| `$85` | montée du volume, sans effet |
+| `$86`, `$87` | stéréo, mono |
+| `$8A` à `$8D` | page du répertoire d'échantillons, tables d'instruments, de morceaux et d'effets |
+| `$91`, `$F1` | tempo doublé et volume réduit de moitié, ou retour à la normale |
+| `$92` | rendre une piste muette, ou non |
+| `$93` à `$96` | volume, longueur et retour, filtre, arrêt de l'écho |
+| `$97` | transposer et accorder la première piste |
+| `$98`, `$99` | envoi d'une voix, en arrêtant d'abord la précédente pour `$99` |
+| `$FD` | effacer la mémoire à partir d'une page |
+| `$FE` | rendre la main au programme de démarrage de la console |
 | `$FF` | recevoir un nouveau bloc |
+
+Dans le port 1 : `$01-$7F` lance un effet, `$80` les arrête tous, `$81-$FE` arrête l'effet de ce numéro moins `$80`.
 
 ## Voix
 
@@ -80,6 +176,6 @@ attendent sans fin.
 
 - Les WAV des échantillons sont à la hauteur d'une note de référence ; l'enveloppe et l'écho, appliqués par la puce, n'y sont
   pas. Les `.spc` donnent le son complet.
-- Seul le morceau 19 a été comparé au jeu. Les 20 se lisent en entier et produisent du son.
-- Le sens exact de quelques commandes rares et des ordres `$F0`, `$F1` et `$FD` n'est pas testé.
+- Seul le son du morceau 19 a été comparé à celui du jeu. Pour les 20, ce sont les registres du générateur qui sont comparés, pas le son produit.
+- Les durées du C ne sont pas celles du SPC700 : le nombre de périodes par tour lui est donné. Le moteur natif devra le fixer.
 - Le lien entre numéro de morceau et scène du jeu n'est pas encore documenté.

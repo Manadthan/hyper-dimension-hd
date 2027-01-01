@@ -34,5 +34,7 @@ void epilogue_setup(hd_machine *m);
 int epilogue_frame(hd_machine *m);
 void credits_setup(hd_machine *m);
 int credits_frame(hd_machine *m);
+void test_setup(hd_machine *m);          /* menu d'essai */
+int test_frame(hd_machine *m);
 
 #endif

@@ -227,16 +227,35 @@ void vram_upload_7e8000(hd_machine *m, uint16_t to)
     send(m, 0x420B, 0x80);
 }
 
-/* $00:A39D — S-CPU. Demande l'envoi d'une partie de la carte en $7E:6000, ou la copie dans le tampon. */
-void map_upload(hd_machine *m, uint16_t to, uint16_t size)
+/* $00:A30E — S-CPU. Envoie en une fois les 40 Kio du tampon, si les tuiles y ont été mises. */
+void upload_buffer_send(hd_machine *m)
 {
-    enum { MAP = 0x7E6000 };
+    enum { PART = 0x1000, SIZE = 0xA000 };
+    if (!hd_r8(m, G_UPLOAD_LATER))
+        return;
+    for (uint32_t at = 0; at < SIZE; at += PART) {
+        hd_out16(m, 0x4370, 0x1801);
+        hd_out16(m, 0x4372, (int)at);
+        send(m, 0x4374, 0x7F);
+        hd_out16(m, 0x4375, PART);
+        hd_out16(m, 0x2116, (int)(at / 2));
+        send(m, 0x420B, 0x80);
+    }
+    hd_w16(m, 0xAF, SIZE);
+    hd_w16(m, 0xB1, SIZE / 2);
+}
+
+/* $00:A39D et, pour la carte en $7E:6800, $00:A395 — S-CPU. Demande l'envoi du début d'une carte, ou la copie dans le tampon. */
+void map_upload_from(hd_machine *m, uint32_t map, uint16_t to, uint16_t size)
+{
     if (hd_r8(m, G_UPLOAD_LATER)) {
-        hd_copy(m, 0x7F0000 | (uint16_t)(to * 2), MAP, size);
+        hd_copy(m, 0x7F0000 | (uint16_t)(to * 2), map, size);
         return;
     }
-    transfer_ask(m, FIRST_MAP, MAP, to, size);
+    transfer_ask(m, FIRST_MAP, map, to, size);
 }
+
+void map_upload(hd_machine *m, uint16_t to, uint16_t size) { map_upload_from(m, 0x7E6000, to, size); }
 
 /* Envoi à faire à la prochaine interruption d'affichage : deux places, bits 2 et 4 de G_TRANSFERS. */
 void transfer_ask(hd_machine *m, transfer_slot slot, uint32_t from, uint16_t to, uint16_t size)

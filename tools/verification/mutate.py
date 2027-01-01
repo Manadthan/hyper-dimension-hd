@@ -32,6 +32,8 @@ SESSIONS = tuple((re.compile(files), sessions) for files, sessions in (
     (r"/menus/|palettes\.c|text_map\.c|modes\.c|frame\.c|startup\.c|display\.c",
      ("menus_1", "menus_5", "mesen_options", "menus_11", "mesen_intro", COMBATS[0])),
     ("", COMBATS)))
+DRIVER = ("channels.c", "driver.c", "tracks.c")    # pilote sonore : un autre programme de contrôle
+SONGS = (1, 7, 14, 19)
 SPOT = re.compile(r"\b(0x[0-9A-F]+|\d+)\b|>=|<(?![=<])|==")
 FUNCTION = re.compile(r"^(?:static )?[a-z_0-9]+ \**([a-z_0-9]+)\([^;{]*\)\n\{\n.*?^\}", re.M | re.S)
 
@@ -79,6 +81,20 @@ class Code:
         return found & self.registered
 
 
+def _driver_attempt(program: Path, rom: Path) -> str:
+    """Comme verification.driver, sur moins de morceaux. Un pilote faussé peut tourner sans fin : c'est une faute vue."""
+    for song in SONGS:
+        for how in (("swap", rom, song, 1, 20000), ("calls", rom, song, 3, 10000, 2000)):
+            try:
+                run = subprocess.run([program, *map(str, how)], capture_output=True, text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                return "vue"
+            rows = [line.split("\t") for line in run.stdout.splitlines()]
+            if run.returncode or any(len(row) > 5 and row[5] != "0" for row in rows):
+                return "vue"
+    return "PAS VUE"
+
+
 def attempt(rom: Path, code: Code, spot: tuple[Path, int, int, int], up: bool) -> tuple[str, str]:
     file, line, start, end = spot
     with tempfile.TemporaryDirectory() as folder:
@@ -90,11 +106,14 @@ def attempt(rom: Path, code: Code, spot: tuple[Path, int, int, int], up: bool) -
         text[line] = text[line][:start] + change(text[line][start:end], up) + text[line][end:]
         target.write_text("\n".join(text), encoding="utf-8")
         where = f"{file.relative_to(REPO)}:{line + 1}: {text[line].strip()}"
+        driver = file.name in DRIVER and file.parent.name == "audio"
         folders = {p.parent for p in copy.rglob("*.h")}
-        sources = [p for p in copy.rglob("*.c") if p.name != "bus_dump.c"]
+        sources = [p for p in copy.rglob("*.c") if p.name != "bus_dump.c" and (p.name in (*DRIVER, "spc_check.c", "spc700.c")) == driver]
         if subprocess.run(["gcc", "-std=gnu11", "-O1", "-w", "-D_POSIX_C_SOURCE=200809L", *(f"-I{p}" for p in folders), *sources,
                            "-o", copy / "hd_check"], capture_output=True).returncode:
             return "ne compile pas", where
+        if driver:
+            return _driver_attempt(copy / "hd_check", rom), where
         names = code.concerned(file, line)
         for combat in next(sessions for files, sessions in SESSIONS if files.search(str(file))):
             state, frames = FIGHTS / combat / "state.bin", FIGHTS / combat / "frames.bin"

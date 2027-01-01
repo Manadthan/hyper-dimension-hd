@@ -18,7 +18,7 @@ import re
 import struct
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -79,6 +79,8 @@ ENDED = {
 }
 # Sessions jouées au hasard dans les menus depuis la mise sous tension : autant de graines, et la durée au plus.
 MENUS = {f"menus_{seed}": (6000, seed) for seed in (1, 2, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21)}
+# Sessions du menu d'essai, où rien ne mène dans une partie normale.
+TESTS = {f"essai_{seed}": (4000, seed) for seed in (1, 2, 3, 4)}
 # Routines qui tiennent dans une table de cas : assez de variantes pour les voir tous.
 DEEP = {"stage_next": 8000}
 
@@ -247,6 +249,7 @@ def prepare(rom: Path) -> list[str]:
         made += [pool.submit(_mode_played, rom, n, *session) for n, session in MODES.items()]
         made += [pool.submit(_ended, rom, n, *session) for n, session in ENDED.items()]
         made += [pool.submit(_play, rom, n, b"", count, seed, "menus") for n, (count, seed) in MENUS.items()]
+        made += [pool.submit(_play, rom, n, _before(0), count, seed, "menus") for n, (count, seed) in TESTS.items()]
         return names + [f.result() for f in made]
 
 
@@ -440,6 +443,46 @@ def write_tour(doc: dict) -> None:
 
 
 
+def _jump_target(rom: bytes, offset: int, pc: int) -> int | None:
+    """Destination d'un branchement ou d'un saut direct ; None pour toute autre instruction."""
+    op, low = rom[offset], rom[offset + 1] | rom[offset + 2] << 8
+    if op in (0x10, 0x30, 0x50, 0x70, 0x80, 0x90, 0xB0, 0xD0, 0xF0):
+        return pc & 0xFF0000 | (pc + 2 + (low & 0xFF ^ 0x80) - 0x80) & 0xFFFF
+    if op == 0x82:
+        return pc & 0xFF0000 | (pc + 3 + low) & 0xFFFF
+    if op == 0x4C:
+        return pc & 0xFF0000 | low
+    return low | rom[offset + 3] << 16 if op == 0x5C else None
+
+
+def homes(rom: bytes, a, cpu: str, owner: dict[int, int], starts: set[int]) -> tuple[dict[int, int], dict[int, int]]:
+    """Rend (routine d'origine -> routine du registre où elle est contrôlée, instruction -> routine d'origine). Une routine est contrôlée
+    par elle-même, ou par celle qui l'atteint par un appel, un saut ou une table : l'original l'exécute alors pendant la comparaison."""
+    tracer, owner = a.tracers[cpu], dict(owner)
+    for start in starts:                           # point de départ choisi au milieu d'une routine : les vecteurs mènent plus loin d'un saut
+        if (old := owner.get(start, start)) != start:
+            end = min((f for f in set(owner.values()) | starts if f > start), default=1 << 24)
+            owner |= {pc: start for pc, o in owner.items() if o == old and start <= pc < end}
+    links = defaultdict(set)
+    for (pc, *_), switch in tracer.dispatches.items():
+        if (cpu, pc) not in SEPARATE:
+            links[owner.get(pc)] |= {owner.get(t, t) for t in switch.targets}
+    for target, function in tracer.functions.items():
+        for caller in function.callers:
+            links[owner.get(caller)].add(owner.get(target, target))
+    for pc, func in owner.items():
+        offset = a.bus.rom_offset(pc)              # hors de la ROM : $43:F810, où mène le vecteur COP
+        if offset is not None and (target := _jump_target(rom, offset, pc)) in owner:
+            links[func].add(owner[target])
+    found, waiting = {s: s for s in starts}, sorted(starts)
+    while waiting:
+        at = waiting.pop(0)
+        for target in sorted(links[at] - found.keys()):
+            found[target] = found[at]
+            waiting.append(target)
+    return found, owner
+
+
 def _coverage(rom_path: Path, results: dict, bits: bytes, size: int) -> None:
     """Part des instructions de chaque routine exécutées pendant ces comparaisons."""
     from disassembler.annotations import load_annotations
@@ -451,23 +494,13 @@ def _coverage(rom_path: Path, results: dict, bits: bytes, size: int) -> None:
     a = analyze(rom, find_header(rom), annotations=load_annotations(identify(rom)["hashes"]["sha256"]))
     for cpu, first in (("S-CPU", 0), ("SA-1", size)):
         starts = {address for who, address in results if who == cpu}
-        owner = owners(a, cpu)
-        inside = {s: s for s in starts}            # étape d'une routine, atteinte par sa table de sauts -> cette routine
-        grown = True
-        while grown:
-            grown = False
-            for (pc, *_), switch in a.tracers[cpu].dispatches.items():
-                if (home := inside.get(owner.get(pc))) is None or (cpu, pc) in SEPARATE:
-                    continue
-                for target in switch.targets:
-                    if target not in inside:
-                        inside[target], grown = home, True
+        inside, owner = homes(rom.data, a, cpu, owners(a, cpu), starts)
         for pc, func in owner.items():
             if func in inside:
                 results[cpu, inside[func]].code.add(pc)
         for (who, _), r in results.items():
             if who == cpu:
-                r.covered = sum(bits[first + o // 8] >> (o % 8) & 1 for o in map(a.bus.rom_offset, r.code))
+                r.covered = sum(bits[first + o // 8] >> (o % 8) & 1 for o in map(a.bus.rom_offset, r.code) if o is not None)
 
 
 def failures(doc: dict) -> list[str]:

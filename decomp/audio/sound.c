@@ -69,7 +69,7 @@ void music_play(hd_machine *m, uint8_t music)
     music_queue(m, music >= 0x80 ? music : (uint8_t)((music & 0x40) | hd_r8(m, 0x00DCE8 + (music & 0x3Fu))));
 }
 
-/* $00:DF40 — S-CPU. Ordre $83, donné aussi au dernier K.-O. Effet supposé : la musique s'éteint. */
+/* $00:DF40 — S-CPU. Ordre $83, donné aussi au dernier K.-O. : le volume descend, puis pause (fade_step, dans channels.c). */
 void music_fade(hd_machine *m)
 {
     music_queue(m, 0x83);

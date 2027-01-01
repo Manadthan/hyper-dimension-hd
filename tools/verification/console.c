@@ -256,6 +256,7 @@ static void bus_write(hd_console *c, int id, uint32_t address, uint8_t value)
             c->sa1_request = value != 0;
         break;
     case HD_MEM_BWRAM: c->m.bwram[at] = value; break;
+    case HD_MEM_BWRAM_BITMAP: hd_w8(&c->m, address, value); break;
     case HD_MEM_MMIO:
         if (id == CPU_SA1)
             sa1_write(c, (uint16_t)address, value);
@@ -341,6 +342,7 @@ enum { MAIN_STACK = 0x1FFE, MODE_SETUPS = 0x009315 };
 uint32_t console_main_loop(int mode)
 {
     switch (mode) {
+    case 0: return 0x00CC54;
     case 1: return 0x0E8215;
     case 4: return 0x02818E;
     case 5: return 0x028EC0;

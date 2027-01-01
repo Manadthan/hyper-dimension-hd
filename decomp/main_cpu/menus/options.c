@@ -41,11 +41,11 @@ static bool value_flip(hd_machine *m, uint32_t at)
     return true;
 }
 
-/* $02:851B — S-CPU. Mono ou stéréo : ordres $86 et $87 au pilote sonore. */
+/* $02:851B — S-CPU. Stéréo ou mono : ordres $86 et $87 au pilote sonore. */
 void option_sound(hd_machine *m)
 {
-    if (value_flip(m, O_STEREO))
-        music_queue(m, (uint8_t)(0x86 + hd_r8(m, O_STEREO)));
+    if (value_flip(m, O_MONO))
+        music_queue(m, (uint8_t)(0x86 + hd_r8(m, O_MONO)));
 }
 
 /* $02:853E — S-CPU. */
@@ -117,7 +117,7 @@ void options_change(hd_machine *m)
 void options_draw(hd_machine *m)
 {
     static const struct { uint16_t value, texts, at; } VALUES[] = {
-        { O_STEREO, 0x8B7A, 0x13AC }, { O_STAGE_COLOR, 0x8B7E, 0x1424 }, { O_RUSH_BATTLE, 0x8B86, 0x14B0 },
+        { O_MONO, 0x8B7A, 0x13AC }, { O_STAGE_COLOR, 0x8B7E, 0x1424 }, { O_RUSH_BATTLE, 0x8B86, 0x14B0 },
         { O_KNOCK_AWAY, 0x8B86, 0x1530 }, { O_MUSIC, 0x8B8A, 0x1614 }
     };
     for (unsigned i = 0; i < sizeof VALUES / sizeof *VALUES; i++) {

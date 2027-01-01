@@ -49,9 +49,11 @@
 #include "states.h"
 #include "techniques.h"
 #include "text_map.h"
+#include "test_menu.h"
 #include "title.h"
 #include "tournament.h"
 #include "walk.h"
+#include "zoom.h"
 
 #define ADAPT(name) static void run_##name(hd_machine *m, hd_regs *r)
 #define PLAIN(name) ADAPT(name) { (void)r; name(m); }
@@ -69,6 +71,7 @@ static void width_16(hd_regs *r) { r->p = (uint8_t)(r->p & ~F_M); }
 
 ADAPT(lzss_decode) { lzss_decode(m, (uint32_t)(r->x & 0xFF) << 16 | r->a); }
 PLAIN(sa1_command_07_lzss)
+PLAIN(sa1_command_09_bitmap)
 PLAIN(sa1_command_11_rle)
 PLAIN(sa1_command_13_lz16)
 ADAPT(multiply_8x16)
@@ -599,14 +602,44 @@ MENU(intro_wind_step)
 FRAME(intro_frame)
 #define BALL(number) ADAPT(intro_ball_step_##number) { intro_ball_step(m, number); width_8(r); }
 BALL(0) BALL(1) BALL(2) BALL(3) BALL(4) BALL(5) BALL(6)
-static void repeats(hd_machine *m, hd_regs *r, unsigned player)
+static void answer_repeat(hd_regs *r, bool now)
 {
-    bool now = button_repeats(m, player, r->y);
     r->y = now ? 0xFFFF : 0;
     r->p = (uint8_t)((r->p & ~(F_Z | F_N)) | (now ? F_N : F_Z));
 }
-ADAPT(button_repeats_0) { repeats(m, r, 0); }
-ADAPT(button_repeats_1) { repeats(m, r, 1); }
+ADAPT(button_repeats_0) { answer_repeat(r, button_repeats(m, 0, r->y)); }
+ADAPT(button_repeats_1) { answer_repeat(r, button_repeats(m, 1, r->y)); }
+ADAPT(right_repeats_0) { answer_repeat(r, direction_repeats(m, 0, BUTTON_RIGHT)); }
+ADAPT(left_repeats_0) { answer_repeat(r, direction_repeats(m, 0, BUTTON_LEFT)); }
+ADAPT(right_repeats_1) { answer_repeat(r, direction_repeats(m, 1, BUTTON_RIGHT)); }
+ADAPT(left_repeats_1) { answer_repeat(r, direction_repeats(m, 1, BUTTON_LEFT)); }
+ADAPT(test_setup) { test_setup(m); wait_in_mode(m, r); }
+FRAME(test_frame)
+PLAIN(test_page_values)
+PLAIN(line_next)
+PLAIN(line_find)
+PLAIN(line_previous)
+ADAPT(line_light) { (void)r; line_light(m, 0); }
+ADAPT(line_dim) { (void)r; line_light(m, hd_r16(m, G_TEXT_COLOR)); }
+ADAPT(value_choose) { uint8_t value = value_choose(m, (uint8_t)r->a, (uint8_t)r->x); r->a = (uint16_t)((r->a & 0xFF00) | value); }
+ADAPT(switch_choose) { uint8_t value = switch_choose(m, (uint8_t)r->a); r->a = (uint16_t)((r->a & 0xFF00) | value); }
+ADAPT(resource_show) { resource_show(m, r->x, r->y); }
+ADAPT(hex_digit_draw) { hex_digit_draw(m, r->x, (uint8_t)r->a); }
+ADAPT(hex_byte_draw) { hex_byte_draw(m, r->x, (uint8_t)r->a); }
+ADAPT(label_draw) { label_draw(m, r->x, (uint8_t)r->a); }
+PLAIN(test_stage_scroll)
+FRAME(test_line_run)
+PLAIN(test_stage_show)
+PLAIN(test_fighters_show)
+PLAIN(test_mode_show)
+PLAIN(test_switch_1_show)
+PLAIN(test_switch_2_show)
+PLAIN(test_resource_show)
+PLAIN(test_palette_show)
+PLAIN(test_music_show)
+PLAIN(test_sound_show)
+PLAIN(test_tiles_map)
+PLAIN(upload_buffer_send)
 MENU(settings_send)
 MENU(settings_draw)
 MENU(settings_page_draw)
@@ -1987,6 +2020,26 @@ static void any_sa1_source(hd_machine *m, hd_regs *r, uint32_t random)
     hd_w16(m, 0x3004, random >> 24 & 1 ? 0 : 0x0A00);
 }
 
+enum { ZOOM_LAST = 0x05FF };
+static bool domain_zoom(const hd_machine *m, const hd_regs *r)
+{
+    (void)r;
+    for (uint32_t at = 0x304A; at < 0x3058; at += 2) {
+        if (!hd_r16(m, at) || (hd_r16(m, at) > ZOOM_LAST && hd_r16(m, at) < 0x1680))
+            return false;
+    }
+    return true;
+}
+static void any_zoom(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    (void)r;
+    for (uint32_t i = 0; i < 7; i++)
+        hd_w16(m, 0x304A + i * 2, next(&p) % 4 ? 1 + (int)(next(&p) % (next(&p) & 1 ? ZOOM_LAST : 0x0200)) : 0x1680 + (int)(next(&p) % 3));
+    hd_w16(m, 0x3046, (int)(next(&p) & 0xFFFF));
+    r->p = (uint8_t)((r->p | F_M) & ~F_X);
+}
+
 /* Un changement de décor à un moment quelconque : positions proches des limites que les étapes comparent. */
 static void any_change(hd_machine *m, hd_regs *r, uint32_t random)
 {
@@ -2162,6 +2215,7 @@ static bool domain_scripts(const hd_machine *m, const hd_regs *r)
     return true;
 }
 /* Écrans hors combat : des boutons, et la variable que l'écran change, dans ses bornes. */
+enum { TEST_LINES = 0x70, VOICE_FIRST = 0x50 };
 static void any_buttons(hd_machine *m, hd_picker *p)
 {
     static const uint16_t BUTTONS[] = { 0, BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_START, BUTTON_UP, BUTTON_DOWN, BUTTON_LEFT, BUTTON_RIGHT };
@@ -2422,7 +2476,14 @@ static bool domain_table(const hd_machine *m, const hd_regs *r)
     int matches = hd_r16(m, T_MATCH);
     return domain_story(m, r) && matches <= MATCHES && hd_r16(m, T_SWAPPED) <= 1 && bracket_possible(m, matches ? (uint32_t)matches - 1 : 0);
 }
-static bool domain_mode_start(const hd_machine *m, const hd_regs *r) { return (r->a & 0x7F) == MODE_TABLE ? domain_table(m, r) : domain_story(m, r); }
+/* La page du menu d'essai doit avoir une ligne : la page 2 est vide, et la recherche n'y finirait jamais. */
+static bool test_page_possible(const hd_machine *m) { return hd_r16(m, 0x0685) < 0x70 && hd_r16(m, 0x0685) >> 4 != 2; }
+static bool domain_test_setup(const hd_machine *m, const hd_regs *r) { return domain_story(m, r) && test_page_possible(m); }
+static bool domain_mode_start(const hd_machine *m, const hd_regs *r)
+{
+    int mode = r->a & 0x7F;
+    return mode == MODE_TABLE ? domain_table(m, r) : domain_story(m, r) && (mode != MODE_TEST || test_page_possible(m));
+}
 static bool domain_match(const hd_machine *m, const hd_regs *r)
 {
     int matches = hd_r16(m, T_MATCH);
@@ -2565,6 +2626,69 @@ static void any_epilogue(hd_machine *m, hd_regs *r, uint32_t random)
     hd_w8(m, P_INIDISP, next(&p) & 1 ? 0 : (int)(next(&p) % 16));
     any_palettes(m, &p);
 }
+/* Menu d'essai : une ligne qui existe, à l'une de ses étapes. */
+static void any_test(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    uint32_t line;
+    in_mode(m, r, MODE_TEST, 0);
+    do
+        line = next(&p) % TEST_LINES;
+    while (!hd_r16(m, 0x00D2A6 + line * 2));
+    any_buttons(m, &p);
+    if (next(&p) % 4 == 0)
+        hd_set8(m, G_HELD_PADS + 1, 0x10);
+    hd_w16(m, 0x6A, 0);
+    hd_w16(m, TM_LINE, (int)line);
+    hd_w16(m, TM_ACTION, hd_r16(m, 0x00D2A6 + line * 2));
+    hd_w8(m, TM_STEP, (int)(next(&p) % 3));
+    hd_w8(m, TM_MODE, (int)(next(&p) % 15));
+    hd_w16(m, TM_RESOURCE, next(&p) % 4 ? (int)(next(&p) % 274) : 273);
+    hd_w16(m, TM_PALETTE, next(&p) % 4 ? (int)(next(&p) % 400) : 399);
+    hd_w8(m, TM_SWITCH_1, (int)(next(&p) % 3));
+    hd_w8(m, TM_SWITCH_2, (int)(next(&p) % 3));
+    hd_w16(m, TM_MUSIC, (int)(next(&p) % 21));
+    hd_w16(m, TM_SOUND, (int)(next(&p) % (VOICE_FIRST + 46)));
+    hd_w8(m, 0x1A06, (int)(next(&p) % 22));
+    hd_w8(m, G_STAGE, (int)(next(&p) % 18));
+    hd_w8(m, PLAYER_1, (int)(next(&p) % 10));
+    hd_w8(m, PLAYER_2, (int)(next(&p) % 10));
+    hd_w8(m, 0x0671, next(&p) & 1 ? (int)(next(&p) % 3) - 1 : 0);
+    hd_w8(m, P_TM, (int)(next(&p) % 32));
+    hd_w16(m, G_SCROLL_Y, next(&p) & 1 ? (int)(next(&p) % 512) : 0x1EF + (int)(next(&p) % 3) * 0x18);
+    hd_w16(m, G_SCROLLS, 0xFA + (int)(next(&p) % 12));
+    hd_w8(m, G_UPLOAD_LATER, (int)(next(&p) % 2));
+    hd_w16(m, G_TEXT_COLOR, (int)(next(&p) % 8) << 10 | 0x2000);
+    any_palettes(m, &p);
+    r->x = (uint16_t)(hd_r16(m, 0x00D3DC + (line & 15) * 2) + 0x80);
+    r->y = (uint16_t)(next(&p) % 8 * 32);
+}
+static void any_test_value(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    any_test(m, r, next(&p));
+    r->x = (uint16_t)(next(&p) % 0x18);
+    r->a = (uint16_t)(next(&p) % 0x18);
+}
+static void any_test_setup(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    any_leftovers(m, r, next(&p));
+    any_test(m, r, next(&p));
+    hd_w8(m, G_MODE, next(&p) & 1 ? 0x80 : 0);
+}
+static void any_test_place(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    hd_picker p = { .seed = random };
+    any_test(m, r, next(&p));
+    r->x = (uint16_t)(next(&p) % 0x800 & ~1u);
+}
+static void any_resource(hd_machine *m, hd_regs *r, uint32_t random)
+{
+    any_test(m, r, random);
+    r->x = hd_r16(m, TM_RESOURCE);
+    r->y = (uint16_t)((random >> 8 & 15) * 0x20);  /* une des seize palettes ; le jeu ne donne que 0 */
+}
 static void any_credits(hd_machine *m, hd_regs *r, uint32_t random)
 {
     static const uint8_t WAITS[] = { 8, 0xBF, 0xC0, 0xE8, 0xE9 }, LIMITS[] = { 5, 0x0B, 0x11, 0x16, 0x1C, 0x21 };
@@ -2627,10 +2751,18 @@ static bool palette_script_possible(const hd_machine *m, uint32_t script)
     return false;
 }
 
+static bool test_possible(const hd_machine *m)
+{
+    int line = hd_r16(m, TM_LINE);
+    return line < TEST_LINES && hd_r16(m, TM_ACTION) == hd_r16(m, 0x00D2A6 + (uint32_t)line * 2) && hd_r16(m, TM_ACTION) && hd_r8(m, TM_STEP) < 3 &&
+           hd_r8(m, G_STAGE) < 18 && hd_r8(m, PLAYER_1) < 10 && hd_r8(m, PLAYER_2) < 10 && hd_r16(m, TM_RESOURCE) < 274 &&
+           hd_r16(m, TM_PALETTE) < 400 && hd_r16(m, TM_MUSIC) < 21 && hd_r16(m, TM_SOUND) < VOICE_FIRST + 46 && !hd_r16(m, 0x6A) &&
+           hd_r8(m, TM_SWITCH_1) < 4 && hd_r8(m, TM_SWITCH_2) < 4;
+}
 bool routine_menu_possible(const hd_machine *m)
 {
     static const struct { uint16_t at, low, high; } WORDS[] = {
-        { O_STEREO, 0, 1 }, { O_STAGE_COLOR, 0, 3 }, { O_RUSH_BATTLE, 0, 1 }, { O_KNOCK_AWAY, 0, 1 }, { O_SOUND, 0, 0x77 }, { O_MUSIC, 0, 20 }
+        { O_MONO, 0, 1 }, { O_STAGE_COLOR, 0, 3 }, { O_RUSH_BATTLE, 0, 1 }, { O_KNOCK_AWAY, 0, 1 }, { O_SOUND, 0, 0x77 }, { O_MUSIC, 0, 20 }
     };
     static const struct { uint16_t at, low, high; } SELECT_WORDS[] = {
         { M_PLAYERS, 0, 1 }, { M_ALONE_1, 0, 1 }, { M_ALONE_2, 0, 1 }, { S_STAGE, 0, 13 }, { S_STAGE_SHOWN, 0, 13 }, { M_KI_1, 0, 910 },
@@ -2641,6 +2773,8 @@ bool routine_menu_possible(const hd_machine *m)
     int mode = hd_r8(m, G_FRAME_MODE);
     if (hd_r16(m, 0x1B28) > 15)
         return false;
+    if (mode == MODE_TEST)
+        return test_possible(m);
     if (mode < 4 || mode > 14 || hd_r8(m, M_STEP) >= STEPS[mode] || hd_r8(m, M_STEP + 1))
         return false;
     if (hd_r8(m, G_GAME_TYPE) > 4 || hd_r8(m, O_LINE) > 6 || hd_r8(m, O_LINE_SHOWN) > 6)
@@ -2676,6 +2810,22 @@ bool routine_menu_possible(const hd_machine *m)
 }
 
 /* Un texte de la ROM, avec sa fin, écrit dans une carte. */
+static bool domain_test(const hd_machine *m, const hd_regs *r) { (void)r; return hd_r8(m, G_FRAME_MODE) == MODE_TEST; }
+/* La voix essayée passe par le combattant dont l'adresse reste dans X : la fin de la ligne éteinte. */
+static bool domain_test_x(const hd_machine *m, const hd_regs *r)
+{
+    return domain_test(m, r) && r->x == hd_r16(m, 0x00D3DC + (hd_r16(m, TM_LINE) & 15u) * 2) + 0x80;
+}
+/* Une entrée vide donnerait $00:0000 comme source : le contenu de la mémoire de travail, temporaires compris. Le menu les saute. */
+static bool domain_resource_shown(const hd_machine *m, const hd_regs *r)
+{
+    uint32_t entry = 0x088000 + r->x * 11u;
+    return r->x < 274 && hd_r16(m, entry) != 0xFFFF && (hd_r16(m, entry) || hd_r8(m, entry + 2));
+}
+static bool domain_word(const hd_machine *m, const hd_regs *r)
+{
+    return (r->a & 0xFF) < 96 && r->x < 0x1000 && hd_r16(m, 0x00B5A7 + (r->a & 0xFFu) * 2);
+}
 static bool domain_text(const hd_machine *m, const hd_regs *r)
 {
     uint32_t text = hd_r24(m, 0x00);
@@ -2741,6 +2891,8 @@ static bool domain_block(const hd_machine *m, const hd_regs *r)
 static bool domain_block_colored(const hd_machine *m, const hd_regs *r) { (void)r; return block_fits(m, hd_r16(m, 0x10)); }
 
 #define MENU_SCRATCH SCRATCH({ 0x00, 0x15 }, { 0x20, 0x29 }, { 0x64, 0x6A }, LZSS_SCRATCH, { 0x3000, 0x301F })
+#define SHOW(at, function) MAIN(at, function, "XYm", TEST_SCRATCH, .wide = 1, .arguments = any_test, .menu = 1)
+#define TEST_SCRATCH SCRATCH({ 0x00, 0x1B }, { 0x64, 0x66 })
 #define SELECT_SCRATCH SCRATCH({ 0x00, 0x1B }, { 0x20, 0x29 }, { 0x64, 0x6A }, { 0xDA, 0xDC }, { 0xBD, 0xC6 }, { 0x3000, 0x301F })
 #define SA1_COPY(at, function, adapter, ...) { .cpu = CPU_SA1, .address = at, .name = #function, .run = run_##adapter, __VA_ARGS__ }
 
@@ -2749,6 +2901,7 @@ static bool domain_block_colored(const hd_machine *m, const hd_regs *r) { (void)
 const hd_routine HD_ROUTINES[] = {
     MAIN(0x00D7C8, lzss_decode, "XY", SCRATCH(LZSS_SCRATCH), .wide = 1),
     SA1(0x008A68, sa1_command_07_lzss, "XY", SCRATCH({ 0x302A, 0x3033 }), .exit = SA1_DONE, .domain = domain_sa1_source, .arguments = any_sa1_source),
+    SA1(0x008B03, sa1_command_09_bitmap, "XY", SCRATCH({ 0x3030, 0x3031 }, { 0x3058, 0x307A }), .exit = SA1_DONE, .domain = domain_zoom, .arguments = any_zoom),
     SA1(0x008E01, sa1_command_11_rle, "XY", SCRATCH({ 0x3003, 0x3005 }), .exit = SA1_DONE, .domain = domain_sa1_source, .arguments = any_sa1_source),
     SA1(0x008E5A, sa1_command_13_lz16, "XY", SCRATCH({ 0x3006, 0x3009 }), .exit = SA1_DONE, .domain = domain_sa1_source),
     MAIN(0x00995B, multiply_8x16, "Y"),
@@ -3046,7 +3199,7 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x00A40A, windows_open_right, "Xm", .wide = 1, .arguments = any_change),
     MAIN(0x0DDF40, palette_save, "", .domain = domain_colors, .arguments = any_colors),
     MAIN(0x0DDF64, palette_fade_step, "c", SCRATCH({ 0x10, 0x13 }), .domain = domain_colors, .arguments = any_colors),
-    MAIN(0x00B2F9, palette_load_entry, "XY", SCRATCH(LZSS_SCRATCH), .domain = domain_colors_copied),
+    MAIN(0x00B2F9, palette_load_entry, "XY", SCRATCH(LZSS_SCRATCH), .wide = 1, .domain = domain_colors_copied),
     MAIN(0x00B667, stage_set, "", .domain = domain_change),
     MAIN(0x00BBC4, stage_entry, "", .domain = domain_change),
     MAIN(0x00B683, stage_load, "XY", FIGHT_SCRATCH, .wide = 1, .domain = domain_change, .arguments = any_change),
@@ -3230,6 +3383,31 @@ const hd_routine HD_ROUTINES[] = {
     MAIN(0x02890C, palettes_fade_in, "XY", SCRATCH({ 0x00, 0x01 }, { 0x10, 0x11 }), .menu = 1),
     MAIN(0x028940, palettes_fade_out, "XY", SCRATCH({ 0x00, 0x01 }, { 0x10, 0x11 }), .menu = 1),
     MAIN(0x0293B4, palette_scripts_step, "XY", SCRATCH({ 0x20, 0x29 }), .domain = domain_scripts, .menu = 1),
+    MAIN(0x00CB4C, test_setup, "XY", SELECT_SCRATCH, .exit = EXIT_LOOP, .wide = 1, .domain = domain_test_setup, .arguments = any_test_setup, .menu = 2),
+    MAIN(0x00CC57, test_frame, "XY", SELECT_SCRATCH, .wide = 1, .arguments = any_test, .menu = 1),
+    MAIN(0x00D3F2, test_page_values, "XYm", TEST_SCRATCH, .wide = 1, .arguments = any_test, .menu = 1),
+    MAIN(0x00CC9C, test_line_run, "XYm", SELECT_SCRATCH, .exit = EXIT_RTS, .wide = 1, .domain = domain_test_x, .arguments = any_test, .menu = 1),
+    SHOW(0x00CD06, test_stage_show), SHOW(0x00CDB5, test_fighters_show), SHOW(0x00CDEE, test_mode_show), SHOW(0x00CE02, test_switch_1_show),
+    SHOW(0x00D0B8, test_switch_2_show), SHOW(0x00CE5E, test_resource_show), SHOW(0x00CFED, test_palette_show), SHOW(0x00D185, test_music_show),
+    SHOW(0x00D1FC, test_sound_show),
+    MAIN(0x00D25C, line_next, "XYm", .domain = domain_test, .arguments = any_test, .menu = 1),
+    MAIN(0x00D26E, line_find, "XYm", .domain = domain_test, .arguments = any_test, .menu = 1),
+    MAIN(0x00D27B, line_previous, "XYm", .domain = domain_test, .arguments = any_test, .menu = 1),
+    MAIN(0x00D386, line_light, "XYm", TEST_SCRATCH, .wide = 1, .domain = domain_test, .arguments = any_test, .menu = 1),
+    COPY(0x00D3B2, line_light, line_dim, "XYm", TEST_SCRATCH, .wide = 1, .domain = domain_test, .arguments = any_test, .menu = 1),
+    MAIN(0x00D6F9, value_choose, "aXYm", TEST_SCRATCH, .arguments = any_test_value, .menu = 1),
+    MAIN(0x00D6C2, switch_choose, "aXYm", TEST_SCRATCH, .arguments = any_test_value, .menu = 1),
+    MAIN(0x00D74C, test_stage_scroll, "XYm", SELECT_SCRATCH, .wide = 1, .domain = domain_test, .arguments = any_test, .menu = 1),
+    MAIN(0x00D456, test_tiles_map, "XYm", TEST_SCRATCH, .wide = 1, .domain = domain_test, .arguments = any_test, .menu = 1),
+    COPY(0x009784, direction_repeats, right_repeats_0, "zn", TEST_SCRATCH, .arguments = any_test, .menu = 1),
+    COPY(0x0097F0, direction_repeats, left_repeats_0, "zn", TEST_SCRATCH, .arguments = any_test, .menu = 1),
+    COPY(0x0097BA, direction_repeats, right_repeats_1, "zn", TEST_SCRATCH, .arguments = any_test, .menu = 1),
+    COPY(0x009826, direction_repeats, left_repeats_1, "zn", TEST_SCRATCH, .arguments = any_test, .menu = 1),
+    MAIN(0x00B288, resource_show, "XY", MENU_SCRATCH, .wide = 1, .domain = domain_resource_shown, .arguments = any_resource, .menu = 1),
+    MAIN(0x00B468, hex_digit_draw, "XYm", TEST_SCRATCH, .wide = 1, .arguments = any_test_place, .menu = 1),
+    MAIN(0x00B451, hex_byte_draw, "XYm", TEST_SCRATCH, .wide = 1, .arguments = any_test_place, .menu = 1),
+    MAIN(0x00B58E, label_draw, "XYm", TEST_SCRATCH, .wide = 1, .domain = domain_word, .arguments = any_test_place, .menu = 1),
+    MAIN(0x00A30E, upload_buffer_send, "XYm", .wide = 1, .domain = domain_test, .arguments = any_test, .menu = 1),
     MAIN(0x00A39D, map_upload, "XY", .wide = 1, .menu = 1),
     MAIN(0x00B341, map_clear, "XY", SCRATCH({ 0x00, 0x01 }), .wide = 1, .arguments = any_map, .menu = 2),
     MAIN(0x00B367, text_draw, "XY", SCRATCH({ 0x10, 0x11 }), .wide = 1, .domain = domain_text, .arguments = any_text, .menu = 1),

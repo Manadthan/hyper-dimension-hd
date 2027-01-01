@@ -36,7 +36,7 @@ add_library(hd_decomp STATIC
   decomp/main_cpu/menus/dialogue.c decomp/main_cpu/menus/intro.c decomp/main_cpu/menus/menu.c decomp/main_cpu/menus/options.c
   decomp/main_cpu/menus/continue.c decomp/main_cpu/menus/ending.c decomp/main_cpu/menus/story.c
   decomp/main_cpu/menus/quote.c decomp/main_cpu/menus/select.c decomp/main_cpu/menus/settings.c decomp/main_cpu/menus/title.c
-  decomp/main_cpu/menus/tournament.c
+  decomp/main_cpu/menus/test_menu.c decomp/main_cpu/menus/tournament.c
   decomp/main_cpu/modes.c
   decomp/main_cpu/objects/object_table.c decomp/main_cpu/objects/object_tools.c
   decomp/main_cpu/objects/family_0.c decomp/main_cpu/objects/family_1.c decomp/main_cpu/objects/family_2.c
@@ -44,17 +44,28 @@ add_library(hd_decomp STATIC
   decomp/main_cpu/objects/family_6.c decomp/main_cpu/objects/family_7.c decomp/main_cpu/objects/family_8.c
   decomp/main_cpu/objects/family_9.c decomp/main_cpu/objects/family_a.c
   decomp/sa1_cpu/beams.c decomp/sa1_cpu/collisions.c decomp/sa1_cpu/matrix.c decomp/sa1_cpu/object_hits.c
-  decomp/sa1_cpu/sprites.c decomp/sa1_cpu/startup.c)
+  decomp/sa1_cpu/sprites.c decomp/sa1_cpu/startup.c decomp/sa1_cpu/zoom.c)
 target_include_directories(hd_decomp PUBLIC decomp/audio decomp/data decomp/graphics decomp/interrupts
                                             decomp/main_cpu decomp/main_cpu/characters decomp/main_cpu/computer
                                             decomp/main_cpu/menus decomp/main_cpu/objects decomp/sa1_cpu)
 target_link_libraries(hd_decomp PUBLIC hd_memory PRIVATE hd_warnings)
+
+# Pilote sonore : un programme à part, pour un autre processeur. Il ne partage rien avec le reste du code reconstruit.
+add_library(hd_sound_driver STATIC decomp/audio/channels.c decomp/audio/driver.c decomp/audio/tracks.c)
+target_include_directories(hd_sound_driver PUBLIC decomp/audio)
+target_link_libraries(hd_sound_driver PRIVATE hd_warnings)
 
 # Outil de comparaison avec l'original : il connaît le code reconstruit, jamais l'inverse.
 add_executable(hd_check tools/verification/hd_check.c tools/verification/console.c tools/verification/cpu65816.c
                         tools/verification/routines.c)
 target_compile_definitions(hd_check PRIVATE _POSIX_C_SOURCE=200809L)
 target_link_libraries(hd_check PRIVATE hd_decomp hd_warnings)
+
+add_executable(spc_check tools/verification/spc_check.c tools/verification/spc700.c)
+target_link_libraries(spc_check PRIVATE hd_sound_driver hd_warnings)
+
+add_executable(driver_unit tests/audio/driver_unit.c)
+target_link_libraries(driver_unit PRIVATE hd_sound_driver hd_warnings)
 
 add_executable(decomp_unit tests/gameplay/decomp_unit.c)
 target_link_libraries(decomp_unit PRIVATE hd_decomp hd_warnings)
@@ -64,7 +75,7 @@ target_link_libraries(bus_dump PRIVATE hd_memory hd_warnings)
 
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 set(HD_ENV ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_SOURCE_DIR}/tools HD_BUS_DUMP=$<TARGET_FILE:bus_dump>
-    HD_CHECK=$<TARGET_FILE:hd_check>)
+    HD_CHECK=$<TARGET_FILE:hd_check> SPC_CHECK=$<TARGET_FILE:spc_check>)
 
 add_custom_target(analyze COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m rom_analyzer
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} USES_TERMINAL COMMENT "Analyse de la ROM locale")
@@ -74,8 +85,10 @@ enable_testing()
 foreach(name cpu/test_rom cpu/test_opcodes cpu/test_bus cpu/test_tracing cpu/test_decompiler sa1/test_tracer sa1/test_reference_roms
              sa1/test_compression gameplay/test_facts graphics/test_formats graphics/test_assets
              regression/test_repository regression/test_local_rom regression/test_execution regression/test_rendering
-             regression/test_decomp regression/test_tour)
+             regression/test_decomp regression/test_tour
+             regression/test_sound_driver)
   add_test(NAME ${name} COMMAND ${HD_ENV} ${Python3_EXECUTABLE} -m pytest -q -rs tests/${name}.py
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
 add_test(NAME gameplay/decomp_unit COMMAND decomp_unit)
+add_test(NAME audio/driver_unit COMMAND driver_unit)

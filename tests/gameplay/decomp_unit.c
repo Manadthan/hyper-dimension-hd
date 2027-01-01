@@ -14,9 +14,11 @@
 #include "sound.h"
 #include "stage_change.h"
 #include "story.h"
+#include "test_menu.h"
 #include "text_map.h"
 #include "tournament.h"
 #include "walk.h"
+#include "zoom.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -253,6 +255,41 @@ static void test_tournament_and_story(void)
     rom[0x1CC] = rom[0x1CD] = 0;
 }
 
+static void test_test_menu(void)
+{
+    reset();
+    new_pads(BUTTON_RIGHT, 0);
+    CHECK(value_choose(&m, 3, 9) == 4 && value_choose(&m, 9, 9) == 0 && switch_choose(&m, 1) == 0);
+    new_pads(BUTTON_LEFT, 0);
+    CHECK(value_choose(&m, 3, 9) == 2 && value_choose(&m, 0, 9) == 9 && switch_choose(&m, 0) == 1);
+    new_pads(0, 0);
+    CHECK(value_choose(&m, 3, 9) == 3);
+}
+
+/* Une image inventée de 128 × 128, où chaque point vaut la somme de sa ligne et de sa colonne. */
+static void test_zoom(void)
+{
+    enum { IMAGES = 7 * 0x8000, BITMAP = 0x600000, STEPS = 0x304A };
+    static uint8_t images[IMAGES + 0x8000];
+    for (uint32_t i = 0; i < 0x8000; i++)
+        images[IMAGES + i] = (uint8_t)((i >> 8) + (i & 0xFF));
+    reset();
+    m.rom = images;
+    m.rom_size = sizeof images;
+    for (uint32_t i = 0; i < 7; i++)
+        hd_w16(&m, STEPS + i * 2, i ? 0x1680 : 0x100);
+    sa1_command_09_bitmap(&m);
+    for (uint32_t row = 1; row < 32; row++) {
+        for (uint32_t i = 0; i < 64; i++) {
+            if (hd_r8(&m, BITMAP + row * 64 + i) != ((row + 0x20 + i + 1 + 0x20) & 15)) {
+                CHECK(!"zoom : point faux");
+                return;
+            }
+        }
+    }
+    CHECK(hd_r8(&m, BITMAP + 64 * 32) == 0 && hd_r16(&m, 0x3046) == 1);
+}
+
 int main(void)
 {
     test_memory();
@@ -266,6 +303,8 @@ int main(void)
     test_devices();
     test_menus();
     test_tournament_and_story();
+    test_test_menu();
+    test_zoom();
     printf("%d échec(s)\n", failures);
     return failures != 0;
 }

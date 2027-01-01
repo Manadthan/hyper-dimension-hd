@@ -24,7 +24,9 @@ void hdma_set(hd_machine *m, unsigned channel, uint16_t mode_and_register, uint3
 
 void vram_queue_flush(hd_machine *m);
 void vram_upload_7e8000(hd_machine *m, uint16_t to);
+void upload_buffer_send(hd_machine *m);
 void map_upload(hd_machine *m, uint16_t to, uint16_t size);
+void map_upload_from(hd_machine *m, uint32_t map, uint16_t to, uint16_t size);
 typedef enum { FIRST_MAP = 0xA1, SECOND_MAP = 0xA8 } transfer_slot;
 void transfer_ask(hd_machine *m, transfer_slot slot, uint32_t from, uint16_t to, uint16_t size);
 
