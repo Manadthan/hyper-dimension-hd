@@ -4,6 +4,7 @@
 
 #include "canvas.h"
 #include "controls.h"
+#include "crew.h"
 #include "engine.h"
 #include "pace.h"
 #include "speaker.h"
@@ -36,6 +37,7 @@ typedef struct {
     graphics_mode graphics;
     hd_canvas *canvas;         /* mode HD : créés au premier usage */
     uint32_t *big;
+    crew painters;             /* ouverts avec `canvas` */
     uint8_t *pack_file;
     hd_pack pack;
     picture_shape shape;

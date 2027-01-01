@@ -81,4 +81,5 @@ Dans les mélanges à moitié et les fondus, le mode HD garde trois bits de plus
 - Aucun dessin. Android n'a pas encore de paquet à lire : il montre l'agrandissement seul.
 - Objets et projectiles sont reconnus, mais leurs couleurs de référence ne sont pas encore reliées ; décors et interface ne peuvent pas encore être remplacés.
 - Un dessin remplace une image du jeu : pas encore d'images en plus entre deux.
-- Sur ordinateur, une image prend environ 4,5 ms en HD contre 1,1 ms en Classic, pour 16,6 disponibles. Ce n'est pas mesuré sur la Retroid Pocket 6.
+- Sur ordinateur, une image prend environ 4,5 ms en HD contre 1,1 ms en Classic, pour 16,6 disponibles. Sur la Retroid Pocket 6, la version 0.3 prenait 12,5 ms en HD sur un seul cœur, avec cinq images sautées
+  en cinq secondes. Depuis la 0.4, `platform/sdl/crew.c` partage le dessin entre quatre cœurs ; à mesurer de nouveau sur l'appareil.

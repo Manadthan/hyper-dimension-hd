@@ -1,4 +1,5 @@
 /* Version de bureau, sans écran ni ROM : rythme, manettes virtuelles, réglages. */
+#include "crew.h"
 #include "engine.h"
 #include "pace.h"
 #include "preferences.h"
@@ -270,6 +271,39 @@ static void test_settings(const char *path)
     CHECK(settings_load(&read, "/dossier/absent/reglages.txt") == -1);
 }
 
+/* --- Travail partagé */
+
+enum { SHARES = 14 };
+typedef struct { int seen[SHARES], round; SDL_AtomicInt strays; } shared_job;
+
+static void share_mark(void *owner, int share)
+{
+    shared_job *j = owner;
+    if (j->seen[share]++ != j->round)
+        SDL_AddAtomicInt(&j->strays, 1);
+}
+
+/* Chaque part une fois par tour, et toutes finies au retour. */
+static void test_crew(void)
+{
+    static shared_job j;
+    crew c;
+    crew_open(&c, SHARES, share_mark, &j);
+    for (j.round = 0; j.round < 50000; j.round++) {
+        crew_run(&c);
+        for (int i = 0; i < SHARES; i++)
+            if (j.seen[i] != j.round + 1)
+                SDL_AddAtomicInt(&j.strays, 1);
+    }
+    CHECK(SDL_GetAtomicInt(&j.strays) == 0);
+    CHECK(c.count == SDL_min(CREW_HELPERS, SDL_GetNumLogicalCPUCores() - 1));
+    crew_close(&c);
+    memset(&j, 0, sizeof j);
+    crew_open(&c, SHARES, share_mark, &j);
+    crew_close(&c);                                /* fermer sans avoir rien fait */
+    crew_close(&c);
+}
+
 int main(void)
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
@@ -280,6 +314,7 @@ int main(void)
         return 1;
     }
     test_pace();
+    test_crew();
     test_stall();
     test_pads();
     test_choice();

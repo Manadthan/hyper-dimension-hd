@@ -70,7 +70,7 @@ endif()
 # Version de bureau, construite seulement si SDL 3.4 est là (système, ou scripts/bootstrap_sdl.sh). Elle connaît le moteur, jamais l'inverse.
 find_package(SDL3 3.4 CONFIG QUIET HINTS ${CMAKE_SOURCE_DIR}/.tools/sdl)
 if(SDL3_FOUND)
-  add_library(hd_session STATIC platform/sdl/controls.c platform/sdl/pace.c platform/sdl/session.c platform/sdl/speaker.c)
+  add_library(hd_session STATIC platform/sdl/controls.c platform/sdl/crew.c platform/sdl/pace.c platform/sdl/session.c platform/sdl/speaker.c)
   target_include_directories(hd_session PUBLIC platform/sdl)
   target_link_libraries(hd_session PUBLIC hd_engine SDL3::SDL3 PRIVATE hd_warnings)
   add_library(hd_desktop STATIC platform/desktop/preferences.c)

@@ -98,6 +98,14 @@ static void picture_show(session *s)
 
 /* --- Mode HD */
 
+enum { BANDS = 14 };                               /* de seize lignes : assez pour qu'un cœur lent ne fasse attendre qu'un peu */
+
+static void band_paint(void *owner, int band)
+{
+    const session *s = owner;
+    canvas_paint(s->canvas, (unsigned)band * PPU_HEIGHT / BANDS, (unsigned)(band + 1) * PPU_HEIGHT / BANDS, s->big);
+}
+
 static void canvas_attach(session *s)
 {
     bool hd = s->graphics != GRAPHICS_CLASSIC;
@@ -121,6 +129,7 @@ bool session_graphics(session *s, graphics_mode mode)
     if (mode != GRAPHICS_CLASSIC && !s->canvas) {
         s->canvas = malloc(sizeof *s->canvas);
         s->big = calloc(CANVAS_WIDTH * CANVAS_HEIGHT, sizeof *s->big);
+        crew_open(&s->painters, BANDS, band_paint, s);
     }
     hd_ppu *ppu = malloc(sizeof *ppu);
     bool ready = ppu && (mode == GRAPHICS_CLASSIC || (s->canvas && s->big));
@@ -136,7 +145,7 @@ bool session_graphics(session *s, graphics_mode mode)
         *ppu = s->engine->ppu;
         engine_draw(s->engine);
         if (s->graphics != GRAPHICS_CLASSIC)
-            canvas_paint(s->canvas, 0, PPU_HEIGHT, s->big);
+            crew_run(&s->painters);
         s->engine->ppu = *ppu;
         picture_send(s);
     }
@@ -167,7 +176,7 @@ static void play(session *s, int steps)
         uint64_t start = SDL_GetTicksNS();
         engine_step(s->engine, pads[0], pads[1]);
         if (s->graphics != GRAPHICS_CLASSIC && i == steps - 1)
-            canvas_paint(s->canvas, 0, PPU_HEIGHT, s->big);
+            crew_run(&s->painters);
         uint64_t spent = SDL_GetTicksNS() - start;
         s->working += spent;
         s->longest = SDL_max(s->longest, spent);
@@ -218,6 +227,7 @@ void session_run(session *s, session_event *handle, session_step *step, void *ow
 void session_close(session *s)
 {
     speaker_close(&s->speaker);
+    crew_close(&s->painters);
     SDL_DestroyTexture(s->texture);
     SDL_DestroyRenderer(s->renderer);
     SDL_DestroyWindow(s->window);

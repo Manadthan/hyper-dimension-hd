@@ -10,6 +10,6 @@ add_subdirectory(${HD_ROOT}/.tools/src/sdl sdl EXCLUDE_FROM_ALL)
 add_subdirectory(${HD_ROOT} hyper_dimension)
 
 set(session ${HD_ROOT}/platform/sdl)
-add_library(main SHARED main.c ${session}/controls.c ${session}/pace.c ${session}/session.c ${session}/speaker.c)
+add_library(main SHARED main.c ${session}/controls.c ${session}/crew.c ${session}/pace.c ${session}/session.c ${session}/speaker.c)
 target_include_directories(main PRIVATE ${session})
 target_link_libraries(main PRIVATE hd_engine SDL3::SDL3 hd_warnings)
