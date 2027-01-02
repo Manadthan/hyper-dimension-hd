@@ -288,6 +288,21 @@ def test_long_hair_cut_by_an_arm():
     assert recolor(draw(RED), {RED[:3]: (BLUE[:3], 5)}).pixels == draw(BLUE).pixels
 
 
+def test_aura_changes_with_the_hair():
+    """L'aura et sa lueur changent ; la même lueur, petit reflet sur la peau, non ; sans aura, rien de plus que les cheveux."""
+    glow, light, skin, new = (255, 226, 86, 255), (255, 240, 220, 255), (200, 150, 100, 255), (1, 2, 3, 255)
+    def draw(glow, light):
+        rows = [[glow] * 3 + [light] * 94 + [glow] * 3 for _ in range(200)]
+        for y in range(60, 150):
+            rows[y][30:70] = [skin] * 40
+        rows[100][50] = (255, 240, 220, 255)
+        return picture(*rows)
+    aura = {glow[:3]: (new[:3], 3), light[:3]: (BLUE[:3], 1)}
+    assert recolor(draw(glow, light), {RED[:3]: (new[:3], 5)}, aura).pixels == draw(new, BLUE).pixels
+    plain = picture((light, skin, RED))
+    assert recolor(plain, {RED[:3]: (new[:3], 5)}, aura).pixels == picture((light, skin, new)).pixels
+
+
 def test_dissolution_interlaces_two_copies():
     """À partir d'un carré rouge de 8 sur 8 : damier de deux copies décalées, place de l'ombre, points retirés, étirement."""
     square = picture(*[[RED] * 8] * 8)
@@ -321,6 +336,19 @@ def test_dissolutions_follow_their_drawing(tmp_path):
     for bad in ({"dessin": "045"}, {**effect, "points": 0}, {**effect, "copies": [[0, 0, 0, 100]]}, {**effect, "copies": [[0, 0, 100]]}, {**effect, "autre": 1}):
         notes["dissolutions"] = {"043": bad}
         assert "dissolution mal notée" in load()[1][0].text
+
+
+def test_objects_already_in_the_drawings(tmp_path):
+    goku = tmp_path / "goku"
+    goku.mkdir()
+    (goku / "003.png").write_bytes(write_png(picture((RED,))))
+    def load(value):
+        (goku / "dessins.json").write_text(json.dumps({"echelle": 4, "ancres": {"003": [0, 0]}, "objets_inclus": value}))
+        return load_fighters(tmp_path)
+    images, problems = load([7, 5])
+    assert not problems and [a.name for a in images] == [fighter_name(0, 3), 0x40000005, 0x40000007] and build(images)
+    for bad in (5, ["5"], [256]):
+        assert "objets_inclus" in load(bad)[1][0].text
 
 
 def test_one_form_for_each_fighter(tmp_path):

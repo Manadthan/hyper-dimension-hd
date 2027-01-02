@@ -23,6 +23,11 @@ def object_name(kind: int, sequence: int, image: int) -> int:
     return 2 << 28 | kind << 16 | sequence << 8 | image
 
 
+def included_name(character: int, sequence: int) -> int:
+    """Un avis, sans image : les dessins de ce combattant contiennent cette suite de ses objets."""
+    return 4 << 28 | character << 16 | sequence
+
+
 def stage_name(stage: int, plane: int) -> int:
     """`plane` : 1 ou 2, ou 3 pour le sol en perspective."""
     return 3 << 28 | stage << 16 | plane

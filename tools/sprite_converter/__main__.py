@@ -94,7 +94,7 @@ def main() -> int:
     elif args.job == "construire" and good:
         args.sortie.parent.mkdir(parents=True, exist_ok=True)
         args.sortie.write_bytes(build(images, forms))
-        print(f"{args.sortie} : {len(images)} image(s), {args.sortie.stat().st_size} octets")
+        print(f"{args.sortie} : {sum(a.name >> 28 != 4 for a in images)} image(s), {args.sortie.stat().st_size} octets")
     return 0 if good else 1
 
 

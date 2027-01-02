@@ -31,6 +31,7 @@ Un dossier de `mods/characters/`, sans toucher au code. Une transformation au pl
 | `trames_a_tenir` | 60 pour une seconde |
 | `ki_par_seconde` | 0 pour rien |
 | `ki_minimum` | au moins 1 : une transformation ne met jamais K.-O. |
+| `aura` | facultatif, même forme que `dessins`. Couleurs de plus à changer quand une aura entoure le personnage. La première ne doit être qu'à l'aura : c'est elle qui dit qu'un dessin en a une |
 | `dessins` | facultatif. Autres couleurs pour la chevelure des dessins HD : `{"#ancienne": ["#nouvelle", n]}`, n étant la couleur du jeu qu'elle suit (1 à 15) quand le décor change la lumière |
 | `originaux` | facultatif. Même chose pour les images du jeu pas encore redessinées : `cheveux`, une couleur que seuls les cheveux ont ; `peau`, une que seule la peau a ; `teintes`, cinq au plus ; `sommet`, les images où tout ce qui dépasse une hauteur est aux cheveux |
 

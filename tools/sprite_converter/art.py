@@ -10,6 +10,7 @@ Combattants, NNN étant le numéro d'image du jeu, et objets, SS la suite et II 
 `copies`, {"NNN": "MMM"}, les images NNN qui montrent le dessin MMM, chacune avec son ombre, tant qu'elles n'ont pas le leur ;
 `dissolutions`, {"NNN": {"dessin": "MMM", "copies": [[dx, dy, largeur, hauteur], …], "points": n}}, les images NNN calculées à partir du dessin MMM (dissolve.py),
 chacune avec son ombre, tant qu'elles n'ont pas le leur ;
+`objets_inclus`, [SS, …], combattants seulement : ses suites d'objets que ses dessins contiennent déjà ; elles ne se montrent pas sur un dessin ;
 `palettes`, {"SS": n}, objets seulement : la palette du jeu qu'emploie chaque suite.
 
 Décors, NN étant le numéro du jeu, et le plan `plan1` (devant), `plan2` (derrière) ou `sol` : un plan est dessiné entier.
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .dissolve import dissolve, read_dissolution
-from .pack import MAX_COLORS, MAX_SCALE, MAX_SIDE, Art, Color, fighter_name, object_name, stage_name
+from .pack import MAX_COLORS, MAX_SCALE, MAX_SIDE, Art, Color, fighter_name, included_name, object_name, stage_name
 from .png import Picture, PngError, read_png
 
 FIGHTERS = ("goku", "vegeta", "gohan", "gotenks", "vegetto", "piccolo", "freezer", "cell", "mr_buu", "buu")   # dans l'ordre du jeu
@@ -155,13 +156,26 @@ def load_fighter(folder: Path, number: int, change: Callable[[Picture], Picture]
                     change, more)
 
 
+def _included(folder: Path, number: int) -> list[Art]:
+    sequences = _read_notes(folder, MAX_SCALE).get("objets_inclus", [])
+    if not isinstance(sequences, list) or any(type(s) is not int or not 0 <= s <= 255 for s in sequences):
+        raise ValueError("objets_inclus : une liste de numéros de suites")
+    return [Art(included_name(number, s), 1, (0, 0), [], [b"\0"]) for s in sorted(set(sequences))]
+
+
 def load_fighters(root: Path) -> tuple[list[Art], list[Problem]]:
     folders, problems = _folders(root, FIGHTERS, "personnage")
     images = []
     for folder in folders:
-        found, bad = load_fighter(folder, FIGHTERS.index(folder.name))
+        number = FIGHTERS.index(folder.name)
+        found, bad = load_fighter(folder, number)
         images += found
         problems += bad
+        if found:
+            try:
+                images += _included(folder, number)
+            except ValueError as error:
+                problems.append(Problem(folder / "dessins.json", str(error)))
     return images, problems
 
 

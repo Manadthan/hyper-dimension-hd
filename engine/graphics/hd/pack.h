@@ -18,6 +18,9 @@ enum { HD_FLOOR = 3 };
 /* La même image d'un combattant, transformé. */
 #define HD_FORMED(name) ((name) | 0x01000000u)
 
+/* Image vide, un simple avis : les dessins de ce combattant contiennent déjà ce que montre cette suite de ses objets, par exemple des cheveux que le jeu pose à part. */
+#define HD_INCLUDED(character, number) (0x40000000u | (uint32_t)(character) << 16 | (uint32_t)(number))
+
 enum { PACK_COLORS = 256, PACK_SIDE_MAX = 4096, PACK_SCALE_MAX = 16 };
 
 typedef struct {

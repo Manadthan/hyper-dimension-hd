@@ -41,6 +41,25 @@ static bool image_find(const hd_canvas *c, const hd_drawn *d, pack_image *out)
     return (player >= 0 && c->shown->formed[player] && pack_find(c->pack, HD_FORMED(d->name), out)) || pack_find(c->pack, d->name, out);
 }
 
+/* Un objet que contient déjà le dessin du combattant qui le porte : le plus proche de ce personnage, s'ils sont deux. */
+static bool object_included(const hd_canvas *c, const hd_drawn *d)
+{
+    pack_image unused;
+    uint32_t character = d->name >> 16 & 0xFF;
+    if (d->name >> 28 != 2 || !pack_find(c->pack, HD_INCLUDED(character, d->name >> 8 & 0xFF), &unused))
+        return false;
+    const hd_drawn *owner = NULL;
+    for (unsigned i = 0, best = 0; i < c->shown->count; i++) {
+        const hd_drawn *f = &c->shown->items[i];
+        unsigned far = (unsigned)(abs(f->x - d->x) + abs(f->y - d->y));
+        if (player_of(f) >= 0 && (f->name >> 16 & 0xFF) == character && (!owner || far < best)) {
+            owner = f;
+            best = far;
+        }
+    }
+    return owner && image_find(c, owner, &unused);
+}
+
 static void images_find(hd_canvas *c)
 {
     c->image_count = 0;
@@ -48,12 +67,13 @@ static void images_find(hd_canvas *c)
     for (unsigned i = 0; c->pack && i < c->shown->count && c->image_count < CANVAS_IMAGES; i++) {
         canvas_image *image = &c->images[c->image_count];
         image->drawn = c->shown->items[i];
-        if (!image->drawn.name || !image_find(c, &image->drawn, &image->image))
+        bool included = object_included(c, &image->drawn);
+        if (!included && (!image->drawn.name || !image_find(c, &image->drawn, &image->image)))
             continue;
         image->drawn.first = image_rank(c->shown, i);
-        c->image_count++;
         for (unsigned k = 0; k < image->drawn.count && image->drawn.first + k < PPU_SPRITE_COUNT; k++)
             c->replaced[image->drawn.first + k] = true;
+        c->image_count += !included;
     }
 }
 
@@ -131,7 +151,7 @@ static void scene_read(hd_canvas *c)
         const hd_beyond *b = &c->shown->beyond[i];
         const hd_drawn *d = &c->shown->items[b->item];
         pack_image unused;
-        if (!c->pack || !d->name || !image_find(c, d, &unused))
+        if (!c->pack || !d->name || (!image_find(c, d, &unused) && !object_included(c, d)))
             c->more[c->more_count++] = (ppu_sprite){ b->x, b->y, b->number, b->flags, image_rank(c->shown, b->item), b->large };
     }
 }

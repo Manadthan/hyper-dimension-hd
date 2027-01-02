@@ -308,6 +308,47 @@ static void test_formed(void)
     }
 }
 
+/* Un objet que contient le dessin du combattant disparaît avec lui, et reste sur une image d'origine, de même quand l'autre joueur a le même personnage. */
+static void test_included_object(void)
+{
+    static hd_pack pack, with;
+    static uint8_t kept[sizeof file];
+    uint32_t drawn = HD_FIGHTER(0, 3);
+    pack_make(drawn);
+    memcpy(kept, file, file_size);
+    CHECK(!pack_open(&pack, kept, file_size));
+    memmove(file + 64, file + 40, file_size - 40); /* le même paquet, avec l'avis : une entrée de plus, sur la même image */
+    file_size += 24;
+    put(8, 2, 4);
+    put(32, 64, 4);
+    put(36, 72, 4);
+    for (unsigned y = 0; y < 4; y++)
+        put(72 + 4 * y, 88, 4);
+    memcpy(file + 40, file + 16, 24);
+    put(40, HD_INCLUDED(0, 5), 4);
+    CHECK(!pack_open(&with, file, file_size));
+    begin(1);
+    set(0x212C, 0x10);
+    color(0xC1, GREEN);
+    for (unsigned y = 0; y < 8; y++)
+        p.vram[32 + 2 * y] = 0xFF;
+    memcpy(p.oam, (uint8_t[]){ 60, 60, 1, 0x28, 124, 100, 1, 0x28, 200, 100, 1, 0x28 }, 12);
+    shown = (hd_drawing){ .count = 3, .items = { { .name = HD_OBJECT(0, 5, 0), .x = 130, .y = 108, .flags = 0x28, .first = 0, .count = 1 },
+                                                 { .name = drawn, .x = 128, .y = 108, .flags = 0x28, .first = 1, .count = 1 },
+                                                 { .name = HD_FIGHTER(0, 4), .x = 204, .y = 108, .flags = 0x2A, .first = 2, .count = 1 } } };
+    draw(PLAIN, &pack);
+    CHECK(BIG(4 * 62, 4 * 64) == wide(GREEN));     /* sans l'avis, l'objet reste */
+    draw(PLAIN, &with);
+    CHECK(BIG(4 * 62, 4 * 64) != wide(GREEN) && BIG(4 * 202, 4 * 104) == wide(GREEN));
+    shown.items[0].x = 200;                        /* porté par l'autre, qui n'a pas de dessin */
+    draw(PLAIN, &with);
+    CHECK(BIG(4 * 62, 4 * 64) == wide(GREEN));
+    shown.items[0].x = 130;
+    shown.items[0].name = HD_OBJECT(0, 6, 0);
+    draw(PLAIN, &with);
+    CHECK(BIG(4 * 62, 4 * 64) == wide(GREEN));
+}
+
 /* Un plan de décor montre son dessin, qui défile comme lui et garde, tuile par tuile, la priorité de l'original ; hors d'un combat, rien ne change. */
 static void test_stage_drawing(void)
 {
@@ -494,6 +535,7 @@ int main(void)
     test_floor_has_more_detail();
     test_drawing_replaces_its_sprites();
     test_formed();
+    test_included_object();
     test_stage_drawing();
     test_floor_drawing();
     test_damaged_packs();

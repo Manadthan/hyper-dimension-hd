@@ -5,6 +5,7 @@
 
 Tant qu'un dessin manque, d'autres cheveux sur ceux qui existent :
 `dessins`, {"#ancienne": ["#nouvelle", n]} : sur les dessins HD du personnage, dans la chevelure seulement ; n est la couleur d'origine, de 1 à 15, qu'elle suit ;
+`aura`, facultatif, même forme : d'autres couleurs à changer sur les dessins où une aura entoure le personnage ; la première n'est qu'à l'aura ;
 `originaux` : sur les images du jeu, `cheveux` et `peau`, une couleur que seuls les cheveux ont, une que seule la peau a, et `teintes`, {"n": "#nouvelle"}, cinq au plus ;
 `sommet`, facultatif, [première image, dernière, hauteur] : dans ces images, toute couleur à teindre plus haut que cela au-dessus de l'ancre est aux cheveux.
 """
@@ -31,6 +32,7 @@ class Mod:
     folder: Path
     form: Form
     hair: dict[Rgb, tuple[Rgb, int]]               # `dessins`
+    aura: dict[Rgb, tuple[Rgb, int]]               # `aura` ; la première couleur dit qu'un dessin en a une
 
 
 def _whole(notes: dict, name: str, low: int, high: int) -> int:
@@ -70,7 +72,7 @@ def _hair(notes: dict) -> dict[Rgb, tuple[Rgb, int]]:
 def read_form(folder: Path) -> Mod:
     """ValueError ou KeyError si la fiche ne convient pas."""
     notes = json.loads((folder / "forme.json").read_text(encoding="utf-8"))
-    known = {"nom", "personnage", "attaque", "defense", "trames_a_tenir", "ki_par_seconde", "ki_minimum", "originaux", "dessins"}
+    known = {"nom", "personnage", "attaque", "defense", "trames_a_tenir", "ki_par_seconde", "ki_minimum", "originaux", "dessins", "aura"}
     if extra := set(notes) - known:
         raise ValueError(f"inconnu : {', '.join(sorted(extra))}")
     if notes["personnage"] not in FIGHTERS:
@@ -79,13 +81,19 @@ def read_form(folder: Path) -> Mod:
     form = Form(FIGHTERS.index(notes["personnage"]), _whole(notes, "attaque", 0, 100), _whole(notes, "defense", 0, 100), _whole(notes, "trames_a_tenir", 1, 600),
                 round(FRAMES / cost) if cost else 0, _whole(notes, "ki_minimum", 1, 999),
                 *(_originals(notes["originaux"]) if "originaux" in notes else ()))
-    return Mod(folder, form, _hair(notes.get("dessins", {})))
+    return Mod(folder, form, _hair(notes.get("dessins", {})), _hair(notes.get("aura", {})))
 
 
-def recolor(picture: Picture, hair: dict[Rgb, tuple[Rgb, int]]) -> Picture:
+def recolor(picture: Picture, hair: dict[Rgb, tuple[Rgb, int]], aura: dict[Rgb, tuple[Rgb, int]] = {}) -> Picture:
     """Change les couleurs de la chevelure. Les points de ces couleurs qui se touchent forment des ensembles : en sont le plus grand, ce qu'il entoure à hauteur de
-    tête (yeux, mèches fines), les autres de plus de LOCK points (longs cheveux coupés par un bras), et ceux qui sont juste à côté de ces derniers."""
+    tête (yeux, mèches fines), les autres de plus de LOCK points (longs cheveux coupés par un bras), et ceux qui sont juste à côté de ces derniers.
+    Si le dessin a plus de LOCK points de la première couleur d'`aura`, celles-ci comptent aussi ; un petit ensemble qui n'a que les suivantes est un reflet de la peau."""
     wide, pixels = picture.width, bytearray(picture.pixels)
+    glow = bytes((*next(iter(aura)), 255)) if aura else b""
+    lit = bool(aura) and sum(picture.pixels[i:i + 4] == glow for i in range(0, len(pixels), 4)) > LOCK
+    shared = {bytes((*old, 255)) for old in aura} - {glow} if lit else set()
+    if lit:
+        hair = hair | aura
     new = {bytes((*old, 255)): bytes((*color, 255)) for old, (color, _) in hair.items()}
     left = {i for i in range(wide * picture.height) if picture.pixels[4 * i:4 * i + 4] in new}
     groups: list[tuple[list[int], tuple[int, int, int, int]]] = []
@@ -105,9 +113,11 @@ def recolor(picture: Picture, hair: dict[Rgb, tuple[Rgb, int]]) -> Picture:
 
     if groups:
         x0, y0, x1, y1 = groups[0][1]
-        head = x0, y0, x1, min(y1, y0 + HEAD)
+        head = x0, y0, x1, min(y1, y0 + HEAD * (2 if lit else 1))                 # une aura commence bien plus haut que les cheveux
         locks = [box for group, box in groups[1:] if len(group) >= LOCK]
         for group, box in groups:
+            if shared and len(group) < LOCK and all(picture.pixels[4 * i:4 * i + 4] in shared for i in group):
+                continue
             if len(group) >= LOCK or group is groups[0][0] or any(near(box, lock, NEXT) for lock in locks):
                 chosen = group
             else:
@@ -137,8 +147,8 @@ def load_forms(root: Path, drawings: Path) -> tuple[list[Mod], list[Art], list[P
         own = drawings / "combattants" / FIGHTERS[mod.form.character]
         if mod.hair and own.is_dir():
             drawn = {a.name for a in found}
-            follows = {color: index for color, index in mod.hair.values()}
-            found += [a for a in load_fighter(own, mod.form.character, lambda p, hair=mod.hair: recolor(p, hair), follows)[0] if a.name not in drawn]
+            follows = {color: index for color, index in (*mod.hair.values(), *mod.aura.values())}
+            found += [a for a in load_fighter(own, mod.form.character, lambda p, mod=mod: recolor(p, mod.hair, mod.aura), follows)[0] if a.name not in drawn]
         for art in found:
             art.name = formed_name(art.name)
         images += found

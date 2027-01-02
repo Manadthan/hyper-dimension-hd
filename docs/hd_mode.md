@@ -89,6 +89,11 @@ Pour Goku, mesuré sur les images d'origine :
 
 Les pourcentages viennent des deux copies qui expliquent le mieux chaque image d'origine ; les valeurs retenues en sont proches, calées aussi sur sa largeur et sa hauteur.
 
+### Objets déjà dans le dessin
+
+Le jeu pose parfois un morceau du combattant à part : les cheveux noirs de Goku, sur les images 040 à 042, 048 à 052 et 159 à 162, sont des objets. Un dessin se fait
+entier, avec eux. `"objets_inclus": [5, 7, 8, 9]` nomme ces suites d'objets : elles ne se montrent pas quand l'image du combattant est un dessin, et restent sur une image d'origine.
+
 ### Couleurs
 
 Le jeu change les couleurs d'un combattant : second joueur, décor de nuit, éclairs, fondus. Chaque couleur d'un dessin suit donc une des quinze couleurs d'origine, la
@@ -143,7 +148,7 @@ Un seul fichier, lu sans copie. Entiers petit-boutistes.
 | ensuite | une entrée de 24 octets par image, dans l'ordre des noms : nom (4), échelle (1), nombre de couleurs (1), largeur, hauteur, ancre x, ancre y, palette d'origine (2 chacun), place des couleurs (4), place des lignes (4) |
 | ensuite | couleurs : rouge, vert, bleu, couleur d'origine suivie (0 : la plus proche) ; lignes : (points vides, points peints, leurs indices)…, finies par 0, 0 |
 
-Nom d'un combattant : `0x10000000 | personnage << 16 | image`. D'un objet : `HD_OBJECT` dans `machine.h`. D'un plan de décor : `HD_STAGE` dans `pack.h`. D'un combattant transformé : le même, plus `0x01000000`. Un paquet des versions 1 et 2 est à construire de nouveau. Un fichier abîmé est refusé à l'ouverture, et le jeu continue sans lui.
+Nom d'un combattant : `0x10000000 | personnage << 16 | image`. D'un objet : `HD_OBJECT` dans `machine.h`. D'un plan de décor : `HD_STAGE` dans `pack.h`. D'une suite d'objets déjà dessinée : `HD_INCLUDED`, sans image. D'un combattant transformé : le même, plus `0x01000000`. Un paquet des versions 1 et 2 est à construire de nouveau. Un fichier abîmé est refusé à l'ouverture, et le jeu continue sans lui.
 
 ## Comment ça marche
 
@@ -167,7 +172,7 @@ Dans les mélanges à moitié et les fondus, le mode HD garde trois bits de plus
 
 ## Limites
 
-- 36 dessins pour 1 954 images de combattants : pendant une animation, dessins et originaux agrandis se suivent. L'application Android emporte les dessins de `assets/hd` ; la construction de l'APK fabrique le paquet, sans ROM. L'aperçu de la visionneuse ne montre encore ni les copies ni les ombres ajoutées.
+- 48 dessins pour 1 954 images de combattants : pendant une animation, dessins et originaux agrandis se suivent. L'application Android emporte les dessins de `assets/hd` ; la construction de l'APK fabrique le paquet, sans ROM. L'aperçu de la visionneuse ne montre encore ni les copies ni les ombres ajoutées.
 - L'interface, les menus et les ombres au sol d'un combattant non dessiné ne peuvent pas encore être remplacés. L'aperçu de la visionneuse ne montre que les combattants.
 - Décors 6 à 8 en 4/3 : si la caméra dépassait la carte de la mer, l'original montrerait des points parasites ; un dessin y montre la mer. Vu en forçant le décor, jamais dans une partie enregistrée.
 - Un dessin remplace une image du jeu : pas encore d'images en plus entre deux.
