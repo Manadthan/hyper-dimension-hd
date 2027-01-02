@@ -11,11 +11,13 @@ apk=platform/android/app/build/outputs/apk/release/app-release.apk
 [ -n "$version" ] && [ -z "$(git status --porcelain)" ] && [ -f "$notes" ] || { echo "version illisible ou sans notes, ou modifications non enregistrées" >&2; exit 1; }
 git fetch -q origin main
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "ce commit n'est pas celui de main sur GitHub" >&2; exit 1; }
+if gh api "repos/$repo/releases/tags/v$version" > /dev/null 2>&1; then
+    echo "la version $version est déjà publiée : augmenter versionCode et la version dans platform/android/app/build.gradle.kts, et écrire ses notes" >&2
+    exit 1
+fi
 scripts/build_android.sh release                   # toujours reconstruit, pour ARM64 seul
 badging=$(.tools/android/build-tools/35.0.0/aapt dump badging "$apk" 2>/dev/null)
 grep -q "versionName='$version'" <<< "$badging" && grep -q "native-code: 'arm64-v8a'" <<< "$badging" || { echo "APK inattendu" >&2; exit 1; }
-
-if gh api "repos/$repo/releases/tags/v$version" > /dev/null 2>&1; then echo "la version $version est déjà publiée" >&2; exit 1; fi
 
 # En brouillon jusqu'à ce que l'APK soit là : l'application ne doit pas voir une version incomplète.
 id=$(gh api "repos/$repo/releases" -f tag_name="v$version" -f target_commitish="$(git rev-parse HEAD)" -f name="Version $version" \

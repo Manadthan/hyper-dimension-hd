@@ -98,6 +98,8 @@ Version 0.6 : APK construit, tests Kotlin passés ; pas lancée dans l'émulateu
 
 Version 0.7 : APK construit avec 27 images de Goku (24 dessins, 3 copies), tests Kotlin passés ; pas lancée dans l'émulateur. Sous qemu, une partie en Classic et deux images en 16/9 avec tous les dessins du paquet témoin, décors compris, identiques à celles du PC.
 
+Version 0.9 : APK construit, tests Kotlin passés ; pas lancée dans l'émulateur.
+
 Version 0.8 : APK construit, tests Kotlin passés ; pas lancée dans l'émulateur. Sous qemu, une partie en Classic et deux images en 16/9, Goku normal et transformé, identiques à celles du PC.
 
 Retroid Pocket 6, version 0.1 : « le jeu fonctionne bien », d'après l'auteur du projet. Version 0.3, mode HD, menu de la partie : 60,11 images par
