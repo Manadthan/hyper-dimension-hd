@@ -276,6 +276,17 @@ def test_only_the_hair_changes_color(tmp_path):
     assert not problems and {a.name & 0xFF: a.colors for a in images} == {3: [(0, 255, 0, 5), (*BLUE[:3], 0), (*RED[:3], 0)], 4: [(*BLUE[:3], 0)]}
 
 
+def test_long_hair_cut_by_an_arm():
+    """Une longue mèche séparée de la tête change de couleur, avec la pointe voisine ; un petit point de la même couleur, loin d'elle, non."""
+    def draw(hair):
+        rows = [[NONE] * 60 for _ in range(200)]
+        for x0, y0, x1, y1, color in ((20, 0, 50, 30, hair), (0, 120, 20, 140, hair), (24, 120, 26, 124, hair), (50, 190, 52, 192, RED)):
+            for y in range(y0, y1):
+                rows[y][x0:x1] = [color] * (x1 - x0)
+        return picture(*rows)
+    assert recolor(draw(RED), {RED[:3]: (BLUE[:3], 5)}).pixels == draw(BLUE).pixels
+
+
 def test_one_form_for_each_fighter(tmp_path):
     form_folder(tmp_path, "a")
     form_folder(tmp_path, "b")

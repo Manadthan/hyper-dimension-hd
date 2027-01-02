@@ -60,7 +60,7 @@ le jeu vient de les écrire. Entre deux trames, la mémoire du jeu ne contient d
 Pendant la commande, `forms_pad` donne au jeu Y et B à la place de L et R : il joue lui-même sa recharge, avec son aura, ses sons et ses règles. La jauge de recharge est remise en place à chaque trame.
 
 Cheveux, aura et peau partagent des couleurs dans les images du jeu. `hair_tint`, dans `canvas.c`, donne un point aux cheveux si, de proche en proche, il touche la couleur propre aux cheveux avant celle de
-la peau. Sur les dessins HD, `recolor`, dans `forms.py`, ne change que le plus grand ensemble de points aux couleurs des cheveux. Les teintes suivent la lumière du décor comme les autres couleurs.
+la peau. Sur les dessins HD, `recolor`, dans `forms.py`, change le plus grand ensemble de points aux couleurs des cheveux, et les longues mèches qu'un bras en sépare. Les teintes suivent la lumière du décor comme les autres couleurs.
 
 ## Contrôles
 

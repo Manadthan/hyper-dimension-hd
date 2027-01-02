@@ -22,6 +22,7 @@ from .png import Picture
 Rgb = tuple[int, int, int]
 
 TINTS = 5                                          # FORM_TINTS, dans forms.h
+HEAD, LOCK, NEXT = 96, 300, 8                      # en points HD, à l'échelle 4 : hauteur d'une tête coiffée ; taille d'une mèche ; distance d'une pointe à sa mèche
 FRAMES = 60                                        # trames par seconde, pour convertir un coût
 
 
@@ -82,11 +83,12 @@ def read_form(folder: Path) -> Mod:
 
 
 def recolor(picture: Picture, hair: dict[Rgb, tuple[Rgb, int]]) -> Picture:
-    """Change les couleurs de la chevelure : le plus grand ensemble de points qui se touchent et ont ces couleurs, et ce qu'il entoure."""
+    """Change les couleurs de la chevelure. Les points de ces couleurs qui se touchent forment des ensembles : en sont le plus grand, ce qu'il entoure à hauteur de
+    tête (yeux, mèches fines), les autres de plus de LOCK points (longs cheveux coupés par un bras), et ceux qui sont juste à côté de ces derniers."""
     wide, pixels = picture.width, bytearray(picture.pixels)
     new = {bytes((*old, 255)): bytes((*color, 255)) for old, (color, _) in hair.items()}
     left = {i for i in range(wide * picture.height) if picture.pixels[4 * i:4 * i + 4] in new}
-    wanted, largest = dict.fromkeys(left), []
+    groups: list[tuple[list[int], tuple[int, int, int, int]]] = []
     while left:
         group = [left.pop()]
         for at in group:
@@ -94,11 +96,23 @@ def recolor(picture: Picture, hair: dict[Rgb, tuple[Rgb, int]]) -> Picture:
                 if next_ in left:
                     left.remove(next_)
                     group.append(next_)
-        largest = max(largest, group, key=len)
-    if largest:
-        columns, rows = [i % wide for i in largest], [i // wide for i in largest]
-        for i in wanted:
-            if min(columns) <= i % wide <= max(columns) and min(rows) <= i // wide <= max(rows):
+        columns, rows = [i % wide for i in group], [i // wide for i in group]
+        groups.append((group, (min(columns), min(rows), max(columns), max(rows))))
+    groups.sort(key=lambda g: len(g[0]), reverse=True)
+
+    def near(a: tuple[int, int, int, int], b: tuple[int, int, int, int], gap: int) -> bool:
+        return a[0] - gap <= b[2] and b[0] - gap <= a[2] and a[1] - gap <= b[3] and b[1] - gap <= a[3]
+
+    if groups:
+        x0, y0, x1, y1 = groups[0][1]
+        head = x0, y0, x1, min(y1, y0 + HEAD)
+        locks = [box for group, box in groups[1:] if len(group) >= LOCK]
+        for group, box in groups:
+            if len(group) >= LOCK or group is groups[0][0] or any(near(box, lock, NEXT) for lock in locks):
+                chosen = group
+            else:
+                chosen = [i for i in group if head[0] <= i % wide <= head[2] and head[1] <= i // wide <= head[3]]
+            for i in chosen:
                 pixels[4 * i:4 * i + 4] = new[bytes(pixels[4 * i:4 * i + 4])]
     return Picture(wide, picture.height, bytes(pixels))
 
