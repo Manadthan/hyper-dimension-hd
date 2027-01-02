@@ -70,6 +70,25 @@ dessin. L'étendue vient de la mesure des ombres d'origine ; l'ovale remplace le
 
 Le jeu a des images jumelles ou presque, avec et sans ombre par exemple. `"copies": {"075": "074"}` montre le dessin 074 pour l'image 075, avec l'ombre de celle-ci, tant que `075.png` n'existe pas.
 
+### Dissolutions
+
+Quand un combattant disparaît, apparaît ou file trop vite, le jeu montre des images où deux copies de la même pose s'entrelacent en damier, ou dont il manque des
+points. Elles ne se dessinent pas : `"dissolutions": {"044": {"dessin": "045", "copies": [[0, -4, 100, 100], [0, 8, 100, 100]]}}` calcule l'image 044 à partir du
+dessin 045. Une copie est `[décalage x, décalage y, largeur, hauteur]`, en points HD puis en centièmes depuis l'ancre. `"points": 57` garde 57 points sur 100. Le
+damier est fait de carrés d'un demi-point d'origine. Un vrai dessin `044.png` passe devant, et une transformation recolorée en profite aussi.
+
+Pour Goku, mesuré sur les images d'origine :
+
+| Image | Dessin de départ | Effet | Part des points d'origine expliquée |
+|---|---|---|---|
+| 044, 039 | 045, 040 | deux copies, 1 point plus haut et 2 points plus bas | 96 %, 90 % |
+| 043, 038 | 045, 040 | deux copies tassées vers les pieds, 57 points sur 100 | 44 %, 41 % : approché |
+| 123 | 000 | deux copies élargies, l'une vers la droite, l'autre vers la gauche | 55 % : approché |
+| 124 | 125 | une copie juste, une élargie vers la gauche | 86 % |
+| 126 | 127 | une seule copie, à 92 sur 90 centièmes ; le damier du pied et de l'ombre n'est pas repris | 86 % |
+
+Les pourcentages viennent des deux copies qui expliquent le mieux chaque image d'origine ; les valeurs retenues en sont proches, calées aussi sur sa largeur et sa hauteur.
+
 ### Couleurs
 
 Le jeu change les couleurs d'un combattant : second joueur, décor de nuit, éclairs, fondus. Chaque couleur d'un dessin suit donc une des quinze couleurs d'origine, la
@@ -148,7 +167,7 @@ Dans les mélanges à moitié et les fondus, le mode HD garde trois bits de plus
 
 ## Limites
 
-- 24 dessins pour 1 954 images de combattants : pendant une animation, dessins et originaux agrandis se suivent. L'application Android emporte les dessins de `assets/hd` ; la construction de l'APK fabrique le paquet, sans ROM. L'aperçu de la visionneuse ne montre encore ni les copies ni les ombres ajoutées.
+- 36 dessins pour 1 954 images de combattants : pendant une animation, dessins et originaux agrandis se suivent. L'application Android emporte les dessins de `assets/hd` ; la construction de l'APK fabrique le paquet, sans ROM. L'aperçu de la visionneuse ne montre encore ni les copies ni les ombres ajoutées.
 - L'interface, les menus et les ombres au sol d'un combattant non dessiné ne peuvent pas encore être remplacés. L'aperçu de la visionneuse ne montre que les combattants.
 - Décors 6 à 8 en 4/3 : si la caméra dépassait la carte de la mer, l'original montrerait des points parasites ; un dessin y montre la mer. Vu en forçant le décor, jamais dans une partie enregistrée.
 - Un dessin remplace une image du jeu : pas encore d'images en plus entre deux.

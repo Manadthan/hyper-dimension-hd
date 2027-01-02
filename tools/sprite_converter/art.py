@@ -8,6 +8,8 @@ Combattants, NNN étant le numéro d'image du jeu, et objets, SS la suite et II 
 `ancres`, {"NNN": [x, y]}, le point d'ancrage dans chaque PNG, en points HD ;
 `ombres`, {"NNN": [gauche, haut, droite, bas]}, l'ombre au sol, en points HD depuis l'ancre : un ovale uni, ajouté derrière le dessin ;
 `copies`, {"NNN": "MMM"}, les images NNN qui montrent le dessin MMM, chacune avec son ombre, tant qu'elles n'ont pas le leur ;
+`dissolutions`, {"NNN": {"dessin": "MMM", "copies": [[dx, dy, largeur, hauteur], …], "points": n}}, les images NNN calculées à partir du dessin MMM (dissolve.py),
+chacune avec son ombre, tant qu'elles n'ont pas le leur ;
 `palettes`, {"SS": n}, objets seulement : la palette du jeu qu'emploie chaque suite.
 
 Décors, NN étant le numéro du jeu, et le plan `plan1` (devant), `plan2` (derrière) ou `sol` : un plan est dessiné entier.
@@ -23,6 +25,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
+from .dissolve import dissolve, read_dissolution
 from .pack import MAX_COLORS, MAX_SCALE, MAX_SIDE, Art, Color, fighter_name, object_name, stage_name
 from .png import Picture, PngError, read_png
 
@@ -113,6 +116,7 @@ def _sprites(folder: Path, shape: str, expected: str, place: Callable[[str, dict
         notes = _read_notes(folder, MAX_SCALE)
         scale, anchors, follows = notes["echelle"], notes["ancres"], _colors(notes, 1, 16) | more
         shadows, copies = dict(notes.get("ombres", {})), dict(notes.get("copies", {}))
+        effects = {name: read_dissolution(entry) for name, entry in notes.get("dissolutions", {}).items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         return [], [Problem(folder / "dessins.json", f"illisible : {error}")]
     for path in sorted(folder.glob("*.png")):
@@ -121,12 +125,18 @@ def _sprites(folder: Path, shape: str, expected: str, place: Callable[[str, dict
                 raise ValueError(f"nom attendu : {expected}")
             x, y = anchors[path.stem]
             drawing = change(read_png(path.read_bytes()))
-            for name in (path.stem, *(n for n, source in copies.items() if source == path.stem and not (folder / f"{n}.png").exists())):
+            twins = [n for n, source in copies.items() if source == path.stem]
+            computed = [n for n, effect in effects.items() if effect.source == path.stem]
+            for name in (path.stem, *(n for n in twins + computed if not (folder / f"{n}.png").exists())):
                 if not re.fullmatch(shape, name):
-                    raise ValueError(f"copie mal nommée : {name}")
-                shown = with_shadow(drawing, (int(x), int(y)), shadows[name]) if name in shadows else drawing
+                    raise ValueError(f"copie ou dissolution mal nommée : {name}")
+                shown, anchor = drawing, (int(x), int(y))
+                if name in computed and name != path.stem:
+                    shown, anchor = dissolve(drawing, anchor, effects[name], max(1, scale // 2), shadows.get(name))
+                if name in shadows:
+                    shown = with_shadow(shown, anchor, shadows[name])
                 number, palette = place(name, notes)
-                images.append(to_art(number, shown, scale, (int(x), int(y)), follows, palette))
+                images.append(to_art(number, shown, scale, anchor, follows, palette))
         except KeyError:
             problems.append(Problem(path, "point d'ancrage absent de dessins.json"))
         except (PngError, ValueError, TypeError) as error:

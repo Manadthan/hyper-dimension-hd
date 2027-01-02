@@ -6,6 +6,7 @@ import zlib
 import pytest
 
 from sprite_converter.art import FIGHTERS, SHADOW, load_drawings, load_fighters, load_objects, load_stages, to_art
+from sprite_converter.dissolve import Dissolution, dissolve
 from sprite_converter.forms import load_forms, recolor
 from sprite_converter.pack import MAGIC, Art, build, encode_row, fighter_name, formed_name, object_name, stage_name
 from sprite_converter.png import Picture, PngError, read_png, write_png
@@ -285,6 +286,41 @@ def test_long_hair_cut_by_an_arm():
                 rows[y][x0:x1] = [color] * (x1 - x0)
         return picture(*rows)
     assert recolor(draw(RED), {RED[:3]: (BLUE[:3], 5)}).pixels == draw(BLUE).pixels
+
+
+def test_dissolution_interlaces_two_copies():
+    """À partir d'un carré rouge de 8 sur 8 : damier de deux copies décalées, place de l'ombre, points retirés, étirement."""
+    square = picture(*[[RED] * 8] * 8)
+    def points(shown, anchor):
+        return {(i % shown.width - anchor[0], i // shown.width - anchor[1]) for i in range(shown.width * shown.height) if shown.pixels[4 * i + 3]}
+    inside = {(x, y) for x in range(-4, 4) for y in range(-8, 0)}
+    assert points(*dissolve(square, (4, 8), Dissolution("000", [(0, 0, 100, 100)], 100), 2)) == inside
+    both = points(*dissolve(square, (4, 8), Dissolution("000", [(0, 0, 100, 100), (0, 4, 100, 100)], 100), 2))
+    assert both == {(x, y) for x, y in inside if (x // 2 + y // 2) % 2 == 0} | {(x, y + 4) for x, y in inside if (x // 2 + y // 2) % 2 == 1}
+    assert len(points(*dissolve(square, (4, 8), Dissolution("000", [(0, 0, 100, 100)], 50), 1))) == 32
+    assert points(*dissolve(square, (4, 8), Dissolution("000", [(0, 0, 200, 50)], 100), 2)) == {(x, y) for x in range(-8, 8) for y in range(-4, 0)}
+    shown, anchor = dissolve(square, (4, 8), Dissolution("000", [(0, 0, 100, 100)], 100), 2, [-30, -2, 40, 9])
+    assert anchor[0] == 30 and shown.width == 70 and shown.height - anchor[1] == 9
+
+
+def test_dissolutions_follow_their_drawing(tmp_path):
+    goku = tmp_path / "goku"
+    goku.mkdir()
+    effect = {"dessin": "045", "copies": [[0, -4, 100, 100], [0, 8, 100, 100]]}
+    notes = {"echelle": 4, "ancres": {"045": [4, 8], "044": [0, 0]}, "ombres": {"043": [-6, -2, 6, 2]},
+             "dissolutions": {"043": {**effect, "points": 57}, "044": effect, "039": {**effect, "dessin": "040"}}}
+    (goku / "045.png").write_bytes(write_png(picture(*[[RED] * 8] * 8)))
+    def load():
+        (goku / "dessins.json").write_text(json.dumps(notes))
+        images, problems = load_fighters(tmp_path)
+        return {a.name & 0xFF: a for a in images}, problems
+    images, problems = load()
+    assert not problems and set(images) == {43, 44, 45} and len(images[43].colors) == 2 and len(images[44].colors) == 1      # 039 attend le dessin 040
+    (goku / "044.png").write_bytes(write_png(picture((BLUE,))))
+    assert load()[0][44].colors == [(*BLUE[:3], 0)]                                       # un vrai dessin passe devant
+    for bad in ({"dessin": "045"}, {**effect, "points": 0}, {**effect, "copies": [[0, 0, 0, 100]]}, {**effect, "copies": [[0, 0, 100]]}, {**effect, "autre": 1}):
+        notes["dissolutions"] = {"043": bad}
+        assert "dissolution mal notée" in load()[1][0].text
 
 
 def test_one_form_for_each_fighter(tmp_path):

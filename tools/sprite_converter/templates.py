@@ -107,6 +107,8 @@ def write_form_templates(classic: Path, drawings: Path, fighter: str, out: Path,
         (bases / f"{name}.png").write_bytes(write_png(base))
     same = {k: {n: v for n, v in notes.get(k, {}).items() if n in anchors or k == "couleurs" or (k == "copies" and v in anchors)} for k in ("couleurs", "ombres", "copies")}
     same["ombres"] |= {n: notes["ombres"][n] for n in same["copies"] if n in notes.get("ombres", {})}
+    same["dissolutions"] = {n: v for n, v in notes.get("dissolutions", {}).items() if v["dessin"] in anchors}
+    same["ombres"] |= {n: notes["ombres"][n] for n in same["dissolutions"] if n in notes.get("ombres", {})}
     _write_notes(out, scale, ancres=anchors, **same)
     return len(anchors)
 
